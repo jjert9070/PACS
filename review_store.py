@@ -97,6 +97,8 @@ def save_review(project_id, session, root, draft, expected_version, operation_id
         if receipt is not None:
             previous = _entry(receipt, version_path, ref)
             revision = previous["revision"]
+            if (expected_version is None) != (revision == 1):
+                return dict(response, status="conflict", code="operation_payload_mismatch")
         else:
             current = _optional_document(path, session)
             previous = _entry(current, path, ref) if current is not None else None
@@ -110,10 +112,15 @@ def save_review(project_id, session, root, draft, expected_version, operation_id
         snapshot["processing"] = metadata
         response["stage"] = "result_file"
         remember_review(root, project_id, session, snapshot, expected_version, operation_id, revision)
-        publish_processing_result(root, session, metadata, png)
+        try:
+            publish_processing_result(root, session, metadata, png)
+        except Exception:
+            _clear_pending(root, project_id, session, operation_id, snapshot, expected_version, revision)
+            raise
         response.update(stage="metadata", file_saved=metadata is not None, retryable=True)
         outcome = commit_review(project_id, session, snapshot, expected_version, operation_id, revision)
         if outcome.status == "conflict":
+            _clear_pending(root, project_id, session, operation_id, snapshot, expected_version, revision)
             return dict(response, status="conflict", code=outcome.code, retryable=False,
                         current_version=outcome.version_token)
         saved = dict(outcome.snapshot, version_token=outcome.version_token, revision=outcome.revision,
