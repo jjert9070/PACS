@@ -277,9 +277,11 @@ def render_viewer(
         if mode == "검사 선택 영상":
             st.markdown("#### 현재 선택한 환자와 검사")
             st.text(f"환자 {selected_context['patient_id']} / 발급 주체 {selected_context['issuer']}")
-            st.text(f"검사 {selected_context['study_id']} / 촬영일 {selected_context['acquired_on']}")
-            st.caption(f"시리즈 {selected_context['series_id']} / 영상 종류 {selected_context['modality']}")
-            st.caption(f"영상 {selected_context['object_id']} / 프레임 1/{selected_context['frame_count']} · 내부 프레임 번호 0")
+            st.caption(f"촬영일 {selected_context['acquired_on']} · 영상 종류 {selected_context['modality']} · 프레임 1/{selected_context['frame_count']}")
+            with st.expander("선택 검사와 영상의 전체 식별 정보"):
+                st.text(f"검사 {selected_context['study_id']} / 촬영일 {selected_context['acquired_on']}")
+                st.caption(f"시리즈 {selected_context['series_id']} / 영상 종류 {selected_context['modality']}")
+                st.caption(f"영상 {selected_context['object_id']} / 프레임 1/{selected_context['frame_count']} · 내부 프레임 번호 0")
             st.caption("좌표: 표시 RGB 원본의 좌상단 원점, 정수 픽셀, ROI 오른쪽·아래 끝 제외. 실제 길이 측정 미지원.")
         if source.file_format == "DICOM":
             st.caption("DICOM 처리와 ROI 통계는 표시 변환으로 만든 0~255 표시값 기준입니다. "
@@ -311,7 +313,9 @@ def render_viewer(
             roi_bounds = roi_controls(source)
     with details:
         st.markdown("#### 영상 정보")
-        st.text(source.name)
+        with st.expander("파일 이름과 원본 해시"):
+            st.text(source.name)
+            st.code(source.source_id, language=None)
         st.caption(f"{source.file_format} · {width} × {height} px")
         st.caption(f"파일 크기: {source.byte_count:,} bytes")
         st.caption(f"영상 ID: {source.source_id[:12]}")

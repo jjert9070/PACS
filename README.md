@@ -4,6 +4,8 @@
 
 [B와 C 통합 수동 검증 체크리스트](docs/manual-bc-checklist.md)에서 직접 누를 순서와 통과 기준을 확인할 수 있다.
 
+A 2차의 [두 검사 비교·원본 좌표 주석과 검토 저장 화면](docs/comparison-annotation-ui.md)은 `feature/A-comparison-annotation-ui`에서 제공한다. 실제 측정·검토 저장에는 B/C의 해당 신규 모듈이 필요하다. 문서에서 독립 시험, 로컬 통합, 모의 Firestore와 남은 사람·실서버 검증 범위를 구분한다.
+
 ## 현재 ABC의 DICOM 지원
 
 2026년 11월 21일 추가 검증에서 실제 Firebase의 검사 상세 저장 충돌 안내를 보완했다. Windows 전체 시험 349개와 WSL의 348개 통과 및 Windows 전용 1개 건너뜀을 확인했다. 실제 화면의 입력 보존과 보기 조작, 로그아웃 정리와 실제 Firebase를 사용하는 두 독립 AppTest 세션의 충돌도 검증했다. [최신 검증 범위와 남은 항목](docs/patient-study-ui.md#2026-11-21-실제-화면-검증과-검사-상세-저장-충돌-수정)을 함께 확인한다.

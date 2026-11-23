@@ -103,7 +103,8 @@ class PatientStudyIntegrationTests(unittest.TestCase):
         return app
 
     def button(self, app, prefix, text):
-        button = next(b for b in app.button if (b.key or "").startswith(prefix) and text in b.label)
+        button = next(b for b in app.button if (b.key or "").startswith(prefix)
+                      and (text in b.label or text in b.proto.help))
         button.click().run()
         self.assertFalse(app.exception)
         return app
