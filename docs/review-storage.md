@@ -66,6 +66,45 @@
 
 `review_store.load_review`는 최신 버전 또는 지정한 정수 `revision`을 읽는다. 성공 응답은 `status="ok"`이며 실제 원본과 처리 기록을 돌려준다. 문서가 없으면 `status="not_found"`, 원본 파일을 확인할 수 없으면 `status="failed"`와 `code="original_unavailable"`을 반환한다. 다음 수정에는 저장 또는 조회 응답의 `snapshot.version_token`을 넘긴다. `list_review_versions`의 `next_page_token`은 같은 목록의 다음 조회에 넘긴다.
 
+## 서비스 단위 실패와 격리 시험 (`test_review_recovery.py`)
+
+컴포넌트 시험과 별도로, 공개 함수 `save_review`와 `load_review`가 각 상황을 올바른 SaveResult·LoadResult로 바꾸는지 확인한다. 실제 임시 원본과 결과 파일, B 해석기를 쓰고, Firestore HTTP만 모의로 처리한다.
+
+| 상황 | 기대 응답 |
+|---|---|
+| 같은 기준 버전에서 두 번째 작성자 | `conflict`, `stale_version`, `current_version`은 첫 저장의 토큰. 첫 저장 내용 유지 |
+| 근거 없는 HTTP 400·403·409·412·503 | `failed`(403은 `permission_denied`, 나머지는 `remote_failure`). `stale_version`으로 바꾸지 않음 |
+| 다른 작성자가 헤드를 바꾼 뒤의 오래된 토큰 | `conflict`, `stale_version` |
+| 커밋 뒤 응답 유실 + 확인 조회 거절 | `failed`, `retryable=true`. 성공이나 충돌로 바꾸지 않음 |
+| 결과 파일 쓰기 실패(`LocalStorageError`, `OSError`) | `failed`, `local_storage_failure`, `stage="result_file"`, `file_saved=false`. DB 기록과 결과 파일 없음 |
+| 결과 파일 저장 뒤 DB 실패 | `failed`, `stage="metadata"`, `file_saved=true` |
+| 다른 소유자·프로젝트·검사·객체·프레임·해시 | 쓰기 전에 `rejected` 또는 `failed`. DB 쓰기 0회, 결과 파일 없음, 원본 해시 그대로 |
+| 다른 참조로 재열기 | `ok`가 아니고 `source`와 `processing_record`는 null |
+| 결과 파일 변조·유실, 원본 유실 | `failed`(`result_unavailable`, `original_unavailable`). 복구하면 다시 `ok` |
+| 없는 review·revision | `not_found` (`failed`와 구분) |
+| 저장된 schema가 `pacs_review_v2`이거나 필드 누락 | `failed`, snapshot null |
+| 환경 정보 없음·다른 버전의 환경으로 저장 | 저장한 값 그대로 다시 읽음. 현재 환경으로 바꾸지 않음 |
+| 새 처리의 미지원 버전 | `rejected`. 실제 B `processing_compat`가 있을 때만 실행 |
+| 실패와 새 버전 저장 | 원본과 이전 결과 파일의 해시가 바뀌지 않음. 1번 버전의 결과 픽셀을 그대로 읽음 |
+
+## A에게 넘기는 응답 예시
+
+[docs/handoff/c-review-results-examples.json](handoff/c-review-results-examples.json)에 실제 함수 응답을 모았다. 생성기는 `experiments/review_examples.py`이고, `test_review_examples.py`가 코드와 일치하는지 검사한다.
+
+| 함수 | 예시 |
+|---|---|
+| `save_review` | saved, reused, `stale_version`, `operation_payload_mismatch`, `source_mismatch`, 결과 파일 실패, DB 실패 |
+| `load_review` | ok, not_found, `original_unavailable` |
+
+토큰과 시각은 불투명한 자리 표시값으로 바꿨다. 이미지와 원본 바이트는 크기와 해시로만 표시했다. 다음 저장에는 응답의 `snapshot.version_token`을 `expected_version`으로 넘긴다.
+
+## B 모듈과 함께 실행한 결과
+
+C 브랜치에는 B의 `processing_compat`와 `measurement_tools`가 없다. 그래서 단독 실행에서는 시험이 호환성 대체물을 쓰고, B가 필요한 시험 2개를 건너뛴다. B 브랜치(PR #41)를 합친 임시 사본에서는 건너뛰는 시험 없이 모두 통과했다.
+- 실제 B 측정 코드로 주석을 재검증한다.
+- 삭제 전 주석을 이전 버전에서 읽는다.
+- 새 처리의 미지원 버전을 거절한다.
+
 ## 구현 체크리스트
 
 - [x] 기존 DICOM과 PNG/JPEG 원본 재열기 서비스에 SourceRef 검증을 연결했다.
