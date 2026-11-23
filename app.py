@@ -11,6 +11,7 @@ from case_processing import processing_from_state
 from gaussian_ui import process_gaussian, render_gaussian_controls
 from roi_ui import render_roi_controls, render_roi_statistics
 from patient_study_ui import clear_patient_state, render_patient_studies
+from comparison_ui import clear_comparison, has_unsaved_changes, render_comparison, workspace
 
 
 def clear_session() -> None:
@@ -18,6 +19,7 @@ def clear_session() -> None:
     clear_viewer()
     clear_cases()
     clear_patient_state()
+    clear_comparison()
 
 
 def allow_viewer_source_change() -> bool:
@@ -53,7 +55,6 @@ def show_login(api_key: str) -> None:
 def main() -> None:
     st.set_page_config(page_title="PACS", layout="wide")
     st.title("교육용 PACS")
-    st.caption("팀 공통 스타터")
 
     api_key = os.environ.get("PACS_FIREBASE_API_KEY", "").strip()
     project_id = os.environ.get("PACS_FIREBASE_PROJECT_ID", "").strip()
@@ -70,22 +71,33 @@ def main() -> None:
         show_login(api_key)
         return
 
-    st.text(f"로그인 계정  {session.email}")
-    if st.button("로그아웃"):
-        clear_session()
-        st.rerun()
-
+    # Scope cleanup must precede widgets; otherwise their registered values
+    # could be deleted during the same render when the account/project changes.
     if st.session_state.get("case_owner") != session.uid:
         clear_cases()
         clear_viewer()
         clear_patient_state()
         st.session_state["case_owner"] = session.uid
-    with st.expander("환자·검사 선택과 영상 등록", expanded=True):
+    workspace(project_id, session)
+    account, logout = st.columns([5, 1])
+    account.caption(f"로그인 계정  {session.email}")
+    logout_allowed = not has_unsaved_changes()
+    if not logout_allowed:
+        logout_allowed = st.checkbox("로그아웃 시 양쪽 미저장 초안과 세션 재시도 정보 폐기", key="cmp_logout_discard")
+    if logout.button("로그아웃", disabled=not logout_allowed):
+        clear_session()
+        st.rerun()
+
+    mode = st.radio("화면 모드", ["단일 영상: 원본 / 처리 결과", "두 검사 비교"], horizontal=True, key="pacs_screen_mode")
+    with st.expander("환자·검사 선택과 영상 등록", expanded=mode != "두 검사 비교"):
         try:
             render_patient_studies(project_id, session)
         except FirebaseRequestError:
             clear_session()
             st.rerun()
+    if mode == "두 검사 비교":
+        render_comparison(project_id, session)
+        return
     stored_source = None
     if st.session_state.get("viewer_stored_owner") == session.uid:
         stored_source = st.session_state.get("viewer_stored_source")

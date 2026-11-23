@@ -92,7 +92,7 @@ def _prepare_switch(project_id, session):
     switch_case(project_id, session, None)
     clear_viewer()
     st.session_state["viewer_mode"] = "검사 선택 영상"
-    for suffix in ("source", "context", "open_error", "notice"):
+    for suffix in ("source", "context", "mapping", "geometry", "open_error", "notice"):
         st.session_state.pop(PREFIX + suffix, None)
     return True
 
@@ -100,8 +100,18 @@ def _prepare_switch(project_id, session):
 def _choose(project_id, session, level, item):
     if st.session_state.get(PREFIX + level) == item:
         return
+    if level == "patient":
+        from comparison_ui import allow_patient_change
+        if not allow_patient_change(item, clear=False):
+            st.session_state[PREFIX + "notice"] = "비교 창에 미저장 변경이 있습니다. 저장하거나 미저장 변경 폐기를 허용한 뒤 환자를 변경하세요."
+            return
     if not _prepare_switch(project_id, session):
         return
+    if level == "patient":
+        # _prepare_switch consumes C's discard flag; the guard above already
+        # authorized this transition. Clear both panes after that succeeds.
+        from comparison_ui import clear_comparison
+        clear_comparison()
     children = {"patient": ("study", "series"), "study": ("series",), "series": ()}[level]
     pages = {"patient": ("studies", "series", "objects"), "study": ("series", "objects"), "series": ("objects",)}[level]
     for child in children:
@@ -118,6 +128,10 @@ def _choose(project_id, session, level, item):
             if key.startswith(PREFIX + "details_") or key in {PREFIX + x for x in ("date", "linkage", "receipt")}:
                 st.session_state.pop(key, None)
     st.session_state[PREFIX + level] = item
+    if level == "patient":
+        for key in list(st.session_state):
+            if key.startswith(PREFIX + "filter_"):
+                del st.session_state[key]
 
 
 def _set_kind(project_id, session, kind):
@@ -141,7 +155,7 @@ def _load_page(name, loader, next_page=False):
     st.session_state[key] = {"items": merged, "token": token}
 
 
-def _page(name, title, loader, label, choose):
+def _page(name, title, loader, label, choose, filters=None):
     st.markdown("#### " + title)
     key = PREFIX + name + "_page"
     if key not in st.session_state:
@@ -157,14 +171,86 @@ def _page(name, title, loader, label, choose):
         return
     st.caption(f"현재 불러온 {len(page['items'])}건에서 검색합니다. 전체 자료 검색이 아닙니다.")
     query = st.text_input(title + " 검색", key=PREFIX + name + "_search").strip().casefold()
-    matches = [(index, item) for index, item in enumerate(page["items"]) if query in label(item).casefold()]
+    predicate = filters(page["items"]) if filters else lambda item: True
+    matches = [(index, item) for index, item in enumerate(page["items"])
+               if query in label(item).casefold() and predicate(item)]
     if not matches and not page.get("error"):
-        st.info("검색 결과가 없습니다." if query else title + "이 없습니다.")
+        st.info("현재 검색·필터에서 일치 항목이 없습니다. 조건 미조회·실패 여부는 위 안내를 확인하세요." if filters
+                else "검색 결과가 없습니다." if query else title + "이 없습니다.")
     for index, item in matches:
-        st.button(label(item), key=PREFIX + name + "_choose_" + str(index), on_click=choose, args=(item,))
+        st.button(label(item), key=PREFIX + name + "_choose_" + str(index), on_click=choose, args=(item,),
+                  help=getattr(item, "study_id", None))
     if page.get("token"):
         st.button(title + " 다음 페이지", key=PREFIX + name + "_next",
                   on_click=_load_page, args=(name, loader, True))
+
+
+def _load_filter_metadata(api, project_id, session, items):
+    summaries = {}
+    for study in items:
+        summary = {"acquired_on": "", "modalities": []}
+        try:
+            try:
+                details = api.details.get_study_details(project_id, session, study.study_id)
+                summary["acquired_on"] = details.details.acquired_on
+            except FirebaseRequestError as error:
+                if error.status != 404:
+                    raise
+            token, seen = "", set()
+            while True:
+                series, following = api.series.list_study_series(project_id, session, study.study_id, token)
+                summary["modalities"].extend(item.modality for item in series if item.modality)
+                if not following:
+                    break
+                if following in seen:
+                    raise ValueError("반복 페이지 토큰")
+                seen.add(following)
+                token = following
+        except (ValueError, OSError, FirebaseRequestError) as error:
+            summary["error"] = _error(error)
+        summaries[study.study_id] = summary
+    st.session_state[PREFIX + "filter_summaries"] = summaries
+
+
+def _study_filters(api, project_id, session, items):
+    from study_filters import matches, valid_date
+    with st.expander("불러온 검사 촬영일·종류 필터"):
+        st.caption("현재 불러온 검사만 대상입니다. 다음 페이지를 불러오면 조건 정보를 다시 조회하세요.")
+        st.button("불러온 검사 조건 조회 / 재시도", key=PREFIX + "filter_load",
+                  on_click=_load_filter_metadata, args=(api, project_id, session, items))
+        cols = st.columns(3)
+        start = cols[0].text_input("촬영일 시작 (YYYY-MM-DD)", key=PREFIX + "filter_start").strip()
+        end = cols[1].text_input("촬영일 끝 (YYYY-MM-DD)", key=PREFIX + "filter_end").strip()
+        modality = cols[2].text_input("영상 종류 조건 (예: CT)", key=PREFIX + "filter_modality").strip()
+        include_unknown = st.checkbox("촬영일 미상 포함", value=True, key=PREFIX + "filter_unknown")
+        try:
+            valid_date(start)
+            valid_date(end)
+            if start and end and start > end:
+                raise ValueError("촬영일 시작은 끝보다 늦을 수 없습니다.")
+        except ValueError:
+            st.error("촬영일을 YYYY-MM-DD로 입력하고 시작과 끝 순서를 확인하세요.")
+            return lambda item: False
+        summaries = st.session_state.get(PREFIX + "filter_summaries", {})
+        unknown_queries = sum(item.study_id not in summaries for item in items)
+        failures = [item for item in items if summaries.get(item.study_id, {}).get("error")]
+        if unknown_queries:
+            st.info(f"조건 미조회 검사 {unknown_queries}건 · 조건 조회 버튼을 눌러 주세요.")
+        if failures:
+            st.error(f"검사 조건 조회 실패 {len(failures)}건 · 미상 날짜나 정상 0건으로 처리하지 않았습니다.")
+            for item in failures:
+                st.caption("…" + item.study_id[-16:] + " · " + summaries[item.study_id]["error"][1])
+        st.caption("필터 사용 중 조건 미조회·조회 실패 항목은 일치 결과에서 제외됩니다. 날짜가 저장되지 않은 검사는 미상입니다.")
+    return lambda item: matches(summaries.get(item.study_id), start, end, modality, include_unknown)
+
+
+def _study_label(study):
+    summary = st.session_state.get(PREFIX + "filter_summaries", {}).get(study.study_id)
+    suffix = "조건 미조회"
+    if summary:
+        suffix = ("조건 조회 실패" if summary.get("error") else
+                  (summary["acquired_on"] or "촬영일 미상") + " · " + (", ".join(summary["modalities"]) or "종류 미상"))
+    return "검사 …" + study.study_id[-20:] + " · " + suffix
 
 
 def _load_details(api, project_id, session, study, preserve=False):
@@ -266,6 +352,8 @@ def _open(api, project_id, session, kind, item):
                "source_id": source.source_id}
     st.session_state[PREFIX + "source"] = source
     st.session_state[PREFIX + "context"] = context
+    st.session_state[PREFIX + "mapping"] = opened.imported.provenance() if kind == "dicom" else None
+    st.session_state[PREFIX + "geometry"] = getattr(opened.imported, "pixel_geometry", None) if kind == "dicom" else None
 
 
 def _create_patient(api, project_id, session):
@@ -457,7 +545,8 @@ def render_patient_studies(project_id, session):
         else:
             st.caption(f"선택 환자: {patient.patient_id} / {patient.issuer}")
             _page("studies", "검사 목록", lambda token: api.store.list_patient_studies(project_id, session, patient, token),
-                  lambda s: "검사 " + s.study_id, lambda item: _choose(project_id, session, "study", item))
+                  _study_label, lambda item: _choose(project_id, session, "study", item),
+                  filters=lambda items: _study_filters(api, project_id, session, items))
         study = st.session_state.get(PREFIX + "study")
         if study is not None:
             _details(api, project_id, session, study)
