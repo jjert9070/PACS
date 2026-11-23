@@ -14,6 +14,8 @@ class CommitOutcome:
     code: str
     snapshot: dict | None = None
     version_token: str | None = None
+    saved_at: str | None = None
+    revision: int | None = None
 
 
 def _decode(document, path, uid):
@@ -45,7 +47,7 @@ def commit_review(project_id, session, snapshot, expected_version, operation_id,
     try:
         _request(endpoint, session, payload)
     except FirebaseRequestError as error:
-        if error.status not in (400, 403, 409, 412):
+        if error.status not in (None, 400, 403, 409, 412, 500, 502, 503, 504):
             raise
         try:
             doc = _request(version, session)
@@ -70,12 +72,13 @@ def commit_review(project_id, session, snapshot, expected_version, operation_id,
                 or values.get("snapshot_json") != requested["snapshot_json"]["stringValue"]
                 or saved_revision != revision):
             return CommitOutcome("conflict", "operation_payload_mismatch")
-        return CommitOutcome("reused", "ok", saved, token)
+        return CommitOutcome("reused", "ok", saved, token, doc["fields"]["saved_at"]["timestampValue"], saved_revision)
     # Read the immutable version to obtain the server-assigned token and timestamp.
-    values, saved, token, saved_revision = _decode(_request(version, session), version, session.uid)
+    doc = _request(version, session)
+    values, saved, token, saved_revision = _decode(doc, version, session.uid)
     if (values.get("operation_id") != operation_id or values.get("review_id") != snapshot["review_id"]
             or values.get("request_hash") != requested["request_hash"]["stringValue"]
             or values.get("snapshot_json") != requested["snapshot_json"]["stringValue"]
             or saved_revision != revision):
         raise FirebaseRequestError()
-    return CommitOutcome("saved", "ok", saved, token)
+    return CommitOutcome("saved", "ok", saved, token, doc["fields"]["saved_at"]["timestampValue"], saved_revision)

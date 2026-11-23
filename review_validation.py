@@ -9,7 +9,8 @@ import re
 from case_processing import freeze_processing
 from case_records import _processing_json
 from firebase_client import Session
-from review_sources import open_review_source
+from review_sources import open_review_context
+from review_annotations import validate_annotations
 from review_storage import _metadata_copy
 from roi import compare_roi, validate_roi
 from viewer import ViewerSource
@@ -70,10 +71,18 @@ def prepare_review_draft(
         raise ValueError("검토 초안의 형식과 필수 필드를 확인하세요.")
     if not isinstance(draft["annotations"], list):
         raise ValueError("주석 목록 형식이 올바르지 않습니다.")
-    if draft["annotations"]:
-        raise ValueError("주석 저장은 B 측정 재검증 연결 후 지원합니다.")
     checked = deepcopy({key: value for key, value in draft.items() if key != "processing"})
-    source, mapping = open_review_source(project_id, session, root, checked["source_ref"])
+    source, mapping, geometry = open_review_context(project_id, session, root, checked["source_ref"])
+    if checked["annotations"]:
+        try:
+            from measurement_tools import calibration_from_metadata, measure_annotation
+        except ModuleNotFoundError as error:
+            if error.name != "measurement_tools":
+                raise
+            raise ValueError("주석 저장은 B 측정 모듈 연결 후 지원합니다.") from None
+        checked["annotations"] = validate_annotations(
+            checked["source_ref"], checked["annotations"], calibration_from_metadata, measure_annotation, geometry,
+        )
     try:
         same_mapping = json.dumps(checked["display_mapping"], sort_keys=True, allow_nan=False) == json.dumps(mapping, sort_keys=True)
     except (TypeError, ValueError):

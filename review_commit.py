@@ -39,6 +39,7 @@ def review_commit(project_id, session, snapshot, expected_version, operation_id,
         "revision": revision,
         "request_hash": sha256(request.encode("utf-8")).hexdigest(),
         "snapshot_json": canonical,
+        "source_ref_json": json.dumps(frozen.get("source_ref"), sort_keys=True, ensure_ascii=False),
     }
     fields = {key: {"integerValue": str(value)} if type(value) is int else {"stringValue": value}
               for key, value in values.items()}

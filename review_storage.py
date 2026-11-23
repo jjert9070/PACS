@@ -41,9 +41,15 @@ def save_processing_result(
     """
     if session.is_expired():
         raise FirebaseRequestError(401)
+    metadata, data = prepare_processing_result(source, processing)
+    publish_processing_result(root, session, metadata, data)
+    return metadata
+
+
+def prepare_processing_result(source, processing):
     frozen = freeze_processing(source, processing)
     if frozen is None:
-        return None
+        return None, None
     stream = BytesIO()
     frozen.result.save(stream, format="PNG")
     data = stream.getvalue()
@@ -51,11 +57,15 @@ def save_processing_result(
     metadata = _processing_json(frozen, source)
     metadata["result_key"] = key
     # Validate the byte limit before publishing a result file.
-    metadata = _metadata_copy(metadata)
+    return _metadata_copy(metadata), data
+
+
+def publish_processing_result(root, session, metadata, data):
+    if metadata is None:
+        return
     saved_key = save_original(root / "results", session.uid, "result.png", data)
-    if saved_key != key:
+    if saved_key != metadata["result_key"]:
         raise ValueError("결과 파일의 해시가 저장 참조와 다릅니다.")
-    return metadata
 
 
 def load_processing_result(

@@ -61,9 +61,15 @@ def open_review_source(
     project_id, session and root come from the application, never the draft.
     Firebase errors remain distinguishable from missing or invalid local files.
     """
+    source, mapping, _ = open_review_context(project_id, session, root, source_ref)
+    return source, mapping
+
+
+def open_review_context(project_id, session, root, source_ref):
     ref = _validate_ref(project_id, session, source_ref)
     patient = PatientIdentity(ref["patient_issuer"], ref["patient_id"])
     mapping = None
+    geometry = None
     try:
         if ref["file_format"] == "DICOM":
             from dicom_storage_flow import DicomOpenError, open_dicom_display
@@ -79,6 +85,7 @@ def open_review_source(
                 raise ReviewSourceError(code, "DICOM 원본의 연결과 읽기를 확인하지 못했습니다.") from None
             source = opened.source
             mapping = opened.imported.provenance()
+            geometry = getattr(opened.imported, "pixel_geometry", None)
         else:
             from patient_storage_service import open_selected_original
 
@@ -95,4 +102,4 @@ def open_review_source(
             or source.file_format != ref["file_format"]
             or source.image.size != (ref["width"], ref["height"])):
         raise ReviewSourceError("source_mismatch", "실제 원본의 해시, 형식 또는 크기가 참조와 다릅니다.")
-    return source, mapping
+    return source, mapping, geometry

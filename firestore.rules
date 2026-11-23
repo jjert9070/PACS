@@ -2,6 +2,43 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{uid}/review_records/{reviewId} {
+      function ownsReview() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validReview(d) {
+        let fields = ['owner_uid', 'review_id', 'operation_id', 'revision',
+                      'request_hash', 'snapshot_json', 'source_ref_json', 'saved_at'];
+        return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.review_id == reviewId
+          && reviewId.matches('^[0-9a-f]{32}$')
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.revision is int && d.revision > 0
+          && d.snapshot_json is string && d.snapshot_json.size() <= 60000
+          && d.source_ref_json is string && d.source_ref_json.size() <= 4096
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/review_records/$(reviewId)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get: if ownsReview();
+      allow create: if ownsReview() && validReview(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsReview() && validReview(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && pairedVersion(request.resource.data);
+      match /versions/{operationId} {
+        allow get, list: if ownsReview();
+        allow create: if ownsReview() && validReview(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/review_records/$(reviewId)).data
+            == request.resource.data;
+      }
+    }
     function validDicomUid(value) {
       return value is string && value.size() <= 64
         && value.matches('^(0|[1-9][0-9]*)([.](0|[1-9][0-9]*))+$');

@@ -61,3 +61,13 @@ def get_pending_review(root: Path, project_id, session, operation_id) -> Pending
     except (ValueError, TypeError, KeyError):
         raise LocalStorageError("검토 재시도 기록이 올바르지 않습니다.") from None
     return PendingReview(operation_id, snapshot, row[1], row[2])
+
+
+def forget_review(root, project_id, session, snapshot, expected_version, operation_id, revision):
+    payload = review_commit(project_id, session, snapshot, expected_version, operation_id, revision)
+    canonical = payload["writes"][0]["update"]["fields"]["snapshot_json"]["stringValue"]
+    with _database(root, project_id, session) as db:
+        _table(db)
+        db.execute("DELETE FROM pending_reviews WHERE project_id=? AND operation_id=? "
+                   "AND snapshot_json=? AND expected_version IS ? AND revision=?",
+                   (project_id, operation_id, canonical, expected_version, revision))

@@ -118,8 +118,12 @@ class ReviewDraftTests(unittest.TestCase):
             self.prepare(missing)
 
     def test_annotations_not_silently_dropped_before_measurement_connection(self):
-        with self.assertRaisesRegex(ValueError, "B 측정"):
-            self.prepare(dict(self.draft, annotations=[{"annotation_id": "b" * 32}]))
+        import sys
+        from unittest.mock import patch
+
+        with patch.dict(sys.modules, {"measurement_tools": None}):
+            with self.assertRaisesRegex(ValueError, "B 측정"):
+                self.prepare(dict(self.draft, annotations=[{"annotation_id": "b" * 32}]))
 
     def test_nan_and_oversized_utf8_metadata_rejected(self):
         for value in (float("nan"), "가" * 21000):

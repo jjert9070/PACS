@@ -84,6 +84,31 @@ class CommitTransportTests(unittest.TestCase):
         self.assertEqual((result.status, result.code), ("reused", "ok"))
         self.assertEqual(result.snapshot, self.snapshot)
 
+    def test_server_failure_after_commit_recovers_original_receipt(self):
+        self.firestore.after_commit_error = 503
+        result = self.commit()
+        self.assertEqual((result.status, result.code), ("reused", "ok"))
+        self.assertEqual(result.snapshot, self.snapshot)
+        self.assertEqual(self.firestore.serial, 1)
+
+    def test_server_failure_without_receipt_preserves_original_error(self):
+        self.firestore.error = 503
+        with self.assertRaises(FirebaseRequestError) as error:
+            self.commit()
+        self.assertEqual(error.exception.status, 503)
+
+    def test_network_failure_after_commit_checks_receipt(self):
+        def disconnected(path, session, payload=None):
+            result = self.firestore(path, session, payload)
+            if payload is not None:
+                raise FirebaseRequestError()
+            return result
+
+        with patch("review_commit_transport._request", side_effect=disconnected):
+            result = self.commit()
+        self.assertEqual((result.status, result.code), ("reused", "ok"))
+        self.assertEqual(result.snapshot, self.snapshot)
+
     def test_errors_without_evidence_remain_errors(self):
         for status in (400, 403, 409, 412):
             self.firestore.error = status
