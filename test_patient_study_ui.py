@@ -85,7 +85,8 @@ def make_api():
     instance = NS(metadata=NS(sop_uid="1.2.3.1.1", frame_count=1))
     api.dicom = NS(list_series_instances=Mock(return_value=([instance], "")))
     api.flow = NS(open_dicom_display=Mock(return_value=NS(source=source, object_frame_count=1,
-                    displayable_frame_count=1, sop_uid=instance.metadata.sop_uid, imported=NS(study_date="2026-11-20"))),
+                    displayable_frame_count=1, sop_uid=instance.metadata.sop_uid,
+                    imported=NS(study_date="2026-11-20", provenance=lambda: {"test_display": True}, pixel_geometry=None))),
                   register_dicom_file=Mock(), list_pending=Mock(return_value=[]), retry_pending=Mock(),
                   summarize=lambda results: {"completed": sum(r.completed for r in results)})
     api.recovery = NS(list_pending_links=Mock(return_value=[]), retry_pending_link=Mock())
