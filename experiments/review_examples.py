@@ -8,6 +8,7 @@ Run: uv run --locked python experiments/review_examples.py
 
 from dataclasses import replace
 import json
+import re
 import sys
 from pathlib import Path
 import unittest
@@ -40,6 +41,10 @@ def _clean(value):
                 out[key] = "<opaque version token>"
             elif key == "saved_at" and isinstance(item, str):
                 out[key] = "<server time>"
+            elif key == "result_key" and isinstance(item, str):
+                if not re.fullmatch(r"[0-9a-f]{64}[.]png", item):
+                    raise ValueError(f"unexpected result_key format: {item!r}")
+                out[key] = "<sha256 of encoded result png>.png"
             else:
                 out[key] = _clean(item)
         return out

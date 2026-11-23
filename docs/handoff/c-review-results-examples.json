@@ -47,7 +47,7 @@
           "parameters": {
             "radius": 2
           },
-          "result_key": "7bfd2a234a243900d1be1ce7451db9b6944374efaa04c5c2bde8b14983753c38.png",
+          "result_key": "<sha256 of encoded result png>.png",
           "roi": [
             20,
             20,
@@ -197,7 +197,7 @@
           "parameters": {
             "radius": 2
           },
-          "result_key": "7bfd2a234a243900d1be1ce7451db9b6944374efaa04c5c2bde8b14983753c38.png",
+          "result_key": "<sha256 of encoded result png>.png",
           "roi": [
             20,
             20,
@@ -397,7 +397,7 @@
           "parameters": {
             "radius": 2
           },
-          "result_key": "7bfd2a234a243900d1be1ce7451db9b6944374efaa04c5c2bde8b14983753c38.png",
+          "result_key": "<sha256 of encoded result png>.png",
           "roi": [
             20,
             20,
