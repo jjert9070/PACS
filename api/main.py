@@ -48,7 +48,8 @@ from report_store import export_report_pdf, list_reports, load_report, save_repo
 from review_sources import ReviewSourceError, open_review_context
 from review_store import load_review, save_review
 from series_store import Series, list_study_series, save_series
-from vtk_handoff import load_series_vtk_bundle, slice_to_2d_fallback
+from viewer import MAX_FILE_BYTES
+from vtk_handoff import load_series_volume, load_series_vtk_bundle, slice_to_2d_fallback
 
 
 def _http_from_error(error: Exception) -> HTTPException:
@@ -286,7 +287,9 @@ def create_app(
         session: Session = Depends(require_session),
     ) -> dict:
         try:
-            data = await file.read()
+            data = await file.read(MAX_FILE_BYTES + 1)
+            if len(data) > MAX_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="업로드 파일 크기가 20 MB 제한을 초과했습니다.")
             selected = StudyIdentity(study_id, PatientIdentity(issuer, patient_id))
             result = register_dicom_file(
                 cfg.firebase_project_id, session, cfg.local_storage_dir,
@@ -474,18 +477,9 @@ def create_app(
     ) -> dict:
         try:
             selected = StudyIdentity(study_id, PatientIdentity(body.issuer, body.patient_id))
-            instances, _ = list_series_instances(cfg.firebase_project_id, session, study_id, series_uid)
-            slices = [
-                read_dicom(
-                    inst.metadata.sop_uid + ".dcm",
-                    open_dicom_original(
-                        cfg.firebase_project_id, session, cfg.local_storage_dir,
-                        selected, series_uid, inst.metadata.sop_uid, storage_metadata,
-                    ),
-                )
-                for inst in instances
-            ]
-            vol = build_volume(slices)
+            vol, _ = load_series_volume(
+                cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
+            )
             if body.mode == "orthogonal":
                 sl = orthogonal_slice(vol, body.plane, body.index)
             elif body.mode == "mip":
@@ -790,7 +784,9 @@ def create_app(
     ) -> dict:
         """Validate uploaded DICOM with B before forwarding to Orthanc via STOW-RS."""
         try:
-            data = await file.read()
+            data = await file.read(MAX_FILE_BYTES + 1)
+            if len(data) > MAX_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="STOW-RS 업로드 크기가 20 MB 제한을 초과했습니다.")
             imported = read_dicom_frame(file.filename or "stow.dcm", data, 0)
             client = _require_dicomweb()
             stored = client.stow_store_instance(data, study_uid=imported.study_uid)

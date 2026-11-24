@@ -205,27 +205,22 @@ def slice_to_2d_fallback(
     }
 
 
-def load_series_vtk_bundle(
+def load_series_volume(
     project_id: str,
     session,
     root: Path,
     selected,
     series_uid: str,
     *,
-    threshold: float | None = None,
-    dtype: str = "float32",
-    include_scalars: bool = True,
     max_slices: int = MAX_SERIES_SLICES,
-) -> dict:
-    """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
+) -> tuple[Volume, int]:
+    """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume."""
     from dicom_input import read_dicom, storage_metadata
     from dicom_instance_store import list_series_instances, open_dicom_original
-    from mpr_volume import build_volume, surface_points
+    from mpr_volume import build_volume
 
     if type(max_slices) is not int or not 2 <= max_slices <= MAX_SERIES_SLICES:
         raise ValueError(f"max_slices는 2 이상 {MAX_SERIES_SLICES} 이하의 정수여야 합니다.")
-    if threshold is not None and not _is_finite_real(threshold):
-        raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
 
     instances = []
     token = ""
@@ -249,14 +244,37 @@ def load_series_vtk_bundle(
         )
         slices.append(read_dicom(inst.metadata.sop_uid + ".dcm", raw))
 
-    volume = build_volume(slices)
+    return build_volume(slices), len(slices)
+
+
+def load_series_vtk_bundle(
+    project_id: str,
+    session,
+    root: Path,
+    selected,
+    series_uid: str,
+    *,
+    threshold: float | None = None,
+    dtype: str = "float32",
+    include_scalars: bool = True,
+    max_slices: int = MAX_SERIES_SLICES,
+) -> dict:
+    """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
+    from mpr_volume import surface_points
+
+    if threshold is not None and not _is_finite_real(threshold):
+        raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
+
+    volume, slice_count = load_series_volume(
+        project_id, session, root, selected, series_uid, max_slices=max_slices,
+    )
     image_data = volume_to_vtk_image_data(volume, dtype=dtype, include_scalars=include_scalars)
     surface_payload = None
     if threshold is not None:
         surface_payload = surface_points_to_vtk_polydata(surface_points(volume, float(threshold)))
     return {
         "series_uid": volume.series_uid,
-        "slice_count": len(slices),
+        "slice_count": slice_count,
         "vtk_image_data": image_data,
         "vtk_surface_points": surface_payload,
     }
