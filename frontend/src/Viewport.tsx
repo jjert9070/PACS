@@ -1,0 +1,821 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ApiClient, query, seriesPath } from "./api";
+import { geometryFor, pointInImage } from "./model";
+import { orientationLabels } from "./orientation";
+import type { Annotation, Geometry, Pane, Point, Tool, View } from "./types";
+
+let initialization: Promise<any> | null = null;
+let library: any = null;
+export function clearViewerMemory() {
+  if (!library) return;
+  library.core.cache.purgeCache();
+  library.loader.wadouri.dataSetCacheManager.purge();
+  library.core.getWebWorkerManager().terminate("dicomImageLoader");
+}
+async function cornerstone(progress: (text: string) => void) {
+  if (!initialization)
+    initialization = (async () => {
+      progress("GPU 코어 준비 중…");
+      const core = await import("@cornerstonejs/core");
+      progress("DICOM 코덱 준비 중…");
+      const loader = await import("@cornerstonejs/dicom-image-loader");
+      progress("뷰어 도구 준비 중…");
+      const tools = await import("@cornerstonejs/tools");
+      await core.init({ rendering: { webGlContextCount: 1 } } as any);
+      // Part 10 blobs use wadouri's dataset metadata provider, not the WADO-RS registry.
+      loader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true });
+      await tools.init();
+      library = { core, loader, tools };
+      core.cache.setMaxCacheSize(256 * 1024 * 1024);
+      return library;
+    })();
+  return initialization;
+}
+
+export function Viewport({
+  pane,
+  active,
+  tool,
+  api,
+  overlays,
+  onActive,
+  onFrame,
+  onView,
+  onGeometry,
+  onSelect,
+  onError,
+}: {
+  pane: Pane;
+  active: boolean;
+  tool: Tool;
+  api: ApiClient;
+  overlays: boolean;
+  onActive: () => void;
+  onFrame: (frame: number) => void;
+  onView: (view: View) => void;
+  onGeometry: (geometry: Geometry, profile: boolean) => void;
+  onSelect: (id: string) => void;
+  onError: (text: string) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null),
+    wrapper = useRef<HTMLDivElement>(null);
+  const viewport = useRef<any>(null),
+    runtime = useRef<any>(null);
+  const current = useRef({ pane, tool, onGeometry, onView, onFrame, onSelect });
+  current.current = { pane, tool, onGeometry, onView, onFrame, onSelect };
+  const [status, setStatus] = useState<
+    "loading" | "ready" | "fallback" | "failed"
+  >("loading");
+  const [fallback, setFallback] = useState({ key: "", url: "" }),
+    [draw, setDraw] = useState<{ a: Point; b: Point } | null>(null),
+    [paint, setPaint] = useState(0);
+  const [fallbackReason, setFallbackReason] = useState("");
+  const [loadingStage, setLoadingStage] = useState("DICOM 디코딩 중…");
+  const [displayedFrame, setDisplayedFrame] = useState<number | null>(null),
+    [calibration, setCalibration] = useState<{ key: string; data: any } | null>(
+      null,
+    );
+  const renderQueue = useRef(Promise.resolve()),
+    renderSerial = useRef(0);
+  const gesture = useRef<{
+    start: Point;
+    client: Point;
+    view: View;
+    revision: number;
+    ref: string;
+    button: number;
+    tool: Tool;
+  } | null>(null);
+  const frame = pane.frames[pane.frame],
+    view = frame.view;
+  const processed = pane.displaymode === "processed";
+  const processedUrl =
+    processed && frame.evaluation?.result_png_base64
+      ? "data:image/png;base64," + frame.evaluation.result_png_base64
+      : "";
+  const [processedFailed, setProcessedFailed] = useState(false);
+  useEffect(() => setProcessedFailed(false), [processedUrl]);
+  const frameKey = JSON.stringify(frame.ref),
+    fallbackKey = JSON.stringify([
+      frameKey,
+      view.center,
+      view.width,
+      view.invert,
+    ]);
+  const bump = () => setPaint((n) => n + 1);
+  useEffect(() => {
+    if (!wrapper.current) return;
+    const observer = new ResizeObserver(bump);
+    observer.observe(wrapper.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (processed) {
+      viewport.current = null;
+      setStatus("fallback");
+      setFallbackReason("B 서버 처리 결과");
+      return;
+    }
+    let disposed = false;
+    let engine: any;
+    let fileId: string | undefined;
+    let imageIds: string[] = [];
+    let observer: ResizeObserver | undefined;
+    setStatus("loading");
+    gesture.current = null;
+    (async () => {
+      try {
+        if (!document.createElement("canvas").getContext("webgl2"))
+          throw new Error("WebGL 2 unavailable");
+        const lib = await Promise.race([
+          cornerstone((text) => {
+            if (!disposed) setLoadingStage(text);
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error("GPU 모듈 준비 시간 초과")),
+              15000,
+            ),
+          ),
+        ]);
+        if (disposed || !host.current) return;
+        runtime.current = lib;
+        engine = new lib.core.RenderingEngine(
+          `pacs-${pane.id}-${pane.generation}`,
+        );
+        engine.enableElement({
+          viewportId: pane.id,
+          type: lib.core.Enums.ViewportType.STACK,
+          element: host.current,
+          defaultOptions: { background: [0, 0, 0] },
+        });
+        const vp = engine.getViewport(pane.id);
+        viewport.current = vp;
+        fileId = lib.loader.wadouri.fileManager.add(
+          new File([pane.source.blob], `${pane.source.instance.sop_uid}.dcm`, {
+            type: "application/dicom",
+          }),
+        );
+        // Cornerstone's frame query is ONE based; SourceRef and B/C use ZERO based.
+        const ids = Array.from(
+          { length: pane.source.frameCount },
+          (_, index) => `${fileId}?frame=${index + 1}`,
+        );
+        imageIds = ids;
+        setLoadingStage("DICOM 픽셀 디코딩 중…");
+        await Promise.race([
+          vp.setStack(ids, current.current.pane.frame),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error("GPU DICOM 디코딩 시간 초과")),
+              15000,
+            ),
+          ),
+        ]);
+        if (disposed) return;
+        observer = new ResizeObserver(() => {
+          if (!disposed) {
+            engine.resize(true, false);
+            bump();
+          }
+        });
+        observer.observe(host.current);
+        host.current.addEventListener(
+          lib.core.Enums.Events.IMAGE_RENDERED,
+          bump,
+        );
+        setDisplayedFrame(current.current.pane.frame);
+        setStatus("ready");
+        vp.render();
+      } catch (error) {
+        if (!disposed) {
+          viewport.current = null;
+          try {
+            engine?.destroy();
+          } catch {
+            /* render setup already failed */
+          }
+          setFallbackReason((error as Error).message);
+          setStatus("fallback");
+        }
+      }
+    })();
+    return () => {
+      disposed = true;
+      gesture.current = null;
+      observer?.disconnect();
+      if (host.current && runtime.current)
+        host.current.removeEventListener(
+          runtime.current.core.Enums.Events.IMAGE_RENDERED,
+          bump,
+        );
+      viewport.current = null;
+      try {
+        engine?.destroy();
+      } catch {
+        /* already disposed */
+      }
+      if (fileId && runtime.current)
+        runtime.current.loader.wadouri.fileManager.remove(
+          Number(fileId.split(":")[1]),
+        );
+      for (const imageId of imageIds) {
+        try {
+          runtime.current?.core.cache.removeImageLoadObject(imageId, {
+            force: true,
+          });
+        } catch {
+          /* image was never cached */
+        }
+      }
+    };
+  }, [pane.source.hash, pane.generation, pane.id, processed]);
+
+  useLayoutEffect(() => {
+    gesture.current = null;
+    setDraw(null);
+    setDisplayedFrame(null);
+  }, [frameKey]);
+  useEffect(() => {
+    setCalibration(null);
+    if (frame.context)
+      setCalibration({ key: frameKey, data: frame.context.calibration });
+  }, [frameKey, frame.context]);
+  useEffect(() => {
+    if (
+      gesture.current &&
+      !["pan", "zoom", "window"].includes(gesture.current.tool)
+    ) {
+      gesture.current = null;
+      setDraw(null);
+    }
+    if (status !== "ready" || !viewport.current) return;
+    const vp = viewport.current;
+    let cancelled = false;
+    const serial = ++renderSerial.current;
+    renderQueue.current = renderQueue.current
+      .catch(() => {})
+      .then(async () => {
+        try {
+          if (cancelled) return;
+          if (vp.getCurrentImageIdIndex() !== pane.frame)
+            await vp.setImageIdIndex(pane.frame);
+          if (cancelled || serial !== renderSerial.current) return;
+          vp.setViewPresentation({
+            rotation: view.turns * 90,
+            flipHorizontal: view.flipH,
+            flipVertical: view.flipV,
+            zoom: view.zoom,
+          });
+          vp.setPan(view.pan);
+          const originalCenter = Number(
+              pane.source.metadata.center.split("\\")[0],
+            ),
+            originalWidth = Number(pane.source.metadata.width.split("\\")[0]);
+          if (view.width === null && view.center === null) vp.resetProperties();
+          vp.setProperties({
+            invert: view.invert,
+            ...(view.width !== null && view.center !== null
+              ? {
+                  voiRange: {
+                    lower: view.center - view.width / 2,
+                    upper: view.center + view.width / 2,
+                  },
+                }
+              : originalWidth > 0
+                ? {
+                    voiRange: {
+                      lower: originalCenter - originalWidth / 2,
+                      upper: originalCenter + originalWidth / 2,
+                    },
+                  }
+                : {}),
+          });
+          vp.render();
+          setDisplayedFrame(pane.frame);
+          bump();
+        } catch {
+          if (!cancelled) setStatus("fallback");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pane.frame, pane.viewRevision, status, view]);
+
+  useEffect(() => {
+    if (status !== "fallback" || processed) return;
+    let url = "";
+    let cancelled = false;
+    const src = pane.source;
+    const path =
+      seriesPath(src.study.study_id, src.series.series_id) +
+      `/instances/${encodeURIComponent(src.instance.sop_uid)}/frames/${pane.frame}` +
+      query({
+        issuer: src.study.issuer,
+        patient_id: src.study.patient_id,
+        center: view.center,
+        width: view.width,
+        inverted: view.invert,
+      });
+    const timer = setTimeout(() => {
+      api
+        .binary(path)
+        .then((result) => {
+          url = URL.createObjectURL(result.blob);
+          if (!cancelled) setFallback({ key: fallbackKey, url });
+          else URL.revokeObjectURL(url);
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            setStatus("failed");
+            onError(error.message);
+          }
+        });
+    }, 100);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [
+    status,
+    pane.source.hash,
+    pane.frame,
+    view.center,
+    view.width,
+    view.invert,
+  ]);
+
+  const original = (event: {
+    clientX: number;
+    clientY: number;
+  }): Point | null => {
+    if (!wrapper.current) return null;
+    const box = wrapper.current.getBoundingClientRect();
+    let xy: Point;
+    if (status === "ready" && viewport.current && !processed) {
+      const vp = viewport.current;
+      const world = vp.canvasToWorld([
+        event.clientX - box.left,
+        event.clientY - box.top,
+      ]);
+      const point = vp.getImageData().imageData.worldToIndex(world);
+      xy = [Math.floor(point[0] + 0.5), Math.floor(point[1] + 0.5)];
+    } else {
+      const image =
+        wrapper.current.querySelector<SVGGraphicsElement>("[data-image-plane]");
+      const matrix = image?.getScreenCTM();
+      if (!matrix) return null;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+        matrix.inverse(),
+      );
+      xy = [Math.floor(point.x), Math.floor(point.y)];
+    }
+    return pointInImage(xy, frame.ref.width, frame.ref.height) ? xy : null;
+  };
+  const canvasPoint = (point: Point): Point => {
+    try {
+      const vp = viewport.current;
+      if (!vp) return point;
+      const world = vp
+        .getImageData()
+        .imageData.indexToWorld([point[0], point[1], 0]);
+      return vp.worldToCanvas(world);
+    } catch {
+      return [-10000, -10000];
+    }
+  };
+  function pointerDown(event: React.PointerEvent) {
+    onActive();
+    if (!active || status === "loading" || status === "failed") return;
+    if (processed && (!processedUrl || processedFailed)) return;
+    if (!processed && status === "fallback" && fallback.key !== fallbackKey)
+      return;
+    if (!processed && status === "ready" && displayedFrame !== pane.frame)
+      return;
+    const point = original(event);
+    if (!point) return;
+    const effective =
+      event.button === 2 ? "window" : event.button === 1 ? "pan" : tool;
+    gesture.current = {
+      start: point,
+      client: [event.clientX, event.clientY],
+      view: structuredClone(view),
+      revision: pane.viewRevision,
+      ref: JSON.stringify(frame.ref),
+      button: event.button,
+      tool: effective,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+  function pointerMove(event: React.PointerEvent) {
+    const g = gesture.current;
+    if (!g) return;
+    const x = event.clientX - g.client[0],
+      y = event.clientY - g.client[1];
+    if (g.tool === "pan")
+      onView({ ...g.view, pan: [g.view.pan[0] + x, g.view.pan[1] + y] });
+    else if (g.tool === "zoom")
+      onView({
+        ...g.view,
+        zoom: Math.max(0.1, Math.min(10, g.view.zoom * Math.exp(-y / 200))),
+      });
+    else if (g.tool === "window")
+      onView({
+        ...g.view,
+        center:
+          (g.view.center ??
+            (Number(pane.source.metadata.center.split("\\")[0]) || 0)) + y,
+        width: Math.max(
+          1,
+          (g.view.width ??
+            (Number(pane.source.metadata.width.split("\\")[0]) || 400)) +
+            x * 3,
+        ),
+      });
+    else {
+      const point = original(event);
+      if (point) setDraw({ a: g.start, b: point });
+    }
+  }
+  function pointerUp(event: React.PointerEvent) {
+    const g = gesture.current;
+    gesture.current = null;
+    setDraw(null);
+    if (!g) return;
+    if (["pan", "zoom", "window"].includes(g.tool)) return;
+    const now = current.current.pane;
+    if (
+      g.revision !== now.viewRevision ||
+      g.ref !== JSON.stringify(now.frames[now.frame].ref)
+    )
+      return;
+    const point = original(event);
+    if (!point) return;
+    if (["line", "rectangle", "profile"].includes(g.tool)) {
+      try {
+        onGeometry(
+          geometryFor(
+            g.tool as "line" | "rectangle" | "profile",
+            g.start,
+            point,
+            frame.ref,
+          ),
+          g.tool === "profile",
+        );
+      } catch (error) {
+        onError((error as Error).message);
+      }
+    } else if (g.tool === "select") {
+      const hit = [...frame.annotations]
+        .reverse()
+        .find((a) =>
+          a.kind === "rectangle"
+            ? g.start[0] >= a.bounds[0] &&
+              g.start[0] < a.bounds[2] &&
+              g.start[1] >= a.bounds[1] &&
+              g.start[1] < a.bounds[3]
+            : a.points.some(
+                (p) => Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < 8,
+              ),
+        );
+      if (hit) onSelect(hit.annotation_id);
+    }
+  }
+  const renderAnnotation = (
+    annotation:
+      | Annotation
+      | {
+          kind: "line" | "rectangle";
+          points?: [Point, Point];
+          bounds?: number[];
+        },
+    key: string,
+  ) => {
+    const color =
+      "annotation_id" in annotation &&
+      annotation.annotation_id === pane.selected
+        ? "#38bdf8"
+        : "#f59e0b";
+    const convert =
+      status === "ready" && !processed ? canvasPoint : (p: Point) => p;
+    if (annotation.kind === "line") {
+      const pts = annotation.points!.map(convert);
+      return (
+        <line
+          key={key}
+          x1={pts[0][0]}
+          y1={pts[0][1]}
+          x2={pts[1][0]}
+          y2={pts[1][1]}
+          stroke={color}
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
+      );
+    }
+    const b = annotation.bounds!;
+    const corners: Point[] = [
+      [b[0], b[1]],
+      [b[2] - 1, b[1]],
+      [b[2] - 1, b[3] - 1],
+      [b[0], b[3] - 1],
+    ];
+    return (
+      <polygon
+        key={key}
+        points={corners
+          .map(convert)
+          .map((p) => p.join(","))
+          .join(" ")}
+        stroke={color}
+        fill="none"
+        strokeWidth={2}
+        vectorEffect="non-scaling-stroke"
+      />
+    );
+  };
+  const w = pane.source.columns,
+    h = pane.source.rows;
+  const verified =
+      calibration?.key === frameKey && calibration.data.status === "verified",
+    spacing = verified ? Number(calibration!.data.column_spacing_mm) : null;
+  const ratio = verified
+    ? Number(calibration!.data.row_spacing_mm) /
+      Number(calibration!.data.column_spacing_mm)
+    : 1;
+  const fallbackScale = wrapper.current
+    ? Math.min(
+        wrapper.current.clientWidth / w,
+        wrapper.current.clientHeight / (h * ratio),
+      )
+    : 1;
+  const fallbackTransform = `translate(${w / 2 + view.pan[0] / fallbackScale} ${(h * ratio) / 2 + view.pan[1] / fallbackScale}) scale(${view.zoom * (view.flipH ? -1 : 1)} ${view.zoom * (view.flipV ? -1 : 1)}) rotate(${view.turns * 90}) scale(1 ${ratio}) translate(${-w / 2} ${-h / 2})`;
+  const project = (point: Point): Point => {
+    if (status === "ready" && !processed) return canvasPoint(point);
+    const angle = (view.turns * Math.PI) / 2,
+      x = point[0] - w / 2,
+      y = (point[1] - h / 2) * ratio;
+    return [
+      (x * Math.cos(angle) - y * Math.sin(angle)) *
+        view.zoom *
+        (view.flipH ? -1 : 1) *
+        fallbackScale,
+      (x * Math.sin(angle) + y * Math.cos(angle)) *
+        view.zoom *
+        (view.flipV ? -1 : 1) *
+        fallbackScale,
+    ];
+  };
+  const orientation =
+    verified && pane.source.frameCount === 1
+      ? orientationLabels(
+          pane.source.metadata.orientation,
+          project([0, 0]),
+          project([1, 0]),
+          project([0, 1]),
+        )
+      : null;
+  const scaleMm = spacing
+    ? [100, 50, 10, 5, 1].find((n) => n <= (w * spacing) / 4)
+    : undefined;
+  const scaleStart = project([0, 0]),
+    scaleEnd = spacing && scaleMm ? project([scaleMm / spacing, 0]) : null;
+  const scaleLength = scaleEnd
+    ? Math.hypot(scaleEnd[0] - scaleStart[0], scaleEnd[1] - scaleStart[1])
+    : 0;
+  void paint;
+  return (
+    <div
+      className={`viewport ${active ? "active" : ""}`}
+      data-testid={`viewport-${pane.id}`}
+      onClick={onActive}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div
+        ref={wrapper}
+        className="image-area"
+        onPointerDown={pointerDown}
+        onPointerMove={pointerMove}
+        onPointerUp={pointerUp}
+        onPointerCancel={() => {
+          gesture.current = null;
+          setDraw(null);
+        }}
+        onWheel={(e) => {
+          if (active)
+            onFrame(
+              Math.max(
+                0,
+                Math.min(
+                  pane.source.frameCount - 1,
+                  pane.frame + Math.sign(e.deltaY),
+                ),
+              ),
+            );
+        }}
+      >
+        <div
+          ref={host}
+          className="cornerstone-host"
+          style={{
+            visibility:
+              status === "ready" && displayedFrame === pane.frame && !processed
+                ? "visible"
+                : "hidden",
+          }}
+        />
+        {status === "loading" && (
+          <div className="viewport-message" role="status">
+            {loadingStage}
+          </div>
+        )}
+        {status === "failed" && (
+          <div className="viewport-message error" role="alert">
+            영상 읽기 실패 · 다른 원본으로 대체하지 않았습니다.
+          </div>
+        )}
+        {processed && (!processedUrl || processedFailed) && (
+          <div className="viewport-message error" role="status">
+            {processedFailed
+              ? "처리 결과 읽기 실패"
+              : "현재 프레임의 처리 결과가 없습니다."}{" "}
+            · 원본 보기를 선택하세요.
+          </div>
+        )}
+        {status === "fallback" && (
+          <svg
+            className="canvas-overlay"
+            viewBox={`0 0 ${w} ${h * ratio}`}
+            preserveAspectRatio="xMidYMid meet"
+          >
+            <g data-image-plane transform={fallbackTransform}>
+              {(processed
+                ? !!processedUrl && !processedFailed
+                : fallback.key === fallbackKey) && (
+                <image
+                  href={processed ? processedUrl : fallback.url}
+                  onError={() => {
+                    if (processed) setProcessedFailed(true);
+                    else setStatus("failed");
+                    onError(
+                      "B 표시용 PNG를 읽지 못했습니다. 원본을 다시 열어 재시도하세요.",
+                    );
+                  }}
+                  width={w}
+                  height={h}
+                  style={{
+                    filter:
+                      view.invert && (processed || view.center === null)
+                        ? "invert(1)"
+                        : undefined,
+                  }}
+                />
+              )}
+              <g>
+                {frame.annotations.map((a) =>
+                  renderAnnotation(a, a.annotation_id),
+                )}
+              </g>
+              {draw &&
+                renderAnnotation(
+                  {
+                    kind: tool === "rectangle" ? "rectangle" : "line",
+                    points: [draw.a, draw.b],
+                    bounds: [
+                      Math.min(draw.a[0], draw.b[0]),
+                      Math.min(draw.a[1], draw.b[1]),
+                      Math.max(draw.a[0], draw.b[0]) + 1,
+                      Math.max(draw.a[1], draw.b[1]) + 1,
+                    ],
+                  },
+                  "draft",
+                )}
+            </g>
+          </svg>
+        )}
+        {status === "ready" && (
+          <svg className="canvas-overlay">
+            {frame.annotations.map((a) => renderAnnotation(a, a.annotation_id))}
+            {draw &&
+              renderAnnotation(
+                {
+                  kind: tool === "rectangle" ? "rectangle" : "line",
+                  points: [draw.a, draw.b],
+                  bounds: [
+                    Math.min(draw.a[0], draw.b[0]),
+                    Math.min(draw.a[1], draw.b[1]),
+                    Math.max(draw.a[0], draw.b[0]) + 1,
+                    Math.max(draw.a[1], draw.b[1]) + 1,
+                  ],
+                },
+                "draft",
+              )}
+          </svg>
+        )}
+        {overlays && (
+          <>
+            <div className="dicom-overlay top-left">
+              <strong>{pane.source.metadata.name || "이름 미상"}</strong>
+              <br />
+              {pane.source.study.patient_id} · {pane.source.study.issuer}
+              <br />
+              {pane.source.modality || "영상 종류 미상"} ·{" "}
+              {pane.source.series.body_region || "부위 미상"}
+            </div>
+            <div className="dicom-overlay top-right">
+              {pane.source.metadata.acquired || "촬영일 미상"}
+              <br />
+              SER …{pane.source.series.series_id.slice(-8)}
+              <br />
+              {processed
+                ? `${frame.processingAsSaved ? "저장 당시" : "현재"} 처리 결과 · ${frame.evaluation?.processing?.algorithm_id || "알고리즘 미상"}`
+                : "원본 DICOM · SHA-256 확인"}
+            </div>
+            <div className="dicom-overlay bottom-left">
+              Im {pane.frame + 1} / {pane.source.frameCount}
+              <br />
+              {w} × {h} · 회전 {view.turns * 90}°{" "}
+              {view.flipH ? "좌우 반전" : ""} {view.flipV ? "상하 반전" : ""}
+              <br />
+              {status === "fallback"
+                ? "WebGL 미사용 · 서버 2D 표시"
+                : status === "ready"
+                  ? "Cornerstone3D · WebGL 2"
+                  : status === "failed"
+                    ? "영상 표시 실패"
+                    : "영상 준비 중"}
+            </div>
+            <div className="dicom-overlay bottom-right">
+              ZOOM {Math.round(view.zoom * 100)}%<br />
+              WL {view.center ?? "기본"} / WW {view.width ?? "기본"}
+              <br />
+              미확인 물리 단위는 표시하지 않음
+            </div>
+            {orientation && (
+              <>
+                <span className="orientation left">{orientation.left}</span>
+                <span className="orientation right">{orientation.right}</span>
+                <span className="orientation top">{orientation.top}</span>
+                <span className="orientation bottom">{orientation.bottom}</span>
+              </>
+            )}
+            {scaleMm &&
+              scaleLength > 0 &&
+              scaleLength < (wrapper.current?.clientWidth || 0) * 0.4 && (
+                <div className="physical-scale" style={{ width: scaleLength }}>
+                  <span>{scaleMm} mm · B 보정 확인</span>
+                </div>
+              )}
+          </>
+        )}
+      </div>
+      <div className="frame-control">
+        <span>
+          프레임 {pane.frame + 1}/{pane.source.frameCount}
+        </span>
+        <input
+          aria-label={`${pane.id} 프레임 선택`}
+          type="range"
+          min={0}
+          max={pane.source.frameCount - 1}
+          value={pane.frame}
+          disabled={pane.source.frameCount === 1}
+          onChange={(e) => onFrame(Number(e.target.value))}
+        />
+        {status === "fallback" && (
+          <details>
+            <summary>GPU 대체 사유</summary>
+            <p>{fallbackReason}</p>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+export function ViewportGroup(props: Parameters<typeof Viewport>[0]) {
+  if (props.pane.displaymode !== "compare") return <Viewport {...props} />;
+  return (
+    <div className="source-result-grid">
+      <Viewport
+        {...props}
+        pane={{
+          ...props.pane,
+          id: props.pane.id + "-original",
+          displaymode: "original",
+        }}
+      />
+      <Viewport
+        {...props}
+        pane={{
+          ...props.pane,
+          id: props.pane.id + "-processed",
+          displaymode: "processed",
+        }}
+      />
+    </div>
+  );
+}

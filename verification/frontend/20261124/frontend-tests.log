@@ -1,0 +1,11 @@
+npm notice run pacs-clinical-workstation@0.1.0 test
+npm notice run vitest run
+
+ RUN  v5.1.1 C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend
+
+
+ Test Files  10 passed (10)
+      Tests  71 passed (71)
+   Start at  17:26:13
+   Duration  7.49s (tests 51%, environment 36%, setup 9%, import 2%, transform 2%)
+

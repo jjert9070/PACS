@@ -1,0 +1,87 @@
+npm notice run pacs-clinical-workstation@0.1.0 build
+npm notice run node scripts/license-notices.mjs && tsc -b && vite build
+vite v8.3.8 building client environment for production...
+transforming...
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjpeg/dist/openjpegwasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjpeg/dist/openjpegwasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjph/dist/openjphjs.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjph/dist/openjphjs.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-charls/dist/charlswasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-charls/dist/charlswasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-libjpeg-turbo-8bit/dist/libjpegturbowasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-libjpeg-turbo-8bit/dist/libjpegturbowasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "url" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@oozcitak/url/lib/URLAlgorithm.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-charls/dist/charlswasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjpeg/dist/openjpegwasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-charls/dist/charlswasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjpeg/dist/openjpegwasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjph/dist/openjphjs.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-openjph/dist/openjphjs.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "path" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-libjpeg-turbo-8bit/dist/libjpegturbowasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "fs" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@cornerstonejs/codec-libjpeg-turbo-8bit/dist/libjpegturbowasm_decode.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+[plugin rolldown:vite-resolve] Module "url" has been externalized for browser compatibility, imported by "C:/Users/no1st/Documents/Codex/2026-11-16/https-github-com-jjert9070-pacs-https/work/PACS-web/frontend/node_modules/@oozcitak/url/lib/URLAlgorithm.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.
+✓ 4137 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                        0.66 kB │ gzip:   0.43 kB
+dist/assets/jpeg-CXEuKF8o.js                          10.37 kB
+dist/assets/lossless-BZe8yNKi.js                      14.36 kB
+dist/assets/charlswasm_decode-CEN7ucFR.wasm          145.43 kB │ gzip:  47.01 kB
+dist/assets/libjpegturbowasm_decode-B4UEe-KN.wasm    180.50 kB │ gzip:  70.82 kB
+dist/assets/decodeImageFrameWorker-CuDM5Ok6.js       207.52 kB
+dist/assets/openjpegwasm_decode-BP3l1OXH.wasm        260.33 kB │ gzip:  87.15 kB
+dist/assets/openjphjs-odeu-u12.wasm                  299.94 kB │ gzip:  97.51 kB
+dist/assets/jpegxlwasm_decode-D5WHnpK-.wasm        1,090.78 kB │ gzip: 381.08 kB
+dist/assets/computeWorker-BKkxPZDi.js              3,085.76 kB
+dist/assets/index-Dcc6A-Jw.css                        21.31 kB │ gzip:   5.57 kB
+dist/assets/Constants-BsxozHrj.js                      0.06 kB │ gzip:   0.08 kB
+dist/assets/Constants-Do8bjZiT.js                      0.06 kB │ gzip:   0.08 kB
+dist/assets/Constants-DoKtH9X0.js                      0.22 kB │ gzip:   0.16 kB
+dist/assets/Constants-BMEZc-Wm.js                      0.24 kB │ gzip:   0.21 kB
+dist/assets/rolldown-runtime-XKyaHtl9.js               0.72 kB │ gzip:   0.42 kB
+dist/assets/vec4-BMjciaJq.js                           1.04 kB │ gzip:   0.52 kB
+dist/assets/Actor-mGyWli_K.js                          1.56 kB │ gzip:   0.69 kB
+dist/assets/quat-B7isHUA5.js                           2.02 kB │ gzip:   0.99 kB
+dist/assets/CoincidentTopologyHelper-BRnQNrry.js       2.35 kB │ gzip:   0.77 kB
+dist/assets/AbstractMapper3D-CH6MSlUa.js               2.42 kB │ gzip:   1.07 kB
+dist/assets/Property-Bfbmy2gk.js                       2.54 kB │ gzip:   1.05 kB
+dist/assets/VolumeMapper-BLA2OiUb.js                   3.01 kB │ gzip:   1.30 kB
+dist/assets/ImageSlice-Wk51DSCN.js                     4.19 kB │ gzip:   1.55 kB
+dist/assets/PiecewiseFunction-hrI5ebt7.js              4.46 kB │ gzip:   1.87 kB
+dist/assets/Framebuffer-BzN6jcgm.js                    4.51 kB │ gzip:   1.39 kB
+dist/assets/ImageMapper-Bvoz0Jnl.js                    5.50 kB │ gzip:   2.04 kB
+dist/assets/ImageData-_WyPz_Xp.js                      5.77 kB │ gzip:   2.33 kB
+dist/assets/mat3-YARBZh2S.js                           6.02 kB │ gzip:   2.18 kB
+dist/assets/ScalarsToColors-Dgv9W-TD.js                6.08 kB │ gzip:   2.30 kB
+dist/assets/Prop3D-BdPosUfh.js                         6.17 kB │ gzip:   2.21 kB
+dist/assets/Volume-MY8L1jA_.js                         6.83 kB │ gzip:   2.06 kB
+dist/assets/DataArray-CgyxxnzG.js                      7.05 kB │ gzip:   2.70 kB
+dist/assets/DataSet-BEpbF9ce.js                        9.98 kB │ gzip:   3.37 kB
+dist/assets/jpeg-17RUpS_o.js                          10.32 kB │ gzip:   4.36 kB
+dist/assets/VolumeView-CUzzglky.js                    12.48 kB │ gzip:   5.08 kB
+dist/assets/Texture-gvmgMwxk.js                       12.67 kB │ gzip:   4.00 kB
+dist/assets/ColorTransferFunction-1SssGBo-.js         13.64 kB │ gzip:   4.88 kB
+dist/assets/Mapper-35xjQHrN.js                        13.95 kB │ gzip:   4.94 kB
+dist/assets/lossless-NoYY42n_.js                      14.35 kB │ gzip:   4.25 kB
+dist/assets/BoundingBox--1VACwbR.js                   15.43 kB │ gzip:   5.58 kB
+dist/assets/mat4-D_wgit_U.js                          16.13 kB │ gzip:   5.40 kB
+dist/assets/macros-Cm2FiJL6.js                        18.77 kB │ gzip:   6.71 kB
+dist/assets/Renderer-BWUjWynC.js                      25.89 kB │ gzip:   7.29 kB
+dist/assets/Math-C46e_6eg.js                          27.42 kB │ gzip:  10.30 kB
+dist/assets/PolyData-CdwNgnxC.js                      35.86 kB │ gzip:  11.85 kB
+dist/assets/GenericRenderWindow-HD0QsJwB.js           85.11 kB │ gzip:  21.45 kB
+dist/assets/RenderWindowInteractor-CN_eI5vZ.js       100.11 kB │ gzip:  28.43 kB
+dist/assets/Sampler-CKzviosd.js                      101.40 kB │ gzip:  25.42 kB
+dist/assets/Geometry-DSY71J2H.js                     185.55 kB │ gzip:  48.87 kB
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 1400 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+dist/assets/esm-C2J5RqPA.js                          264.05 kB │ gzip:  62.02 kB
+dist/assets/Volume-Cm8O4DR9.js                       292.01 kB │ gzip:  69.91 kB
+dist/assets/index-Cq1GluLk.js                        371.22 kB │ gzip: 115.19 kB
+dist/assets/esm-Bp9bvWHh.js                        1,130.26 kB │ gzip: 312.63 kB
+dist/assets/esm-CouKESER.js                        2,160.10 kB │ gzip: 607.86 kB
+
+✓ built in 954ms

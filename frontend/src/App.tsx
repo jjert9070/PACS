@@ -1,0 +1,2181 @@
+import { GeometryEntry } from "./GeometryEntry";
+import { ProcessingPanel } from "./ProcessingPanel";
+import { LoginParticles } from "./LoginParticles";
+import { assertFrameContext } from "./model";
+import type { FrameContext } from "./types";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  ArrowLeft,
+  ChevronDown,
+  Contrast,
+  FileText,
+  Hand,
+  LayoutGrid,
+  LogOut,
+  Maximize,
+  MousePointer2,
+  MoveHorizontal,
+  PanelRightClose,
+  Play,
+  RotateCw,
+  Ruler,
+  Save,
+  ScanLine,
+  Square,
+  X,
+  ZoomIn,
+} from "lucide-react";
+import {
+  ApiClient,
+  ApiError,
+  collectPages,
+  download,
+  query,
+  segment,
+  seriesPath,
+} from "./api";
+import { Dialog } from "./Dialog";
+import { readSource } from "./dicom";
+import {
+  acceptReport,
+  annotationSignature,
+  defaultView,
+  DraftStore,
+  formatMeasurement,
+  frameFor,
+  id,
+  makeRef,
+  newFrame,
+  paneDirty,
+  refKey,
+  reportDirty,
+  reportRequest,
+  reportSignature,
+  samePatient,
+  splitNote,
+} from "./model";
+import { ReportPanel } from "./ReportPanel";
+import { Administration, Archive, Register } from "./StorageDialogs";
+import type {
+  Annotation,
+  DicomSource,
+  FrameDraft,
+  Geometry,
+  Instance,
+  Pane,
+  ReportSnapshot,
+  ReportState,
+  SaveResult,
+  Series,
+  Session,
+  SourceRef,
+  Study,
+  Tool,
+  View,
+} from "./types";
+import { ViewportGroup as Viewport, clearViewerMemory } from "./Viewport";
+import { Worklist } from "./Worklist";
+const VolumeView = lazy(() =>
+  import("./VolumeView").then((m) => ({ default: m.VolumeView })),
+);
+const presets = [
+  ["Brain", 40, 80],
+  ["Bone", 400, 1800],
+  ["Lung", -600, 1500],
+  ["Soft", 40, 400],
+] as const;
+type Guard = {
+  title: string;
+  message: string;
+  run: () => void;
+  discard?: boolean;
+};
+type SeriesData = {
+  series: Series;
+  instances: Instance[];
+  next: string;
+  error: string;
+  busy: boolean;
+};
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null),
+    [notice, setNotice] = useState(""),
+    [health, setHealth] = useState("확인 중"),
+    [orthanc, setOrthanc] = useState("로그인 후 확인");
+  const [study, setStudy] = useState<Study | null>(null),
+    [series, setSeries] = useState<SeriesData[]>([]),
+    [seriesStatus, setSeriesStatus] = useState(""),
+    [panes, setPanes] = useState<(Pane | null)[]>([null, null, null, null]),
+    [active, setActive] = useState(0),
+    [layout, setLayout] = useState("1x1"),
+    [tool, setTool] = useState<Tool>("window"),
+    [mode, setMode] = useState("stack"),
+    [rightTab, setRightTab] = useState("report"),
+    [rightVisible, setRightVisible] = useState(true),
+    [overlays, setOverlays] = useState(true),
+    [cine, setCine] = useState(false),
+    [linked, setLinked] = useState(false);
+  const [dialog, setDialog] = useState(""),
+    [adminTab, setAdminTab] = useState("audit"),
+    [guard, setGuard] = useState<Guard | null>(null),
+    [busy, setBusy] = useState(""),
+    [refresh, setRefresh] = useState(0),
+    [reportBusy, setReportBusy] = useState(false),
+    [profile, setProfile] = useState<any>(null),
+    [profileRef, setProfileRef] = useState(""),
+    [prior, setPrior] = useState<Study[] | null>(null),
+    [filterModality, setFilterModality] = useState(""),
+    [storageWarning, setStorageWarning] = useState("");
+  const store = useRef(new DraftStore()),
+    state = useRef({ session, panes, active, study });
+  state.current = { session, panes, active, study };
+  const generations = useRef([0, 0, 0, 0]),
+    studyEpoch = useRef(0),
+    localEpoch = useRef(0),
+    retryOpen = useRef<null | (() => void)>(null);
+  const apiRef = useRef<ApiClient | null>(null);
+  const contextAttempts = useRef(new Set<string>());
+  const [role, setRole] = useState("조회 중");
+  if (!apiRef.current)
+    apiRef.current = new ApiClient(() => {
+      persistDrafts();
+      localEpoch.current++;
+      studyEpoch.current++;
+      generations.current = generations.current.map((n) => n + 1);
+      setSession(null);
+      setPanes([null, null, null, null]);
+      setStudy(null);
+      setSeries([]);
+      setDialog("");
+      setGuard(null);
+      setBusy("");
+      setReportBusy(false);
+      setCine(false);
+      setPrior(null);
+      retryOpen.current = null;
+      setNotice(
+        "로그인이 만료됐습니다. 소유자별 초안은 이 기기에 보존했습니다. 다시 로그인하세요.",
+      );
+    });
+  const api = apiRef.current,
+    pane = panes[active],
+    frame = pane?.frames[pane.frame],
+    dirty = panes.some(paneDirty),
+    count = layout === "2x2" ? 4 : layout === "1x2" ? 2 : 1;
+  function fail(error: unknown) {
+    if ((error as Error).name !== "AbortError")
+      setNotice((error as Error).message || "작업에 실패했습니다.");
+  }
+  function persistDrafts() {
+    for (const p of state.current.panes)
+      if (p)
+        for (const f of Object.values(p.frames))
+          store.current.save(f.ref, f.report, f.annotations, f.baseline, f);
+  }
+  useEffect(() => {
+    if (!session) clearViewerMemory();
+  }, [session]);
+  useEffect(() => {
+    for (const p of panes)
+      if (p)
+        for (const f of Object.values(p.frames))
+          if (
+            !store.current.save(f.ref, f.report, f.annotations, f.baseline, f)
+          )
+            setStorageWarning(
+              "이 기기의 초안 자동 저장에 실패했습니다. 창을 닫기 전 서버 저장을 확인하세요.",
+            );
+  }, [panes]);
+  useEffect(() => {
+    const before = (e: BeforeUnloadEvent) => {
+      if (state.current.panes.some(paneDirty)) {
+        persistDrafts();
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", before);
+    return () => window.removeEventListener("beforeunload", before);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<any>("/health", false)
+      .then((data) => {
+        if (!cancelled)
+          setHealth(data.status === "ok" ? "200 정상" : "응답 확인 필요");
+      })
+      .catch(() => {
+        if (!cancelled) setHealth("연결 실패");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, refresh]);
+  useEffect(() => {
+    if (!session) {
+      setOrthanc("로그인 후 확인");
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<any>("/dicomweb/status")
+      .then((data) => {
+        if (!cancelled) setOrthanc(data.ready ? "Online" : "연결 확인 필요");
+      })
+      .catch((error) => {
+        if (!cancelled)
+          setOrthanc(
+            error instanceof ApiError ? `HTTP ${error.status}` : "연결 실패",
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, refresh]);
+  function protect(
+    title: string,
+    run: () => void,
+    scope: "all" | number = "all",
+  ) {
+    const changed =
+      scope === "all"
+        ? state.current.panes.some(paneDirty)
+        : paneDirty(state.current.panes[scope]);
+    if (changed)
+      setGuard({
+        title,
+        message:
+          "미저장 보고서 또는 주석이 있습니다. 전환하면 현재 작업 공간을 닫습니다. 초안은 이 기기에 보존됩니다.",
+        run,
+      });
+    else run();
+  }
+  function updateFrame(key: string, update: (frame: FrameDraft) => FrameDraft) {
+    setPanes((old) =>
+      old.map((p) => {
+        if (!p) return p;
+        let changed = false;
+        const frames = { ...p.frames };
+        for (const [n, f] of Object.entries(frames))
+          if (refKey(f.ref) === key) {
+            frames[Number(n)] = update(f);
+            changed = true;
+          }
+        return changed ? { ...p, frames } : p;
+      }),
+    );
+  }
+  useEffect(() => {
+    for (const p of panes) {
+      if (!p) continue;
+      const f = p.frames[p.frame];
+      if (f.context) continue;
+      const key = refKey(f.ref),
+        requestKey = key + ":" + p.generation;
+      if (contextAttempts.current.has(requestKey)) continue;
+      contextAttempts.current.add(requestKey);
+      const src = p.source;
+      api
+        .get<FrameContext>(
+          seriesPath(src.study.study_id, src.series.series_id) +
+            `/instances/${segment(src.instance.sop_uid)}/frames/${p.frame}/context` +
+            query({
+              issuer: src.study.issuer,
+              patient_id: src.study.patient_id,
+            }),
+        )
+        .then((context) => {
+          assertFrameContext(f.ref, context);
+          if (context.frame_count !== src.frameCount)
+            throw new Error("프레임 수가 원본과 다릅니다.");
+          updateFrame(key, (current) => ({
+            ...current,
+            ref: context.source_ref,
+            context,
+          }));
+        })
+        .catch((error) => {
+          fail(error);
+          if (error.name !== "AbortError")
+            retryOpen.current = () => {
+              contextAttempts.current.delete(requestKey);
+              setPanes((old) =>
+                old.map((item) =>
+                  item && item.id === p.id
+                    ? { ...item, generation: item.generation + 1 }
+                    : item,
+                ),
+              );
+            };
+        });
+    }
+  }, [panes]);
+  useEffect(() => {
+    if (!session) {
+      setRole("로그인 필요");
+      return;
+    }
+    let cancelled = false;
+    api
+      .get<{ uid: string; role: string }>("/auth/me")
+      .then((me) => {
+        if (me.uid !== session.uid)
+          throw new Error("인증된 사용자와 세션 정보가 다릅니다.");
+        if (!cancelled)
+          setRole(
+            ["viewer", "reviewer", "admin"].includes(me.role)
+              ? me.role
+              : "미확인",
+          );
+      })
+      .catch((error) => {
+        if (!cancelled) fail(error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, refresh]);
+  function viewChange(next: View) {
+    if (!frame || !pane) return;
+    const index = active;
+    setPanes((old) =>
+      old.map((p, i) =>
+        i === index && p
+          ? {
+              ...p,
+              viewRevision: p.viewRevision + 1,
+              frames: {
+                ...p.frames,
+                [p.frame]: { ...p.frames[p.frame], view: next },
+              },
+            }
+          : p,
+      ),
+    );
+  }
+  function reset() {
+    viewChange(defaultView());
+    setNotice("보기만 초기화했습니다. 주석과 보고서 초안은 유지됩니다.");
+  }
+  function frameChange(index: number, n: number) {
+    const current = state.current.panes[index],
+      owner = state.current.session;
+    if (!current || !owner || n < 0 || n >= current.source.frameCount) return;
+    setCine(false);
+    setPanes((old) =>
+      old.map((p, i) => {
+        if (!p) return p;
+        if (i !== index && !(linked && p.source.hash === current.source.hash))
+          return p;
+        const f = frameFor(p, n, owner.uid, __PACS_PROJECT_ID__);
+        return {
+          ...p,
+          frame: n,
+          viewRevision: p.viewRevision + 1,
+          selected: null,
+          frames: {
+            ...p.frames,
+            [n]: p.frames[n] || store.current.restoreFrame(f),
+          },
+        };
+      }),
+    );
+  }
+  useEffect(() => {
+    if (!cine || !pane) return;
+    const interval = setInterval(() => {
+      const p = state.current.panes[active];
+      if (!p) return;
+      const next = (p.frame + 1) % p.source.frameCount;
+      const owner = state.current.session;
+      if (!owner) return;
+      setPanes((old) =>
+        old.map((item, i) =>
+          i === active && item
+            ? {
+                ...item,
+                frame: next,
+                viewRevision: item.viewRevision + 1,
+                frames: {
+                  ...item.frames,
+                  [next]:
+                    item.frames[next] ||
+                    store.current.restoreFrame(
+                      frameFor(item, next, owner.uid, __PACS_PROJECT_ID__),
+                    ),
+                },
+              }
+            : item,
+        ),
+      );
+    }, 250);
+    return () => clearInterval(interval);
+  }, [cine, active, pane?.source.hash]);
+  function clearWorkspace() {
+    contextAttempts.current.clear();
+    retryOpen.current = null;
+    persistDrafts();
+    localEpoch.current++;
+    studyEpoch.current++;
+    generations.current = generations.current.map((n) => n + 1);
+    setPanes([null, null, null, null]);
+    setSeries([]);
+    setStudy(null);
+    setMode("stack");
+    setCine(false);
+    setLinked(false);
+    setPrior(null);
+    setProfile(null);
+    setActive(0);
+    setBusy("");
+    setReportBusy(false);
+  }
+  function logout() {
+    const owner = state.current.session;
+    const run = () => {
+      clearWorkspace();
+      api.setSession(null);
+      setSession(null);
+      setDialog("");
+      setGuard(null);
+      if (owner) store.current.clearOwner(__PACS_PROJECT_ID__, owner.uid);
+      setNotice("로그아웃했습니다. 토큰과 이 계정의 기기 초안을 삭제했습니다.");
+    };
+    if (dirty)
+      setGuard({
+        title: "미저장 변경을 폐기하고 로그아웃",
+        message:
+          "이 계정의 미저장 보고서·주석과 기기 초안을 폐기하고 즉시 로그아웃합니다. 저장된 서버 기록은 유지됩니다.",
+        run,
+        discard: true,
+      });
+    else run();
+  }
+  async function loadStudy(selected: Study, preferred?: DicomSource) {
+    clearWorkspace();
+    setStudy(selected);
+    setSeriesStatus("loading");
+    setNotice("");
+    const epoch = ++studyEpoch.current;
+    try {
+      const rows = await collectPages<Series>(async (token) => {
+        const result = await api.get<any>(
+          `/studies/${segment(selected.study_id)}/series` +
+            query({ page_token: token }),
+        );
+        return { items: result.series, next: result.next_page_token || "" };
+      });
+      if (epoch !== studyEpoch.current) return;
+      setSeries(
+        rows.map((s) => ({
+          series: s,
+          instances: [],
+          next: "",
+          error: "",
+          busy: false,
+        })),
+      );
+      setSeriesStatus("ready");
+      if (preferred) {
+        const matching = rows.find(
+          (s) => s.series_id === preferred.series.series_id,
+        );
+        if (!matching)
+          throw new Error(
+            "가져온 원본의 시리즈를 현재 검사에서 찾지 못했습니다.",
+          );
+        await loadInstances(matching, selected, false, epoch);
+        if (epoch === studyEpoch.current)
+          await openImage(selected, matching, preferred.instance, 0, preferred);
+      } else if (rows.length)
+        await loadInstances(rows[0], selected, true, epoch);
+    } catch (error) {
+      if (epoch === studyEpoch.current) {
+        setSeriesStatus("failed");
+        fail(error);
+      }
+    }
+  }
+  async function loadInstances(
+    s: Series,
+    selected: Study,
+    auto = false,
+    epoch = studyEpoch.current,
+    token = "",
+  ) {
+    setSeries((old) =>
+      old.map((item) =>
+        item.series.series_id === s.series_id
+          ? { ...item, busy: true, error: "" }
+          : item,
+      ),
+    );
+    try {
+      const result = await api.get<any>(
+        seriesPath(selected.study_id, s.series_id) +
+          "/instances" +
+          query({ page_token: token }),
+      );
+      if (epoch !== studyEpoch.current) return;
+      setSeries((old) =>
+        old.map((item) =>
+          item.series.series_id === s.series_id
+            ? {
+                ...item,
+                busy: false,
+                instances: token
+                  ? [...item.instances, ...result.instances]
+                  : result.instances,
+                next: result.next_page_token || "",
+                error:
+                  result.instances.length || token
+                    ? ""
+                    : "검사에 연결된 영상이 없습니다.",
+              }
+            : item,
+        ),
+      );
+      if (auto && result.instances.length)
+        await openImage(selected, s, result.instances[0], 0);
+    } catch (error) {
+      if (epoch === studyEpoch.current)
+        setSeries((old) =>
+          old.map((item) =>
+            item.series.series_id === s.series_id
+              ? { ...item, busy: false, error: (error as Error).message }
+              : item,
+          ),
+        );
+    }
+  }
+  async function openImage(
+    selected: Study,
+    s: Series,
+    instance: Instance,
+    index: number,
+    providedSource?: DicomSource,
+  ) {
+    const owner = state.current.session;
+    if (!owner) return;
+    const other = state.current.panes.find((p, i) => p && i !== index);
+    if (
+      other &&
+      (other.source.study.issuer !== selected.issuer ||
+        other.source.study.patient_id !== selected.patient_id)
+    ) {
+      setNotice(
+        "다른 환자의 비교를 거절했습니다. 발급 주체와 환자 ID가 모두 같아야 합니다.",
+      );
+      return;
+    }
+    const generation = ++generations.current[index],
+      epoch = localEpoch.current;
+    setCine(false);
+    setMode("stack");
+    setActive(index);
+    setPanes((old) => old.map((p, i) => (i === index ? null : p)));
+    setBusy(`영상 ${index + 1} · 원본 수신 및 검증 중…`);
+    setNotice("");
+    retryOpen.current = () => void openImage(selected, s, instance, index);
+    try {
+      const result = providedSource
+        ? null
+        : await api.binary(
+            seriesPath(selected.study_id, s.series_id) +
+              `/instances/${segment(instance.sop_uid)}/raw` +
+              query({
+                issuer: selected.issuer,
+                patient_id: selected.patient_id,
+              }),
+          );
+      const source =
+        providedSource ||
+        (await readSource(
+          result!.blob,
+          selected,
+          s,
+          instance,
+          result!.headers.get("X-PACS-Source-SHA256"),
+        ));
+      if (
+        epoch !== localEpoch.current ||
+        generation !== generations.current[index]
+      )
+        return;
+      const f = newFrame(makeRef(source, owner.uid, __PACS_PROJECT_ID__, 0)),
+        cached = store.current.load(f.ref);
+      const p: Pane = {
+        id: `pane-${index}`,
+        source,
+        frame: 0,
+        frames: { 0: store.current.restoreFrame(f) },
+        selected: null,
+        error: null,
+        viewRevision: 0,
+        generation,
+      };
+      setPanes((old) => old.map((item, i) => (i === index ? p : item)));
+      if (cached)
+        setNotice("현재 계정·검사·원본 프레임의 기기 초안을 복구했습니다.");
+      retryOpen.current = null;
+    } catch (error) {
+      if (
+        epoch === localEpoch.current &&
+        generation === generations.current[index]
+      )
+        fail(error);
+    } finally {
+      if (
+        epoch === localEpoch.current &&
+        generation === generations.current[index]
+      )
+        setBusy("");
+    }
+  }
+  function chooseInstance(s: Series, i: Instance, index = active) {
+    if (!study) return;
+    protect(
+      "영상을 교체할까요?",
+      () => void openImage(study, s, i, index),
+      index,
+    );
+  }
+  async function measure(geometry: Geometry, isProfile: boolean) {
+    if (!frame) return;
+    const key = refKey(frame.ref),
+      ref = structuredClone(frame.ref);
+    try {
+      const result = await api.post<any>(
+        isProfile ? "/measurements/line-profile" : "/measurements/evaluate",
+        { source_ref: ref, geometry },
+      );
+      if (isProfile) {
+        if (
+          !state.current.panes.some(
+            (p) =>
+              p && Object.values(p.frames).some((f) => refKey(f.ref) === key),
+          )
+        )
+          return;
+        setProfile(result);
+        setProfileRef(key);
+        setRightTab("measure");
+      } else {
+        const annotation = {
+          ...geometry,
+          schema: "pacs_annotation_v1",
+          annotation_id: id(),
+          source_ref: ref,
+          label: geometry.kind === "line" ? "길이" : "사각형 ROI",
+          calibration: result.calibration,
+          measurement: result.measurement,
+        } as Annotation;
+        updateFrame(key, (f) => ({
+          ...f,
+          annotations: [...f.annotations, annotation],
+        }));
+      }
+    } catch (error) {
+      fail(error);
+    }
+  }
+  function removeAnnotation() {
+    if (!pane || !frame || !pane.selected) return;
+    const selected = pane.selected;
+    updateFrame(refKey(frame.ref), (f) => ({
+      ...f,
+      annotations: f.annotations.filter((a) => a.annotation_id !== selected),
+    }));
+  }
+  async function saveReport() {
+    if (!frame) return;
+    if (!frame.context) {
+      setNotice("원본 프레임 문맥 확인 후 저장하세요.");
+      return;
+    }
+    const epoch = localEpoch.current;
+    let request;
+    try {
+      request = frame.report.pending || reportRequest(frame);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const key = refKey(frame.ref);
+    updateFrame(key, (f) => ({
+      ...f,
+      report: { ...f.report, pending: request },
+    }));
+    store.current.save(frame.ref, { ...frame.report, pending: request });
+    setReportBusy(true);
+    try {
+      const result = await api.post<SaveResult<ReportSnapshot>>(
+        "/reports",
+        request,
+      );
+      if (!["saved", "reused"].includes(result.status))
+        throw new Error(`저장이 완료되지 않았습니다: ${result.code}`);
+      updateFrame(key, (f) => ({
+        ...f,
+        baseline: annotationSignature(request.draft.annotations),
+        report: acceptReport(f.report, result, request),
+      }));
+      setNotice(
+        result.status === "reused"
+          ? "동일한 저장 요청의 결과를 확인했습니다."
+          : "보고서 저장 완료 · 버전을 고정했습니다.",
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        // C returns only current_version on 409; fetch the immutable head separately.
+        try {
+          const latest = await api.post<{ snapshot: ReportSnapshot }>(
+            `/reports/${segment(request.draft.report_id)}/load`,
+            { source_ref: request.draft.source_ref },
+          );
+          if (
+            latest.snapshot &&
+            refKey(latest.snapshot.source_ref) === key &&
+            latest.snapshot.report_id === request.draft.report_id
+          )
+            updateFrame(key, (f) => ({
+              ...f,
+              report: { ...f.report, latest: latest.snapshot },
+            }));
+        } catch (loadError) {
+          fail(loadError);
+          return;
+        }
+      }
+      fail(error);
+    } finally {
+      if (epoch === localEpoch.current) setReportBusy(false);
+    }
+  }
+  async function history() {
+    if (!frame) return [];
+    return collectPages<ReportSnapshot>(async (token) => {
+      const result = await api.post<any>("/reports/list", {
+        source_ref: frame.ref,
+        page_token: token,
+      });
+      if (
+        result.status !== "ok" ||
+        result.code !== "ok" ||
+        !Array.isArray(result.reports)
+      )
+        throw new Error("보고서 목록 조회에 실패했습니다.");
+      return {
+        items: result.reports || [],
+        next: result.next_page_token || "",
+      };
+    });
+  }
+  async function loadReport(snapshot: ReportSnapshot) {
+    if (!frame) return;
+    const key = refKey(frame.ref);
+    if (refKey(snapshot.source_ref) !== key) {
+      setNotice(
+        "다른 대표 프레임의 보고서입니다. 해당 검사·시리즈·원본과 프레임을 먼저 여세요. 현재 영상에 섞지 않았습니다.",
+      );
+      return;
+    }
+    protect(
+      "저장된 보고서 버전을 열까요?",
+      () => {
+        api
+          .post<any>(`/reports/${segment(snapshot.report_id)}/load`, {
+            source_ref: snapshot.source_ref,
+            revision: snapshot.revision,
+          })
+          .then((result) => {
+            if (!result.snapshot)
+              throw new Error(`불러오기 실패: ${result.code}`);
+            const saved = result.snapshot as ReportSnapshot;
+            if (refKey(saved.source_ref) !== key)
+              throw new Error("보고서 원본 참조가 다릅니다.");
+            const [findings, impression] = splitNote(saved.note);
+            updateFrame(key, (f) => ({
+              ...f,
+              annotations: saved.annotations,
+              baseline: annotationSignature(saved.annotations),
+              report: {
+                ...f.report,
+                findings,
+                impression,
+                reportId: saved.report_id,
+                version: saved.version_token,
+                revision: saved.revision,
+                baseline: JSON.stringify([findings, impression]),
+                pending: null,
+                saved,
+                latest: null,
+              },
+            }));
+          })
+          .catch(fail);
+      },
+      active,
+    );
+  }
+  async function pdf(snapshot: ReportSnapshot, preview = false) {
+    const tab = preview ? window.open("about:blank", "_blank") : null;
+    if (preview && !tab) {
+      setNotice("PDF 보기 창이 차단됐습니다. PDF를 내려받아 인쇄하세요.");
+      return;
+    }
+    if (tab) tab.opener = null;
+    try {
+      const result = await api.binary(
+        `/reports/${segment(snapshot.report_id)}/pdf`,
+        { source_ref: snapshot.source_ref, revision: snapshot.revision },
+      );
+      if (tab && !tab.closed) {
+        const url = URL.createObjectURL(result.blob);
+        tab.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 300000);
+      } else
+        download(
+          result.blob,
+          `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`,
+        );
+    } catch (error) {
+      tab?.close();
+      fail(error);
+    }
+  }
+  async function exportDicom() {
+    if (!frame || !pane) return;
+    setBusy("비식별 사본 준비 중…");
+    try {
+      const result = await api.binary("/export/anonymize", {
+        source_ref: frame.ref,
+        original_key: pane.source.instance.original_key,
+        destination_label: "api_download",
+      });
+      const finish = () => download(result.blob, "deidentified.dcm");
+      if (result.headers.get("X-PACS-Requires-Visual-Review") === "true")
+        setGuard({
+          title: "비식별 사본의 육안 확인 필요",
+          message: `BurnedInAnnotation: ${result.headers.get("X-PACS-Burned-In-Annotation") || "미상"}. 픽셀에 식별 정보가 남을 수 있습니다. 검토용으로 내려받은 후 반드시 영상 전체를 확인하세요.`,
+          run: finish,
+        });
+      else finish();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy("");
+    }
+  }
+  async function loadPrior() {
+    if (!pane) return;
+    setPrior(null);
+    setDialog("prior");
+    try {
+      const result = await collectPages<Study>(async (token) => {
+        const data = await api.get<any>(
+          "/studies" +
+            query({
+              issuer: pane.source.study.issuer,
+              patient_id: pane.source.study.patient_id,
+              page_token: token,
+            }),
+        );
+        return { items: data.studies, next: data.next_page_token || "" };
+      });
+      setPrior(result.filter((s) => s.study_id !== pane.source.study.study_id));
+    } catch (error) {
+      setDialog("");
+      fail(error);
+    }
+  }
+  async function openPrior(selected: Study) {
+    const current = state.current.panes[0];
+    if (
+      !current ||
+      selected.issuer !== current.source.study.issuer ||
+      selected.patient_id !== current.source.study.patient_id
+    ) {
+      setNotice("동일 환자가 아니어서 비교를 거절했습니다.");
+      return;
+    }
+    setDialog("");
+    setLayout("1x2");
+    try {
+      const rows = await collectPages<Series>(async (token) => {
+        const data = await api.get<any>(
+          `/studies/${segment(selected.study_id)}/series` +
+            query({ page_token: token }),
+        );
+        return { items: data.series, next: data.next_page_token || "" };
+      });
+      if (!rows.length) throw new Error("과거 검사에 시리즈가 없습니다.");
+      const data = await api.get<any>(
+        seriesPath(selected.study_id, rows[0].series_id) + "/instances",
+      );
+      if (!data.instances.length)
+        throw new Error("과거 검사에 연결된 영상이 없습니다.");
+      protect(
+        "비교 창을 교체할까요?",
+        () => void openImage(selected, rows[0], data.instances[0], 1),
+        1,
+      );
+    } catch (error) {
+      fail(error);
+    }
+  }
+  function preset(index: number) {
+    if (!pane || !frame) return;
+    if (pane.source.modality !== "CT") {
+      setNotice(
+        "CT 프리셋은 CT 영상에서만 적용합니다. 다른 영상은 직접 W/L을 조절하세요.",
+      );
+      return;
+    }
+    const p = presets[index];
+    viewChange({ ...frame.view, center: p[1], width: p[2] });
+  }
+  function changeLayout(next: string) {
+    const nextCount = next === "1x1" ? 1 : next === "1x2" ? 2 : 4;
+    const run = () => {
+      setLayout(next);
+      setMode("stack");
+      setActive((n) => Math.min(n, nextCount - 1));
+      setCine(false);
+    };
+    if (panes.slice(nextCount).some(paneDirty))
+      setGuard({
+        title: "일부 창을 숨길까요?",
+        message:
+          "숨겨진 창의 초안은 유지됩니다. 다시 레이아웃을 확장하면 이어서 작업할 수 있습니다.",
+        run,
+      });
+    else run();
+  }
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        document.querySelector("dialog[open]") ||
+        !state.current.session
+      )
+        return;
+      const target = event.target as HTMLElement;
+      if (target.closest('input,textarea,select,[contenteditable="true"]'))
+        return;
+      const k = event.key.toLowerCase();
+      const tools: Record<string, Tool> = {
+        w: "window",
+        z: "zoom",
+        p: "pan",
+        l: "line",
+        r: "rectangle",
+        h: "profile",
+        v: "select",
+      };
+      if (tools[k]) setTool(tools[k]);
+      else if (k === "0") reset();
+      else if (k === "i" && frame)
+        viewChange({ ...frame.view, invert: !frame.view.invert });
+      else if (k === "delete" || k === "backspace") removeAnnotation();
+      else if (k === " ") {
+        event.preventDefault();
+        if (pane && pane.source.frameCount > 1) setCine((n) => !n);
+      } else if (["1", "2", "3", "4"].includes(k)) preset(Number(k) - 1);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [frame, pane, active]);
+  const tools = [
+    ["select", "선택", MousePointer2],
+    ["window", "W/L", Contrast],
+    ["zoom", "확대", ZoomIn],
+    ["pan", "이동", Hand],
+    ["line", "길이", Ruler],
+    ["rectangle", "ROI", Square],
+    ["profile", "프로파일", Activity],
+  ] as const;
+  const menuAction = (action: string) => {
+    switch (action) {
+      case "파일":
+        setDialog("register");
+        break;
+      case "편집":
+        setTool("select");
+        setRightTab("measure");
+        break;
+      case "보기":
+        setOverlays((n) => !n);
+        break;
+      case "도구":
+        setDialog("help");
+        break;
+      case "MPR/3D":
+        if (pane) setMode("volume");
+        break;
+      case "비교":
+        void loadPrior();
+        break;
+      case "보고서":
+        setRightVisible(true);
+        setRightTab("report");
+        break;
+      case "감사":
+        setAdminTab("audit");
+        setDialog("admin");
+        break;
+      default:
+        setDialog("help");
+    }
+  };
+  if (!session)
+    return (
+      <>
+        <Login
+          api={api}
+          notice={notice}
+          health={health}
+          onLogin={(value) => {
+            api.setSession(value);
+            setSession(value);
+            setNotice("");
+          }}
+        />
+        {dialog === "help" && <Help onClose={() => setDialog("")} />}
+      </>
+    );
+  return (
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        본문으로 건너뛰기
+      </a>
+      <header className="top-chrome">
+        <div className="menu-bar">
+          <a
+            className="brand"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              protect("검사 목록으로 이동할까요?", clearWorkspace);
+            }}
+          >
+            <ScanLine size={18} /> PACS <span>CLINICAL</span>
+          </a>
+          <nav aria-label="메뉴">
+            {[
+              "파일",
+              "편집",
+              "보기",
+              "도구",
+              "MPR/3D",
+              "비교",
+              "보고서",
+              "감사",
+              "도움말",
+            ].map((label) => (
+              <button
+                key={label}
+                onClick={() => menuAction(label)}
+                disabled={["MPR/3D", "비교"].includes(label) && !pane}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="infrastructure">
+            <span className={health === "200 정상" ? "good" : "warning"}>
+              API {health}
+            </span>
+            <span className={orthanc === "Online" ? "good" : "warning"}>
+              Orthanc {orthanc}
+            </span>
+            <span title={session.email}>{session.email}</span>
+            <span>역할 {role}</span>
+            <button className="danger" onClick={logout}>
+              <LogOut size={13} /> 로그아웃
+            </button>
+          </div>
+        </div>
+        <div className="ribbon">
+          <div className="ribbon-group">
+            <div className="actions">
+              <button
+                onClick={() =>
+                  protect("검사 목록으로 이동할까요?", clearWorkspace)
+                }
+              >
+                <ArrowLeft size={15} /> 목록
+              </button>
+              <label className="sr-only" htmlFor="layout">
+                뷰어 레이아웃
+              </label>
+              <select
+                id="layout"
+                value={layout}
+                onChange={(e) => changeLayout(e.target.value)}
+              >
+                <option>1x1</option>
+                <option>1x2</option>
+                <option>2x2</option>
+              </select>
+              <button disabled={!pane} onClick={() => void loadPrior()}>
+                Prior
+              </button>
+            </div>
+            <small>레이아웃 / 비교</small>
+          </div>
+          <div className="ribbon-group">
+            <div className="actions">
+              {presets.map((p, i) => (
+                <button key={p[0]} disabled={!pane} onClick={() => preset(i)}>
+                  {i + 1} {p[0]}
+                </button>
+              ))}
+            </div>
+            <small>CT 윈도우 프리셋</small>
+          </div>
+          <div className="ribbon-group tools">
+            <div className="actions">
+              {tools.map(([key, label, Icon]) => (
+                <button
+                  title={label}
+                  aria-label={`${label} 도구`}
+                  aria-pressed={tool === key}
+                  className={tool === key ? "selected" : ""}
+                  key={key}
+                  disabled={!pane || mode !== "stack"}
+                  onClick={() => setTool(key)}
+                >
+                  <Icon size={16} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <small>탐색 / 서버 검증 계측</small>
+          </div>
+          <div className="ribbon-group">
+            <div className="actions">
+              <button
+                disabled={!pane}
+                onClick={() => setMode(mode === "volume" ? "stack" : "volume")}
+                aria-pressed={mode === "volume"}
+              >
+                <LayoutGrid size={15} /> MPR/3D
+              </button>
+              <button
+                disabled={
+                  !pane || pane.source.frameCount < 2 || mode !== "stack"
+                }
+                onClick={() => setCine((n) => !n)}
+                aria-pressed={cine}
+              >
+                <Play size={14} />
+                {cine ? "정지" : "Cine"}
+              </button>
+              <button disabled={!pane} onClick={reset}>
+                0 초기화
+              </button>
+            </div>
+            <small>다중 프레임 / 파생 영상</small>
+          </div>
+          <div className="ribbon-group">
+            <div className="actions">
+              <button
+                disabled={!frame}
+                onClick={() => {
+                  setRightVisible(true);
+                  setRightTab("report");
+                }}
+              >
+                <FileText size={15} /> 보고서
+              </button>
+              <button
+                disabled={!frame || reportBusy}
+                onClick={() => void saveReport()}
+              >
+                <Save size={15} /> 저장
+              </button>
+              <button disabled={!frame} onClick={() => void exportDicom()}>
+                비식별 반출
+              </button>
+              <button
+                aria-label="우측 패널 표시 전환"
+                onClick={() => setRightVisible((n) => !n)}
+              >
+                <PanelRightClose size={15} />
+              </button>
+            </div>
+            <small>판독 / 안전 반출</small>
+          </div>
+        </div>
+        <div className="patient-banner">
+          {pane ? (
+            <>
+              <strong>{pane.source.metadata.name || "이름 미상"}</strong>
+              <span>
+                {pane.source.study.patient_id} · {pane.source.study.issuer}
+              </span>
+              <span>
+                {pane.source.metadata.sex || "성별 미상"} /{" "}
+                {pane.source.metadata.birth || "생년월일 미상"}
+              </span>
+              <span>Accession {pane.source.metadata.accession || "미상"}</span>
+              <span>
+                {pane.source.metadata.description || "검사 설명 미상"}
+              </span>
+              <span className="badge">
+                {pane.source.modality} ·{" "}
+                {pane.source.metadata.acquired || "촬영일 미상"}
+              </span>
+              <span className="badge warning">
+                {frame && reportDirty(frame.report)
+                  ? "미저장 초안"
+                  : `Rev ${frame?.report.revision || 0}`}
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>{study?.patient_id || "선택한 환자 없음"}</strong>
+              <span>{study?.issuer || "환자와 검사를 선택하세요"}</span>
+              <span>
+                {study
+                  ? "검사 " + study.study_id
+                  : "Firebase · " + __PACS_PROJECT_ID__}
+              </span>
+            </>
+          )}
+        </div>
+      </header>
+      {(notice || storageWarning || busy) && (
+        <div className="notice" role={notice ? "alert" : "status"}>
+          <span>{busy || notice || storageWarning}</span>
+          {notice && retryOpen.current && (
+            <button onClick={() => retryOpen.current?.()}>
+              영상 조회 다시 시도
+            </button>
+          )}
+          <button
+            aria-label="안내 닫기"
+            onClick={() => {
+              setNotice("");
+              setStorageWarning("");
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {!study ? (
+        <Worklist
+          key={refresh}
+          api={api}
+          onStudy={(selected) => void loadStudy(selected)}
+          onUpload={() => setDialog("register")}
+          onArchive={() => setDialog("archive")}
+          onAdmin={(tab) => {
+            setAdminTab(tab);
+            setDialog("admin");
+          }}
+        />
+      ) : (
+        <main
+          id="main-content"
+          className={`workstation ${rightVisible ? "" : "right-hidden"}`}
+        >
+          <h1 className="sr-only">영상 워크스테이션</h1>
+          <aside className="series-panel" aria-label="시리즈 목록">
+            <div className="panel-heading">
+              <h2>현재 검사</h2>
+              <button
+                aria-label="시리즈 새로고침"
+                onClick={() =>
+                  protect(
+                    "현재 검사를 새로고침할까요?",
+                    () => void loadStudy(study),
+                  )
+                }
+              >
+                ↻
+              </button>
+            </div>
+            <details>
+              <summary>검사 식별 정보</summary>
+              <code>{study.study_id}</code>
+            </details>
+            <label>
+              불러온 시리즈의 영상 종류
+              <select
+                value={filterModality}
+                onChange={(e) => setFilterModality(e.target.value)}
+              >
+                <option value="">전체</option>
+                {[
+                  ...new Set(
+                    series.map((s) => s.series.modality).filter(Boolean),
+                  ),
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <p className="hint">현재 조회한 검사 범위</p>
+            {seriesStatus === "loading" ? (
+              <p role="status">시리즈 조회 중…</p>
+            ) : seriesStatus === "failed" ? (
+              <p className="error">
+                시리즈 조회 실패 · 위 안내에서 원인을 확인하세요.
+              </p>
+            ) : !series.length ? (
+              <p>검사에 시리즈가 없습니다.</p>
+            ) : (
+              series
+                .filter(
+                  (item) =>
+                    !filterModality || item.series.modality === filterModality,
+                )
+                .map((item) => (
+                  <section className="series-card" key={item.series.series_id}>
+                    <button
+                      className="series-title"
+                      onClick={() => void loadInstances(item.series, study)}
+                    >
+                      <span className="modality-icon">
+                        {item.series.modality || "DCM"}
+                      </span>
+                      <strong>
+                        {item.series.body_region || "부위 미상"}
+                        <small>…{item.series.series_id.slice(-10)}</small>
+                      </strong>
+                      <ChevronDown size={14} />
+                    </button>
+                    {item.busy && <p role="status">영상 목록 조회 중…</p>}
+                    {item.error && (
+                      <p className="warning">
+                        {item.error}{" "}
+                        <button
+                          onClick={() => void loadInstances(item.series, study)}
+                        >
+                          재시도
+                        </button>
+                      </p>
+                    )}
+                    {item.instances.map((instance, index) => (
+                      <button
+                        className={`instance-card ${pane?.source.instance.sop_uid === instance.sop_uid ? "selected" : ""}`}
+                        draggable
+                        key={instance.sop_uid}
+                        onDragStart={(e) =>
+                          e.dataTransfer.setData(
+                            "application/x-pacs-instance",
+                            JSON.stringify({ series: item.series, instance }),
+                          )
+                        }
+                        onClick={() => chooseInstance(item.series, instance)}
+                      >
+                        <span className="thumbnail">
+                          <ScanLine size={26} />
+                          <small>{index + 1}</small>
+                        </span>
+                        <span>
+                          {instance.modality || item.series.modality || "DICOM"}
+                          <small>…{instance.sop_uid.slice(-8)}</small>
+                          <small>{instance.frame_count || 1} 프레임</small>
+                        </span>
+                      </button>
+                    ))}
+                    {item.next && (
+                      <button
+                        className="full"
+                        disabled={item.busy}
+                        onClick={() =>
+                          void loadInstances(
+                            item.series,
+                            study,
+                            false,
+                            studyEpoch.current,
+                            item.next,
+                          )
+                        }
+                      >
+                        다음 영상 페이지
+                      </button>
+                    )}
+                  </section>
+                ))
+            )}
+            <button className="full" onClick={() => setDialog("archive")}>
+              Orthanc 보관소
+            </button>
+            <button className="full" onClick={() => setDialog("register")}>
+              원본 / 검사 등록
+            </button>
+            <button
+              className="full"
+              disabled={!pane}
+              onClick={() => void loadPrior()}
+            >
+              같은 환자 다른 검사
+            </button>
+            <details>
+              <summary>보기 조작</summary>
+              {frame && (
+                <div className="coordinate-grid">
+                  <label>
+                    확대 배율
+                    <input
+                      type="number"
+                      min="0.1"
+                      max="10"
+                      step="0.1"
+                      value={frame.view.zoom}
+                      onChange={(e) => {
+                        const n = e.target.valueAsNumber;
+                        if (n >= 0.1 && n <= 10)
+                          viewChange({ ...frame.view, zoom: n });
+                      }}
+                    />
+                  </label>
+                  {([0, 1] as const).map((axis) => (
+                    <label key={axis}>
+                      {axis === 0 ? "가로 이동 (px)" : "세로 이동 (px)"}
+                      <input
+                        type="number"
+                        step="10"
+                        value={frame.view.pan[axis]}
+                        onChange={(e) => {
+                          const n = e.target.valueAsNumber;
+                          if (Number.isFinite(n))
+                            viewChange({
+                              ...frame.view,
+                              pan:
+                                axis === 0
+                                  ? [n, frame.view.pan[1]]
+                                  : [frame.view.pan[0], n],
+                            });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    Window Center
+                    <input
+                      type="number"
+                      step="1"
+                      value={
+                        frame.view.center ?? frame.context?.window_center ?? 40
+                      }
+                      onChange={(e) => {
+                        const n = e.target.valueAsNumber;
+                        if (Number.isFinite(n))
+                          viewChange({
+                            ...frame.view,
+                            center: n,
+                            width:
+                              frame.view.width ??
+                              frame.context?.window_width ??
+                              400,
+                          });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Window Width
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={
+                        frame.view.width ?? frame.context?.window_width ?? 400
+                      }
+                      onChange={(e) => {
+                        const n = e.target.valueAsNumber;
+                        if (n >= 1)
+                          viewChange({
+                            ...frame.view,
+                            width: n,
+                            center:
+                              frame.view.center ??
+                              frame.context?.window_center ??
+                              40,
+                          });
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+              <div className="actions wrap">
+                <button
+                  disabled={!frame}
+                  onClick={() =>
+                    frame &&
+                    viewChange({
+                      ...frame.view,
+                      turns: (frame.view.turns + 1) % 4,
+                    })
+                  }
+                >
+                  <RotateCw size={14} /> 90°
+                </button>
+                <button
+                  disabled={!frame}
+                  onClick={() =>
+                    frame &&
+                    viewChange({ ...frame.view, flipH: !frame.view.flipH })
+                  }
+                >
+                  좌우 반전
+                </button>
+                <button
+                  disabled={!frame}
+                  onClick={() =>
+                    frame &&
+                    viewChange({ ...frame.view, flipV: !frame.view.flipV })
+                  }
+                >
+                  상하 반전
+                </button>
+                <button
+                  disabled={!frame}
+                  onClick={() =>
+                    frame &&
+                    viewChange({ ...frame.view, invert: !frame.view.invert })
+                  }
+                >
+                  명암 반전
+                </button>
+                <button onClick={() => setOverlays((n) => !n)}>
+                  {overlays ? "오버레이 숨기기" : "오버레이 표시"}
+                </button>
+                <button
+                  disabled={
+                    !panes[0] ||
+                    !panes[1] ||
+                    panes[0]?.source.hash !== panes[1]?.source.hash
+                  }
+                  aria-pressed={linked}
+                  onClick={() => setLinked((n) => !n)}
+                >
+                  동일 원본 프레임 동기화
+                </button>
+              </div>
+              <p className="hint">
+                서로 다른 원본의 물리 위치 대응은 검증되지 않아 동기화하지
+                않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서 사용할
+                수 있습니다. 각도·타원 도구는 제공하지 않습니다.
+              </p>
+            </details>
+          </aside>
+          <section className="viewer-stage" aria-label="영상 작업 공간">
+            {mode === "volume" && pane ? (
+              <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
+                <VolumeView
+                  key={pane.source.hash}
+                  source={pane.source}
+                  api={api}
+                  onError={fail}
+                />
+              </Suspense>
+            ) : (
+              <div className={`viewport-grid layout-${layout}`}>
+                {Array.from({ length: count }, (_, index) => (
+                  <div
+                    className="viewport-slot"
+                    key={index}
+                    onDragOver={(e) => {
+                      if (
+                        e.dataTransfer.types.includes(
+                          "application/x-pacs-instance",
+                        )
+                      )
+                        e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      try {
+                        const value = JSON.parse(
+                          e.dataTransfer.getData("application/x-pacs-instance"),
+                        );
+                        const found = series.find(
+                          (item) =>
+                            item.series.series_id === value.series.series_id,
+                        );
+                        const instance = found?.instances.find(
+                          (i) => i.sop_uid === value.instance.sop_uid,
+                        );
+                        if (found && instance)
+                          chooseInstance(found.series, instance, index);
+                      } catch {
+                        /* Unknown drag payload is ignored. */
+                      }
+                    }}
+                  >
+                    {panes[index] ? (
+                      <Viewport
+                        pane={panes[index]!}
+                        active={active === index}
+                        tool={tool}
+                        api={api}
+                        overlays={overlays}
+                        onActive={() => {
+                          setActive(index);
+                          setCine(false);
+                        }}
+                        onFrame={(n) => frameChange(index, n)}
+                        onView={(value) => {
+                          if (index === active) viewChange(value);
+                        }}
+                        onGeometry={(geometry, profile) => {
+                          if (index === active) void measure(geometry, profile);
+                        }}
+                        onSelect={(selected) =>
+                          setPanes((old) =>
+                            old.map((p, i) =>
+                              i === index && p ? { ...p, selected } : p,
+                            ),
+                          )
+                        }
+                        onError={(text) => setNotice(text)}
+                      />
+                    ) : (
+                      <button
+                        className="empty-viewport"
+                        onClick={() => setActive(index)}
+                        aria-pressed={active === index}
+                      >
+                        <Maximize size={30} />
+                        <strong>영상 {index + 1}</strong>
+                        <span>
+                          {busy
+                            ? "원본 조회 중 또는 다른 창 선택 가능"
+                            : "왼쪽 원본을 선택하거나 이 창으로 끌어오세요"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          {rightVisible && (
+            <aside className="reading-panel" aria-label="판독 패널">
+              <nav className="tabs" aria-label="판독 기능">
+                <button
+                  className={rightTab === "measure" ? "selected" : ""}
+                  onClick={() => setRightTab("measure")}
+                >
+                  측정 추적
+                </button>
+                <button
+                  className={rightTab === "report" ? "selected" : ""}
+                  onClick={() => setRightTab("report")}
+                >
+                  판독 보고서
+                </button>
+                <button
+                  className={rightTab === "audit" ? "selected" : ""}
+                  onClick={() => setRightTab("audit")}
+                >
+                  감사 / 반출
+                </button>
+                <button
+                  className={rightTab === "processing" ? "selected" : ""}
+                  onClick={() => setRightTab("processing")}
+                >
+                  검토 / 처리
+                </button>
+              </nav>
+              {!frame ? (
+                <p className="empty">영상을 열어 주세요.</p>
+              ) : rightTab === "processing" ? (
+                <ProcessingPanel
+                  key={refKey(frame.ref)}
+                  frame={frame}
+                  api={api}
+                  onUpdate={(update) => updateFrame(refKey(frame.ref), update)}
+                  onDisplay={(displaymode) =>
+                    setPanes((old) =>
+                      old.map((p, i) =>
+                        p && i === active ? { ...p, displaymode } : p,
+                      ),
+                    )
+                  }
+                  onError={fail}
+                />
+              ) : rightTab === "report" ? (
+                <ReportPanel
+                  key={refKey(frame.ref)}
+                  frame={frame}
+                  busy={reportBusy || !frame.context}
+                  onChange={(report) =>
+                    updateFrame(refKey(frame.ref), (f) => ({ ...f, report }))
+                  }
+                  onSave={() => void saveReport()}
+                  onResetPending={() =>
+                    setGuard({
+                      title: "전송 요청을 새로 준비할까요?",
+                      message:
+                        "기존 요청의 서버 저장을 취소하는 동작은 아닙니다. 입력한 초안은 유지하고 새 작업 ID로 저장을 준비합니다. 이미 저장되었다면 충돌을 확인한 후 최신 버전을 비교하세요.",
+                      run: () =>
+                        updateFrame(refKey(frame.ref), (f) => ({
+                          ...f,
+                          report: { ...f.report, pending: null },
+                        })),
+                    })
+                  }
+                  onHistory={history}
+                  onLoad={(snapshot) => void loadReport(snapshot)}
+                  onPdf={(snapshot, preview) => void pdf(snapshot, preview)}
+                  onRebase={() =>
+                    updateFrame(refKey(frame.ref), (f) =>
+                      f.report.latest
+                        ? {
+                            ...f,
+                            report: {
+                              ...f.report,
+                              version: f.report.latest.version_token,
+                              revision: f.report.latest.revision,
+                              pending: null,
+                              latest: null,
+                            },
+                          }
+                        : f,
+                    )
+                  }
+                  onError={fail}
+                />
+              ) : rightTab === "measure" ? (
+                <section className="panel-content">
+                  <h2>측정 추적</h2>
+                  <GeometryEntry
+                    key={refKey(frame.ref)}
+                    source={frame.ref}
+                    onGeometry={(geometry, profile) =>
+                      void measure(geometry, profile)
+                    }
+                  />
+                  <p className="hint">
+                    활성 원본 · 프레임 {pane!.frame + 1} · B 서버 계산
+                  </p>
+                  {frame.annotations.length === 0 ? (
+                    <p>선 또는 사각형 도구로 원본 영역에서 그리세요.</p>
+                  ) : (
+                    frame.annotations.map((a) => (
+                      <article
+                        className={`record ${pane?.selected === a.annotation_id ? "selected" : ""}`}
+                        key={a.annotation_id}
+                      >
+                        <button
+                          className="full"
+                          onClick={() => {
+                            setMode("stack");
+                            viewChange({ ...frame.view, zoom: 1, pan: [0, 0] });
+                            setPanes((old) =>
+                              old.map((p, i) =>
+                                p && i === active
+                                  ? { ...p, selected: a.annotation_id }
+                                  : p,
+                              ),
+                            );
+                          }}
+                        >
+                          {a.label} · {formatMeasurement(a)}
+                        </button>
+                        <label>
+                          주석 이름
+                          <input
+                            value={a.label}
+                            maxLength={128}
+                            onChange={(e) =>
+                              updateFrame(refKey(frame.ref), (f) => ({
+                                ...f,
+                                annotations: f.annotations.map((item) =>
+                                  item.annotation_id === a.annotation_id
+                                    ? { ...item, label: e.target.value }
+                                    : item,
+                                ),
+                              }))
+                            }
+                          />
+                        </label>
+                        <small>
+                          {a.measurement.method_version} ·{" "}
+                          {a.measurement.calibration_status}
+                        </small>
+                      </article>
+                    ))
+                  )}
+                  <button disabled={!pane?.selected} onClick={removeAnnotation}>
+                    선택한 주석 삭제
+                  </button>
+                  {profile && profileRef === refKey(frame.ref) && (
+                    <Profile data={profile} />
+                  )}
+                  <p className="warning">
+                    주석은 보고서에 포함해 저장합니다. 원본 픽셀과 물리 단위는
+                    B가 검증한 결과만 사용합니다.
+                  </p>
+                </section>
+              ) : (
+                <section className="panel-content">
+                  <h2>감사 / 반출</h2>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      setAdminTab("audit");
+                      setDialog("admin");
+                    }}
+                  >
+                    감사 로그
+                  </button>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      setAdminTab("holds");
+                      setDialog("admin");
+                    }}
+                  >
+                    보류 해결 / 이력
+                  </button>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      setAdminTab("roles");
+                      setDialog("admin");
+                    }}
+                  >
+                    역할 변경
+                  </button>
+                  <button className="full" onClick={() => void exportDicom()}>
+                    비식별 사본 반출
+                  </button>
+                  <details>
+                    <summary>원본 참조 · 개발 정보</summary>
+                    <pre>{JSON.stringify(frame.ref, null, 2)}</pre>
+                  </details>
+                  <p className="hint">
+                    Lean 검증은 배포 시 코드 검증 결과이며 실시간 의료 정확성
+                    상태가 아닙니다.
+                  </p>
+                </section>
+              )}
+            </aside>
+          )}
+        </main>
+      )}
+      {dialog === "register" && (
+        <Register
+          api={api}
+          onClose={() => setDialog("")}
+          onDone={(selected) => {
+            setDialog("");
+            protect("등록한 검사를 열까요?", () => void loadStudy(selected));
+          }}
+        />
+      )}
+      {dialog === "archive" && (
+        <Archive
+          api={api}
+          onClose={() => setDialog("")}
+          onImported={() => setRefresh((n) => n + 1)}
+          onOpen={(source) => {
+            setDialog("");
+            protect(
+              "가져온 WADO 원본을 열까요?",
+              () => void loadStudy(source.study, source),
+            );
+          }}
+        />
+      )}
+      {dialog === "admin" && (
+        <Administration
+          api={api}
+          tab={adminTab}
+          onClose={() => setDialog("")}
+          onResolved={() => {
+            setRefresh((n) => n + 1);
+            setDialog("");
+            if (study)
+              protect(
+                "보류 해결 후 현재 목록을 새로고침할까요?",
+                () => void loadStudy(study),
+              );
+          }}
+        />
+      )}
+      {dialog === "help" && <Help onClose={() => setDialog("")} />}
+      {dialog === "prior" && (
+        <Dialog title="같은 환자의 다른 검사" onClose={() => setDialog("")}>
+          <p>
+            환자 ID와 발급 주체가 같은 검사만 표시합니다. 촬영일이 없는 검사를
+            임의로 과거라고 분류하지 않습니다.
+          </p>
+          {prior === null ? (
+            <p role="status">검사 조회 중…</p>
+          ) : prior.length === 0 ? (
+            <p>비교할 다른 검사가 없습니다.</p>
+          ) : (
+            prior.map((s) => (
+              <button
+                className="full record"
+                key={s.study_id}
+                onClick={() => void openPrior(s)}
+              >
+                {s.patient_id} · {s.issuer}
+                <small>{s.study_id}</small>
+                <small>촬영일 미상 · 오른쪽 창으로 열기</small>
+              </button>
+            ))
+          )}
+        </Dialog>
+      )}
+      {guard && (
+        <Dialog title={guard.title} onClose={() => setGuard(null)}>
+          <p>{guard.message}</p>
+          <div className="actions">
+            <button autoFocus onClick={() => setGuard(null)}>
+              돌아가서 계속 편집
+            </button>
+            <button
+              className={guard.discard ? "danger" : "primary"}
+              onClick={() => {
+                const action = guard.run;
+                setGuard(null);
+                action();
+              }}
+            >
+              {guard.discard ? "초안 폐기 후 로그아웃" : "확인 후 계속"}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Login({
+  api,
+  notice,
+  health,
+  onLogin,
+}: {
+  api: ApiClient;
+  notice: string;
+  health: string;
+  onLogin: (session: Session) => void;
+}) {
+  const remembered = () => {
+    try {
+      return localStorage.getItem("pacs.rememberedEmail") || "";
+    } catch {
+      return "";
+    }
+  };
+  const [email, setEmail] = useState(remembered),
+    [password, setPassword] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [remember, setRemember] = useState(() => !!remembered()),
+    [paused, setPaused] = useState(false);
+  return (
+    <main className="login-page">
+      <img
+        className="login-background"
+        src="/login-mri.jpg"
+        alt="MRI 검사 장비"
+      />
+      <div className="login-shade" />
+      <LoginParticles paused={paused} />
+      <a className="login-brand brand" href="#login">
+        <ScanLine /> PACS <span>CLINICAL WORKSTATION</span>
+      </a>
+      <section className="login-intro">
+        <span className="eyebrow">CONNECTED IMAGING WORKSPACE</span>
+        <h1>
+          영상에서 맥락까지.
+          <br />
+          하나의 작업 공간.
+        </h1>
+        <p>
+          환자와 검사, 원본 영상과 판독 기록을
+          <br />
+          확인 가능한 연결로 이어갑니다.
+        </p>
+        <div className="status-strip">
+          <span className={health === "200 정상" ? "good" : "warning"}>
+            FastAPI · {health}
+          </span>
+          <span>Orthanc · 로그인 후 확인</span>
+        </div>
+        <p className="login-disclaimer">
+          교육용 PACS · 임상 진단용으로 검증되지 않았습니다.
+        </p>
+      </section>
+      <section className="login-card" id="login">
+        <span className="eyebrow">SECURE ACCESS</span>
+        <h2>워크스테이션 로그인</h2>
+        <p>팀 Firebase 계정으로 로그인하세요.</p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError("");
+            try {
+              const result = await api.post<Session>(
+                "/auth/login",
+                { email, password },
+                false,
+              );
+              setPassword("");
+              try {
+                if (remember)
+                  localStorage.setItem("pacs.rememberedEmail", email);
+                else localStorage.removeItem("pacs.rememberedEmail");
+              } catch {
+                /* Login is usable when preferences cannot be saved. */
+              }
+              onLogin(result);
+            } catch (error) {
+              setError((error as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            이메일
+            <input
+              required
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@example.com"
+            />
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => {
+                setRemember(e.target.checked);
+                if (!e.target.checked)
+                  try {
+                    localStorage.removeItem("pacs.rememberedEmail");
+                  } catch {
+                    /* Preference unavailable. */
+                  }
+              }}
+            />
+            이메일만 기억하기 (공용 PC에서는 해제)
+          </label>
+          <label>
+            비밀번호
+            <input
+              required
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {(error || notice) && (
+            <p className="error" role="alert">
+              {error || notice}
+            </p>
+          )}
+          <button className="primary full" disabled={busy}>
+            {busy ? "로그인 확인 중…" : "로그인 →"}
+          </button>
+        </form>
+        <button
+          className="motion-toggle"
+          onClick={() => setPaused((n) => !n)}
+          aria-pressed={paused}
+        >
+          {paused ? "배경 움직임 켜기" : "배경 움직임 끄기"}
+        </button>
+        <p className="hint">
+          프로젝트 {__PACS_PROJECT_ID__}
+          <br />
+          토큰은 메모리에만 보관하며 로그아웃 시 즉시 삭제합니다. 보고서 초안은
+          현재 기기에 계정·원본별로 보관됩니다.
+        </p>
+      </section>
+      <footer className="login-footer">
+        PACS / React · Cornerstone3D · VTK.js{" "}
+        <a href="/third-party-notices.txt" target="_blank" rel="noreferrer">
+          프로젝트 및 라이선스
+        </a>
+      </footer>
+    </main>
+  );
+}
+function Help({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title="조작 안내와 연결 상태" onClose={onClose}>
+      <h3>뷰어 단축키</h3>
+      <p>
+        W 밝기/대비 · Z 확대 · P 이동 · L 길이 · R 사각형 · H 선 프로파일 · V
+        선택 · I 명암 반전 · 0 보기 초기화 · Delete 주석 삭제 · Space Cine · 1~4
+        CT 프리셋
+      </p>
+      <p>
+        휠은 프레임 이동, 우클릭 드래그는 W/L, 중클릭 드래그는 이동입니다. 입력
+        중에는 단축키가 실행되지 않습니다. Esc로 이 창을 닫습니다.
+      </p>
+      <h3>지원 범위</h3>
+      <p>
+        원본 DICOM, 멀티프레임, 보고서·PDF, 서버 계측, MPR/3D, Orthanc 연결을
+        제공합니다. 검토 / 처리 탭에서 B 서버의 ROI 통계와 처리 결과를 저장하고
+        복원합니다. 보류 / 해결 이력과 역할 관리는 서버가 확인한 목록과 권한을
+        사용합니다. 각도·타원 도구는 제공하지 않습니다.
+      </p>
+      <h3>교육용 고지</h3>
+      <p>
+        의료기기로 검증되지 않았습니다. 환자 정보와 좌표·원본 식별자를 확인하고,
+        미확인 물리 단위는 임의로 해석하지 마세요. Cornerstone3D와 VTK.js의
+        라이선스는 저장소 frontend/THIRD_PARTY_NOTICES.md에 기록합니다.
+      </p>
+    </Dialog>
+  );
+}
+function Profile({ data }: { data: any }) {
+  const values: number[] = data.values || [];
+  const low = Math.min(...values),
+    high = Math.max(...values),
+    range = high - low || 1;
+  return (
+    <section aria-label="B 선 프로파일">
+      <h3>선 프로파일 · {data.unit}</h3>
+      <p>
+        최소 {data.minimum} · 최대 {data.maximum} · 평균 {data.mean}
+      </p>
+      <svg
+        viewBox="0 0 240 100"
+        role="img"
+        aria-label={`${values.length}개 샘플의 원본 값 그래프`}
+      >
+        <polyline
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="1"
+          points={values
+            .map(
+              (v, i) =>
+                `${(i / Math.max(1, values.length - 1)) * 238 + 1},${98 - ((v - low) / range) * 96}`,
+            )
+            .join(" ")}
+        />
+      </svg>
+      <details>
+        <summary>실제 샘플 값 / provenance</summary>
+        <pre>{JSON.stringify(data, null, 2)}</pre>
+      </details>
+    </section>
+  );
+}
