@@ -15,12 +15,17 @@
 | pylibjpeg | 2.1.0 | MIT | https://github.com/pydicom/pylibjpeg | 저작권 표시와 MIT 허가 고지 보존 |
 | pylibjpeg-openjpeg | 2.6.0 | MIT (OpenJPEG: BSD-2-Clause) | https://github.com/pydicom/pylibjpeg-openjpeg | MIT 및 번들된 OpenJPEG BSD-2-Clause 저작권 고지 보존 |
 | pyjpegls | 1.5.1 | MIT (CharLS: BSD-3-Clause) | https://github.com/pydicom/pyjpegls | MIT 및 번들된 CharLS BSD-3-Clause 저작권 고지 보존 |
+| FastAPI | 0.165.0 | MIT | https://github.com/fastapi/fastapi | 저작권 표시와 MIT 허가 고지 보존 (Starlette BSD-3-Clause, Pydantic MIT 포함) |
+| Uvicorn | 0.54.0 | BSD-3-Clause | https://github.com/encode/uvicorn | 저작권 표시, 3개 조건, 면책 조항 보존 |
+| python-multipart | 0.0.34 | Apache-2.0 | https://github.com/Kludex/python-multipart | Apache-2.0 원문과 고지 보존 |
+| httpx | 0.28.1 | BSD-3-Clause | https://github.com/encode/httpx | 저작권 표시, 3개 조건, 면책 조항 보존 |
 
-## 1.1 프론트엔드 3D 및 MPR 채택 예정 구성요소 (A 3차 컴포넌트 반영 예정)
+## 1.1 프론트엔드 3D 및 MPR 채택 예정 구성요소 (상용 웹 프론트엔드 반영 예정)
 
 | 패키지 | 상태 | 라이선스 | 출처 | 고지 및 준수 조건 |
 |---|---|---|---|---|
-| @kitware/vtk.js (VTK.js) | 채택 결정 (이슈 #48, A 3차 `mpr_3d_ui.py` 번들 시 확정 버전 기입 예정) | BSD-3-Clause | https://github.com/Kitware/vtk-js | 소스 및 배포 번들에 저작권 표시, 3개 조건, 면책 조항 보존 및 원저작자(Kitware) 무단 보증 홍보 금지 |
+| @kitware/vtk.js (VTK.js) | 채택 결정 (이슈 #48, React/Cornerstone3D 프론트엔드 번들 시 확정 버전 기입 예정) | BSD-3-Clause | https://github.com/Kitware/vtk-js | 소스 및 배포 번들에 저작권 표시, 3개 조건, 면책 조항 보존 및 원저작자(Kitware) 무단 보증 홍보 금지 |
+| @cornerstonejs/core (Cornerstone3D) | 상용 프론트엔드 채택 예정 (이슈 #48, 번들 시 확정 버전 기입 예정) | MIT | https://github.com/cornerstonejs/cornerstone3D | 저작권 표시와 MIT 허가 고지 보존 (내부 VTK.js BSD-3-Clause 포함) |
 
 ## 2. 형식 검증 도구 (개발 및 CI 전용, 런타임 미포함)
 

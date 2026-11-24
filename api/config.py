@@ -1,0 +1,55 @@
+"""Runtime configuration for the FastAPI PACS backend (no secrets logged)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+)
+
+
+@dataclass(frozen=True)
+class ApiSettings:
+    firebase_project_id: str
+    firebase_api_key: str
+    local_storage_dir: Path
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
+    orthanc_dicomweb_url: str = ""
+
+
+def load_settings() -> ApiSettings:
+    project_id = (
+        os.environ.get("PACS_FIREBASE_PROJECT_ID")
+        or os.environ.get("FIREBASE_PROJECT_ID")
+        or ""
+    ).strip()
+    api_key = (
+        os.environ.get("PACS_FIREBASE_API_KEY")
+        or os.environ.get("FIREBASE_WEB_API_KEY")
+        or ""
+    ).strip()
+    storage_dir = Path(
+        os.environ.get("PACS_LOCAL_STORAGE_DIR")
+        or os.environ.get("PACS_DATA_DIR")
+        or ".local-data"
+    ).resolve()
+    raw_origins = os.environ.get("PACS_CORS_ORIGINS", "").strip()
+    if raw_origins:
+        origins = tuple(item.strip() for item in raw_origins.split(",") if item.strip())
+    else:
+        origins = DEFAULT_CORS_ORIGINS
+    orthanc_url = os.environ.get("PACS_ORTHANC_DICOMWEB_URL", "").strip()
+    return ApiSettings(
+        firebase_project_id=project_id,
+        firebase_api_key=api_key,
+        local_storage_dir=storage_dir,
+        cors_origins=origins,
+        orthanc_dicomweb_url=orthanc_url,
+    )

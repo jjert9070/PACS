@@ -11,4 +11,8 @@ dependencies = [
     "pylibjpeg==2.1.0",
     "pylibjpeg-openjpeg==2.6.0",
     "pyjpegls==1.5.1",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.54.0",
+    "python-multipart>=0.0.34",
+    "httpx>=0.28.1",
 ]
