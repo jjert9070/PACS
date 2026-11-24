@@ -594,6 +594,8 @@ def _pixel_geometry(ds, source_id: str, frame_index: int = 0) -> dict:
         "pixel_spacing": _spacing(ds, "PixelSpacing"),
         "imager_pixel_spacing": _spacing(ds, "ImagerPixelSpacing"),
         "pixel_spacing_calibration_type": _text(ds, "PixelSpacingCalibrationType", required=False),
+        # #49 B-T03: independent CT check of PixelSpacing (columns x spacing should match it).
+        "reconstruction_diameter_mm": (_real_list(ds, "ReconstructionDiameter", 1) or [None])[0],
     }
     if geometry["frame_count"] > 1:
         geometry["frame_index"] = frame_index

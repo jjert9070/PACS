@@ -211,7 +211,8 @@
           "values_mm": null,
           "raw": null
         },
-        "pixel_spacing_calibration_type": ""
+        "pixel_spacing_calibration_type": "",
+        "reconstruction_diameter_mm": null
       },
       "geometry": {
         "kind": "line",

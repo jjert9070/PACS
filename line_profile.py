@@ -48,7 +48,20 @@ def _round_div(numerator: int, denominator: int) -> int:
     return sign * ((2 * numerator + denominator) // (2 * denominator))
 
 
-def _values(source_ref: dict, data) -> tuple[np.ndarray, str, str]:
+class _Rescaled:
+    """Stored pixels read through Rescale Slope/Intercept one sample at a time."""
+
+    def __init__(self, imported: DicomImport):
+        self.pixels, self.slope, self.intercept = imported.stored_pixels, imported.rescale_slope, imported.rescale_intercept
+
+    def sample(self, points) -> np.ndarray:
+        ys = np.fromiter((y for _, y in points), dtype=np.intp, count=len(points))
+        xs = np.fromiter((x for x, _ in points), dtype=np.intp, count=len(points))
+        with np.errstate(over="ignore", invalid="ignore"):
+            return self.pixels[ys, xs].astype(np.float64) * self.slope + self.intercept
+
+
+def _values(source_ref: dict, data):
     if isinstance(data, DicomImport):
         if source_ref["file_format"] != "DICOM" or data.source_id != source_ref["source_id"]:
             raise MeasurementInputError("source_mismatch", "프로파일을 계산할 원본이 원본 참조와 다릅니다.")
@@ -57,10 +70,9 @@ def _values(source_ref: dict, data) -> tuple[np.ndarray, str, str]:
         if data.frame_index != source_ref["frame_index"]:
             raise MeasurementInputError("source_mismatch", "읽은 프레임이 원본 참조의 프레임과 다릅니다.")
         if data.stored_pixels.ndim == 2:
-            with np.errstate(over="ignore", invalid="ignore"):
-                values = data.stored_pixels.astype(np.float64) * data.rescale_slope + data.rescale_intercept
+            # Only the sampled pixels are rescaled later (no full-image float copy; #49 B-T03 memory check).
             unit = "HU" if data.sop_class_uid == CT_IMAGE_STORAGE and data.rescale_intercept != 0 else "modality_value"
-            return values, unit, "dicom_modality_value"
+            return _Rescaled(data), unit, "dicom_modality_value"
         return np.asarray(data.display_image.convert("L"), dtype=np.float64), "display_L", "pillow_L"
     if isinstance(data, Image.Image):
         if source_ref["file_format"] not in ("PNG", "JPEG"):
@@ -79,7 +91,8 @@ def line_profile(source_ref, geometry, data, *, frame_count=None) -> dict:
         raise MeasurementInputError("invalid_geometry", "프로파일은 선(line)에서만 계산합니다.")
     values, unit, value_source = _values(source_ref, data)
     points = line_samples(*coordinates)
-    samples = np.array([values[y, x] for x, y in points], dtype=np.float64)
+    samples = values.sample(points) if isinstance(values, _Rescaled) else \
+        np.array([values[y, x] for x, y in points], dtype=np.float64)
     if not np.isfinite(samples).all():
         raise MeasurementInputError("source_mismatch", "프로파일 값이 유한하지 않습니다.")
     x1, y1, x2, y2 = coordinates

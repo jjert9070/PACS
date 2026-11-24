@@ -27,6 +27,8 @@ SUPPORTED_FRAME_INDEX = 0
 CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2"
 MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4"
 VERIFIED_SOP_CLASSES = {CT_IMAGE_STORAGE: "CT", MR_IMAGE_STORAGE: "MR"}
+# CT field of view (columns x spacing) may differ from ReconstructionDiameter by at most 1 %.
+RECONSTRUCTION_TOLERANCE = 0.01
 # Projection radiography: spacing is at the detector or estimated; magnification is not known here.
 PROJECTION_SOP_CLASSES = {
     "1.2.840.10008.5.1.4.1.1.1": "CR",
@@ -231,6 +233,14 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
             # Zero (the standard's single row/column case), negative or malformed spacing: no unit.
             return _calibration("unverified", "pixel_spacing_invalid", source_id)
         row, column = values  # DICOM order: row spacing (vertical) first, column spacing (horizontal) second
+        diameter = metadata.get("reconstruction_diameter_mm")
+        if sop_class == CT_IMAGE_STORAGE and _is_positive_finite(diameter):
+            # #49 B-T03: a resized CT can keep the original PixelSpacing (pydicom's CT_small.dcm: 128 x 0.661 mm
+            # = 84.7 mm against a 338.7 mm reconstruction diameter). The field must match the diameter.
+            field_mm = max(int(columns) * column, int(rows) * row)
+            if abs(field_mm - float(diameter)) > RECONSTRUCTION_TOLERANCE * float(diameter):
+                return _calibration("unverified", "pixel_spacing_inconsistent_with_reconstruction_diameter", source_id)
+            attributes["reconstruction_diameter_mm"] = float(diameter)
         return _calibration("verified", "dicom_image_plane_pixel_spacing", source_id, row, column,
                             "dicom_supported_geometry", attributes)
     if sop_class in PROJECTION_SOP_CLASSES:
