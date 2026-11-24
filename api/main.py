@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+from copy import deepcopy
 from dataclasses import asdict
 from io import BytesIO
 from typing import Callable
@@ -15,6 +17,7 @@ from api.config import ApiSettings, load_settings
 from api.schemas import (
     AnonymizeExportRequest,
     HoldResolveRequest,
+    HoldRetryRequest,
     LineProfileRequest,
     LoginRequest,
     MeasureEvaluateRequest,
@@ -25,31 +28,54 @@ from api.schemas import (
     ReportSaveRequest,
     ReviewLoadRequest,
     ReviewSaveRequest,
+    RoiEvaluateRequest,
     RoleChangeRequest,
     SeriesCreateRequest,
     StudyCreateRequest,
     VtkBundleRequest,
 )
-from audit_log import change_user_role, query_audit_events
+from audit_log import VALID_ROLES, change_user_role, get_user_role, list_role_assignments, query_audit_events
+from case_records import ProcessingRecord
 from dicom_input import DicomReadError, read_dicom, read_dicom_frame, storage_metadata, storage_metadata_multiframe
 from dicom_instance_store import DicomInputError, DicomInstanceConflict, list_series_instances, open_dicom_original
-from dicom_storage_flow import DicomOpenError, open_dicom_display, register_dicom_file
+from dicom_storage_flow import DicomOpenError, list_pending, open_dicom_display, register_dicom_file, retry_pending
 from dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
 from dicomweb_client import DicomWebClient, DicomWebError
 from firebase_client import FirebaseRequestError, Session, sign_in
 from hold_resolution import list_hold_resolutions, resolve_held_dicom
+from image_processing import (
+    GAMMA_ALGORITHM_ID,
+    GAUSSIAN_ALGORITHM_ID,
+    THRESHOLD_ALGORITHM_ID,
+    gamma_correction,
+    gaussian_blur,
+    threshold_segmentation,
+)
 from line_profile import line_profile
 from local_storage import LocalStorageError
 from measurement_tools import MeasurementInputError, calibration_from_metadata, measure_annotation
 from mpr_volume import build_volume, maximum_intensity_projection, oblique_slice, orthogonal_slice
 from patient_study_identity import PatientIdentity, StudyIdentity, StudyPatientConflict
 from patient_study_store import list_patients, list_studies, save_patient, save_study
+from processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
 from report_store import export_report_pdf, list_reports, load_report, save_report
 from review_sources import ReviewSourceError, open_review_context
 from review_store import load_review, save_review
+from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
 from series_store import Series, list_study_series, save_series
 from viewer import MAX_FILE_BYTES
 from vtk_handoff import load_series_volume, load_series_vtk_bundle, slice_to_2d_fallback
+
+
+def _execute_b_algorithm(image, algorithm_id: str, parameters: dict):
+    if algorithm_id == GAUSSIAN_ALGORITHM_ID:
+        return gaussian_blur(image, radius=parameters["radius"])
+    if algorithm_id == GAMMA_ALGORITHM_ID:
+        return gamma_correction(image, gamma=parameters["gamma"])
+    if algorithm_id == THRESHOLD_ALGORITHM_ID:
+        return threshold_segmentation(image, threshold=parameters["threshold"])
+    raise ValueError(f"지원하지 않는 알고리즘입니다: {algorithm_id!r}")
+
 
 
 def _http_from_error(error: Exception) -> HTTPException:
@@ -169,7 +195,11 @@ def create_app(
 
     @application.get("/api/v1/auth/me")
     def auth_me(session: Session = Depends(require_session)) -> dict:
-        return {"uid": session.uid, "email": session.email}
+        role = get_user_role(
+            cfg.local_storage_dir, session, session.uid,
+            admin_uids=cfg.admin_uids, admin_emails=cfg.admin_emails,
+        )
+        return {"uid": session.uid, "email": session.email, "role": role}
 
     # --- Patients, Studies, Series ---
 
@@ -409,7 +439,114 @@ def create_app(
         except Exception as error:
             raise _http_from_error(error) from None
 
-    # --- Measurements & Line Profile ---
+    @application.get("/api/v1/studies/{study_id}/series/{series_uid}/instances/{sop_uid}/frames/{frame_index}/context")
+    def api_get_frame_context(
+        study_id: str,
+        series_uid: str,
+        sop_uid: str,
+        frame_index: int,
+        issuer: str = Query(...),
+        patient_id: str = Query(...),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        """Return canonical B/C source_ref, display_mapping (provenance), and calibration for /reviews and /reports."""
+        try:
+            selected = StudyIdentity(study_id, PatientIdentity(issuer, patient_id))
+            opened = open_dicom_display(
+                cfg.firebase_project_id, session, cfg.local_storage_dir,
+                selected, series_uid, sop_uid, frame_index=frame_index,
+            )
+            imported = opened.imported
+            width, height = opened.source.image.size
+            source_ref = {
+                "schema": "pacs_source_ref_v1",
+                "owner_uid": session.uid,
+                "project_id": cfg.firebase_project_id,
+                "patient_issuer": issuer,
+                "patient_id": patient_id,
+                "study_id": study_id,
+                "series_id": series_uid,
+                "object_id": sop_uid,
+                "source_id": opened.source.source_id,
+                "file_format": "DICOM",
+                "frame_index": imported.frame_index,
+                "width": width,
+                "height": height,
+                "coordinate_space": COORDINATE_SYSTEM,
+            }
+            display_mapping = imported.provenance()
+            geometry = getattr(imported, "pixel_geometry", None)
+            calibration = calibration_from_metadata(source_ref, geometry)
+            return {
+                "source_ref": source_ref,
+                "display_mapping": display_mapping,
+                "calibration": calibration,
+                "frame_count": opened.object_frame_count,
+                "frame_index": imported.frame_index,
+                "window_center": imported.display.center,
+                "window_width": imported.display.width,
+                "modality": imported.modality,
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    # --- Measurements, Line Profile & ROI Statistics / Processing ---
+
+    @application.post("/api/v1/roi/evaluate")
+    def api_roi_evaluate(
+        body: RoiEvaluateRequest,
+        session: Session = Depends(require_session),
+    ) -> dict:
+        """Evaluate canonical B ROI statistics and optional image processing for /reviews drafts."""
+        try:
+            source, mapping, _ = open_review_context(
+                cfg.firebase_project_id, session, cfg.local_storage_dir, body.source_ref,
+            )
+            result_img = None
+            env = None
+            alg_version = None
+            if body.algorithm_id is not None:
+                alg_version = body.algorithm_version or CURRENT_VERSIONS.get(body.algorithm_id, "")
+                params = body.parameters or {}
+                env = processing_environment(body.algorithm_id)
+                compat = check_compatibility(body.algorithm_id, alg_version, params, env)
+                if compat.status != "supported":
+                    raise ValueError(" ".join(compat.reasons) or "지원하지 않는 처리 설정입니다.")
+                result_img = _execute_b_algorithm(source.image, body.algorithm_id, params)
+
+            bounds = None
+            roi_stats = None
+            if body.roi is not None:
+                bounds = list(validate_roi(body.roi, source.image.size))
+                roi_stats = compare_roi(source.image, result_img, bounds)
+                roi_stats["source_id"] = source.source_id
+
+            processing_payload = None
+            result_b64 = None
+            if result_img is not None:
+                buf = BytesIO()
+                result_img.save(buf, format="PNG")
+                result_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                processing_payload = {
+                    "source_id": source.source_id,
+                    "algorithm_id": body.algorithm_id,
+                    "algorithm_version": alg_version,
+                    "parameters": body.parameters or {},
+                    "roi": bounds,
+                    "statistics": roi_stats if bounds is not None else {},
+                    "coordinate_space": COORDINATE_SYSTEM,
+                    "environment": env,
+                }
+            return {
+                "source_ref": body.source_ref,
+                "display_mapping": mapping,
+                "roi": bounds,
+                "roi_statistics": roi_stats,
+                "processing": processing_payload,
+                "result_png_base64": result_b64,
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
 
     @application.post("/api/v1/measurements/evaluate")
     def api_measure_evaluate(
@@ -498,9 +635,38 @@ def create_app(
 
     @application.post("/api/v1/reviews")
     def api_save_review(body: ReviewSaveRequest, session: Session = Depends(require_session)) -> dict:
+        draft = deepcopy(body.draft)
+        proc = draft.get("processing") if isinstance(draft, dict) else None
+        if isinstance(proc, dict):
+            try:
+                source, _, _ = open_review_context(
+                    cfg.firebase_project_id, session, cfg.local_storage_dir, draft.get("source_ref"),
+                )
+                alg_id = proc.get("algorithm_id", "")
+                alg_ver = proc.get("algorithm_version") or CURRENT_VERSIONS.get(alg_id, "")
+                params = proc.get("parameters", {})
+                env = proc.get("environment") or processing_environment(alg_id)
+                compat = check_compatibility(alg_id, alg_ver, params, env)
+                if compat.status != "supported":
+                    raise ValueError("지원하지 않는 처리 설정입니다.")
+                result_img = _execute_b_algorithm(source.image, alg_id, params)
+                roi_bounds = draft.get("roi")
+                stats = draft.get("roi_statistics") if roi_bounds is not None else {}
+                draft["processing"] = ProcessingRecord(
+                    source_id=source.source_id,
+                    algorithm_id=alg_id,
+                    algorithm_version=alg_ver,
+                    parameters=params,
+                    result=result_img,
+                    roi=tuple(roi_bounds) if isinstance(roi_bounds, (list, tuple)) else None,
+                    statistics=stats if isinstance(stats, dict) else {},
+                    environment=env,
+                )
+            except Exception as error:
+                raise _http_from_error(error) from None
         result = save_review(
             cfg.firebase_project_id, session, cfg.local_storage_dir,
-            body.draft, body.expected_version, body.operation_id,
+            draft, body.expected_version, body.operation_id,
         )
         if result["status"] == "conflict":
             raise HTTPException(status_code=409, detail=result)
@@ -526,12 +692,32 @@ def create_app(
         if result["status"] != "ok":
             status = {"session_expired": 401, "permission_denied": 403, "source_mismatch": 403}.get(result["code"], 422)
             raise HTTPException(status_code=status, detail=result)
+        proc_rec = result["processing_record"]
+        processing_result = None
+        if proc_rec is not None:
+            buf = BytesIO()
+            proc_rec.result.save(buf, format="PNG")
+            compat = check_compatibility(
+                proc_rec.algorithm_id, proc_rec.algorithm_version, proc_rec.parameters, proc_rec.environment,
+            )
+            processing_result = {
+                "source_id": proc_rec.source_id,
+                "algorithm_id": proc_rec.algorithm_id,
+                "algorithm_version": proc_rec.algorithm_version,
+                "parameters": proc_rec.parameters,
+                "roi": list(proc_rec.roi) if proc_rec.roi is not None else None,
+                "statistics": proc_rec.statistics,
+                "environment": proc_rec.environment,
+                "compatibility": asdict(compat),
+                "result_png_base64": base64.b64encode(buf.getvalue()).decode("ascii"),
+            }
         return {
             "status": result["status"],
             "code": result["code"],
             "snapshot": result["snapshot"],
             "source_id": result["source"].source_id,
-            "has_processing": result["processing_record"] is not None,
+            "has_processing": proc_rec is not None,
+            "processing_result": processing_result,
         }
 
     @application.post("/api/v1/reports")
@@ -644,14 +830,38 @@ def create_app(
                 after_study = StudyIdentity(
                     body.after_study_id, PatientIdentity(body.after_issuer, body.after_patient_id),
                 )
+            normalized_status = "on_hold" if body.before_status == "held" else body.before_status
             res = resolve_held_dicom(
                 cfg.local_storage_dir, session, body.sop_uid, body.action, body.reason,
                 before_study, body.original_key,
-                before_status=body.before_status, after_study=after_study, resolution_id=body.resolution_id,
+                before_status=normalized_status, after_study=after_study, resolution_id=body.resolution_id,
             )
             return asdict(res)
         except Exception as error:
             raise _http_from_error(error) from None
+
+    def _serialize_pending_holds(session: Session, sop_uid: str | None = None, limit: int = 100) -> list[dict]:
+        pending_items = list_pending(cfg.firebase_project_id, session, cfg.local_storage_dir)
+        resolved_uids = {
+            item.sop_uid for item in list_hold_resolutions(cfg.local_storage_dir, session, sop_uid=sop_uid, limit=500)
+        }
+        rows = []
+        for p in pending_items:
+            if sop_uid is not None and p.sop_uid != sop_uid:
+                continue
+            if p.sop_uid in resolved_uids:
+                continue
+            rows.append({
+                "sop_uid": p.sop_uid,
+                "study_id": p.selected.study_id,
+                "issuer": p.selected.patient.issuer,
+                "patient_id": p.selected.patient.patient_id,
+                "series_uid": p.series_uid,
+                "original_key": p.original_key,
+                "state": p.state,
+                "before_status": "conflict" if p.state == "conflict" else "on_hold",
+            })
+        return rows[:limit]
 
     @application.get("/api/v1/holds")
     def api_list_holds(
@@ -661,7 +871,41 @@ def create_app(
     ) -> dict:
         try:
             items = list_hold_resolutions(cfg.local_storage_dir, session, sop_uid=sop_uid, limit=limit)
-            return {"resolutions": [asdict(item) for item in items]}
+            pending_holds = _serialize_pending_holds(session, sop_uid=sop_uid, limit=limit)
+            return {
+                "pending_holds": pending_holds,
+                "resolutions": [asdict(item) for item in items],
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.get("/api/v1/holds/pending")
+    def api_list_pending_holds(
+        sop_uid: str | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            return {"pending_holds": _serialize_pending_holds(session, sop_uid=sop_uid, limit=limit)}
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.post("/api/v1/holds/retry")
+    def api_retry_pending_hold(
+        body: HoldRetryRequest,
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            result = retry_pending(cfg.firebase_project_id, session, cfg.local_storage_dir, body.sop_uid)
+            return {
+                "sop_uid": result.sop_uid,
+                "status": result.status,
+                "stage": result.stage,
+                "message": result.message,
+                "error_code": result.error_code,
+                "original_key": result.original_key,
+                "completed": result.completed,
+            }
         except Exception as error:
             raise _http_from_error(error) from None
 
@@ -685,12 +929,50 @@ def create_app(
         except Exception as error:
             raise _http_from_error(error) from None
 
+    @application.get("/api/v1/admin/roles")
+    def api_list_roles(
+        target_uid: str | None = None,
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            caller_role = get_user_role(
+                cfg.local_storage_dir, session, session.uid,
+                admin_uids=cfg.admin_uids, admin_emails=cfg.admin_emails,
+            )
+            target_role = (
+                get_user_role(
+                    cfg.local_storage_dir, session, target_uid,
+                    admin_uids=cfg.admin_uids, admin_emails=cfg.admin_emails,
+                )
+                if target_uid is not None
+                else caller_role
+            )
+            roles = list_role_assignments(
+                cfg.local_storage_dir, session,
+                admin_uids=cfg.admin_uids, admin_emails=cfg.admin_emails,
+            )
+            return {
+                "caller_uid": session.uid,
+                "caller_role": caller_role,
+                "target_uid": target_uid or session.uid,
+                "target_role": target_role,
+                "roles": roles,
+                "valid_roles": sorted(VALID_ROLES),
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
+
     @application.post("/api/v1/admin/roles")
     def api_change_role(body: RoleChangeRequest, session: Session = Depends(require_session)) -> dict:
         try:
+            # Always resolve caller_role from trusted server storage / bootstrap config, never from request body.
+            server_caller_role = get_user_role(
+                cfg.local_storage_dir, session, session.uid,
+                admin_uids=cfg.admin_uids, admin_emails=cfg.admin_emails,
+            )
             return change_user_role(
                 cfg.local_storage_dir, session,
-                body.actor_role, body.target_uid, body.new_role, body.reason,
+                server_caller_role, body.target_uid, body.new_role, body.reason,
             )
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error)) from None

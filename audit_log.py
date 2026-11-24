@@ -307,6 +307,84 @@ def delete_audit_events(*_args, **_kwargs):
     raise AuditPermissionError("감사 로그는 삭제할 수 없습니다.")
 
 
+def get_user_role(
+    root: Path,
+    session: Session,
+    target_uid: str | None = None,
+    *,
+    admin_uids: tuple[str, ...] = (),
+    admin_emails: tuple[str, ...] = (),
+) -> str:
+    """Resolve a user's effective role from server storage and trusted bootstrap config."""
+    if not isinstance(session, Session) or session.is_expired():
+        raise FirebaseRequestError(401)
+    uid = session.uid if target_uid is None else target_uid
+    if not isinstance(uid, str) or not uid.strip() or len(uid) > 128:
+        raise ValueError("대상 사용자 UID가 올바르지 않습니다.")
+    uid = uid.strip()
+    with _db(root) as conn:
+        row = conn.execute(
+            "SELECT role FROM role_assignments WHERE owner_uid = ? AND target_uid = ?",
+            (session.uid, uid),
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                "SELECT role FROM role_assignments WHERE target_uid = ? ORDER BY updated_at DESC LIMIT 1",
+                (uid,),
+            ).fetchone()
+    if row is not None and row[0] in VALID_ROLES:
+        return row[0]
+    if uid in admin_uids:
+        return "admin"
+    if uid == session.uid and session.email and session.email in admin_emails:
+        return "admin"
+    return "viewer"
+
+
+def list_role_assignments(
+    root: Path,
+    session: Session,
+    *,
+    admin_uids: tuple[str, ...] = (),
+    admin_emails: tuple[str, ...] = (),
+) -> list[dict]:
+    """List server-stored role assignments visible to the signed-in session."""
+    if not isinstance(session, Session) or session.is_expired():
+        raise FirebaseRequestError(401)
+    with _db(root) as conn:
+        rows = conn.execute(
+            "SELECT target_uid, role, updated_by, reason, updated_at "
+            "FROM role_assignments WHERE owner_uid = ? ORDER BY updated_at DESC, target_uid ASC",
+            (session.uid,),
+        ).fetchall()
+    items = [
+        {
+            "target_uid": r[0],
+            "role": r[1],
+            "updated_by": r[2],
+            "reason": r[3],
+            "updated_at": r[4],
+            "source": "role_assignments",
+        }
+        for r in rows
+    ]
+    seen = {item["target_uid"] for item in items}
+    if session.uid not in seen:
+        caller_role = get_user_role(
+            root, session, session.uid, admin_uids=admin_uids, admin_emails=admin_emails,
+        )
+        items.insert(0, {
+            "target_uid": session.uid,
+            "role": caller_role,
+            "updated_by": "system",
+            "reason": "bootstrap_or_default",
+            "updated_at": "",
+            "source": "bootstrap" if caller_role == "admin" else "default",
+        })
+    return items
+
+
+
 def change_user_role(
     root: Path,
     session: Session,

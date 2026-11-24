@@ -209,21 +209,30 @@ def resolve_held_dicom(
     )
 
 
-def list_hold_resolutions(root: Path, session: Session, *, sop_uid: str | None = None) -> list[HoldResolution]:
+def list_hold_resolutions(
+    root: Path,
+    session: Session,
+    *,
+    sop_uid: str | None = None,
+    limit: int = 100,
+) -> list[HoldResolution]:
     """List immutable hold resolution history for the signed-in owner."""
     if not isinstance(session, Session) or session.is_expired():
         raise FirebaseRequestError(401)
+    if type(limit) is not int or not 1 <= limit <= 500:
+        raise ValueError("조회 한도는 1~500 사이의 정수여야 합니다.")
     clauses = ["owner_uid = ?"]
     params: list[object] = [session.uid]
     if sop_uid is not None:
         clauses.append("sop_uid = ?")
         params.append(_valid_uid(sop_uid))
+    params.append(limit)
     with _db(root) as conn:
         rows = conn.execute(
             "SELECT resolution_id, hold_key, sop_uid, action, reason, before_json, after_json, "
             "actor_uid, resolved_at, audit_event_id "
             f"FROM hold_resolutions WHERE {' AND '.join(clauses)} "
-            "ORDER BY resolved_at DESC, resolution_id ASC",
+            "ORDER BY resolved_at DESC, resolution_id ASC LIMIT ?",
             params,
         ).fetchall()
     return [

@@ -125,6 +125,46 @@ theorem line_profile_sample_count_symmetric (x1 y1 x2 y2 : Int) :
     rw [hneg, Int.natAbs_neg]
   rw [hx, hy]
 
+/-! ## 4. Server-Trusted Role Authorization & Pending vs Resolved Holds -/
+
+inductive UserRole where
+  | viewer
+  | reviewer
+  | admin
+  deriving DecidableEq, Repr
+
+def serverEffectiveCallerRole (storedRole : UserRole) (_clientClaimedRole : Option UserRole) : UserRole :=
+  storedRole
+
+def canChangeUserRole (storedCallerRole : UserRole) (_clientClaimedRole : Option UserRole)
+    (callerUid targetUid : Nat) : Bool :=
+  (serverEffectiveCallerRole storedCallerRole _clientClaimedRole == .admin) &&
+    decide (callerUid ≠ targetUid)
+
+theorem client_claimed_admin_never_elevates_non_admin
+    (storedRole : UserRole) (claimed : Option UserRole) (callerUid targetUid : Nat)
+    (hNotAdmin : storedRole ≠ .admin) :
+    canChangeUserRole storedRole claimed callerUid targetUid = false := by
+  unfold canChangeUserRole serverEffectiveCallerRole
+  cases storedRole with
+  | viewer => rfl
+  | reviewer => rfl
+  | admin => contradiction
+
+theorem self_role_change_always_rejected
+    (storedRole : UserRole) (claimed : Option UserRole) (uid : Nat) :
+    canChangeUserRole storedRole claimed uid uid = false := by
+  unfold canChangeUserRole
+  simp
+
+def isUnresolvedPendingHold (inPendingTable inResolvedTable : Bool) : Bool :=
+  inPendingTable && !inResolvedTable
+
+theorem resolved_hold_excluded_from_pending_queue (inPending : Bool) :
+    isUnresolvedPendingHold inPending true = false := by
+  unfold isUnresolvedPendingHold
+  simp
+
 end CommercialApiDicomWeb
 
 #print axioms CommercialApiDicomWeb.missing_or_empty_bearer_returns_401
@@ -139,5 +179,8 @@ end CommercialApiDicomWeb
 #print axioms CommercialApiDicomWeb.window_preset_requires_ct_and_positive_width
 #print axioms CommercialApiDicomWeb.line_profile_sample_count_at_least_one
 #print axioms CommercialApiDicomWeb.line_profile_sample_count_symmetric
+#print axioms CommercialApiDicomWeb.client_claimed_admin_never_elevates_non_admin
+#print axioms CommercialApiDicomWeb.self_role_change_always_rejected
+#print axioms CommercialApiDicomWeb.resolved_hold_excluded_from_pending_queue
 
 end PacsRules

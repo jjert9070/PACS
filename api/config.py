@@ -24,6 +24,8 @@ class ApiSettings:
     orthanc_dicomweb_url: str = ""
     orthanc_username: str = ""
     orthanc_password: str = ""
+    admin_uids: tuple[str, ...] = ("owner", "admin")
+    admin_emails: tuple[str, ...] = ()
 
 
 def load_settings() -> ApiSettings:
@@ -50,6 +52,17 @@ def load_settings() -> ApiSettings:
     orthanc_url = os.environ.get("PACS_ORTHANC_DICOMWEB_URL", "").strip()
     orthanc_user = os.environ.get("PACS_ORTHANC_USERNAME", "").strip()
     orthanc_pass = os.environ.get("PACS_ORTHANC_PASSWORD", "").strip()
+    raw_admin_uids = os.environ.get("PACS_ADMIN_UIDS", "").strip()
+    if raw_admin_uids:
+        admin_uids = tuple(item.strip() for item in raw_admin_uids.split(",") if item.strip())
+    else:
+        admin_uids = ("owner", "admin")
+    raw_admin_emails = os.environ.get("PACS_ADMIN_EMAILS", "").strip()
+    admin_emails = (
+        tuple(item.strip() for item in raw_admin_emails.split(",") if item.strip())
+        if raw_admin_emails
+        else ()
+    )
     return ApiSettings(
         firebase_project_id=project_id,
         firebase_api_key=api_key,
@@ -58,4 +71,6 @@ def load_settings() -> ApiSettings:
         orthanc_dicomweb_url=orthanc_url,
         orthanc_username=orthanc_user,
         orthanc_password=orthanc_pass,
+        admin_uids=admin_uids,
+        admin_emails=admin_emails,
     )

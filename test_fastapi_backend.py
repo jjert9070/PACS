@@ -43,11 +43,14 @@ class FastApiBackendTests(unittest.TestCase):
         def fake_verifier(_api_key: str, token: str) -> Session:
             if token == "valid-owner-token":
                 return Session("owner", "owner@example.com", token, time.monotonic() + 3600)
+            if token == "valid-viewer-token":
+                return Session("viewer1", "viewer1@example.com", token, time.monotonic() + 3600)
             raise FirebaseRequestError(401)
 
         self.app = create_app(settings=self.settings, token_verifier=fake_verifier)
         self.client = TestClient(self.app)
         self.auth = {"Authorization": "Bearer valid-owner-token"}
+        self.viewer_auth = {"Authorization": "Bearer valid-viewer-token"}
 
     def _request(self, path, session, payload=None):
         import json
@@ -88,7 +91,11 @@ class FastApiBackendTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/auth/me", headers={"Authorization": "Bearer bad"}).status_code, 401)
         me = self.client.get("/api/v1/auth/me", headers=self.auth)
         self.assertEqual(me.status_code, 200)
-        self.assertEqual(me.json(), {"uid": "owner", "email": "owner@example.com"})
+        self.assertEqual(me.json(), {"uid": "owner", "email": "owner@example.com", "role": "admin"})
+
+        viewer_me = self.client.get("/api/v1/auth/me", headers=self.viewer_auth)
+        self.assertEqual(viewer_me.status_code, 200)
+        self.assertEqual(viewer_me.json(), {"uid": "viewer1", "email": "viewer1@example.com", "role": "viewer"})
 
     def test_multiframe_upload_raw_frame_measure_profile_report_pdf_and_anonymize(self):
         from dicom_input import read_dicom_frame
@@ -230,6 +237,116 @@ class FastApiBackendTests(unittest.TestCase):
             "reason": "self escalation attempt",
         })
         self.assertEqual(r_role.status_code, 403)
+
+        # Non-admin viewer cannot change roles even if claiming actor_role="admin" in body
+        r_forged = self.client.post("/api/v1/admin/roles", headers=self.viewer_auth, json={
+            "actor_role": "admin",
+            "target_uid": "someone-else",
+            "new_role": "admin",
+            "reason": "forged actor_role in request body",
+        })
+        self.assertEqual(r_forged.status_code, 403)
+
+        # Admin can change another user's role without passing actor_role, and query /api/v1/admin/roles
+        r_grant = self.client.post("/api/v1/admin/roles", headers=self.auth, json={
+            "target_uid": "viewer1",
+            "new_role": "reviewer",
+            "reason": "promote to reviewer",
+        })
+        self.assertEqual(r_grant.status_code, 200)
+        self.assertEqual(r_grant.json()["new_role"], "reviewer")
+
+        r_roles = self.client.get("/api/v1/admin/roles", headers=self.auth, params={"target_uid": "viewer1"})
+        self.assertEqual(r_roles.status_code, 200)
+        self.assertEqual(r_roles.json()["caller_role"], "admin")
+        self.assertEqual(r_roles.json()["target_role"], "reviewer")
+
+        # 8) Frame context + ROI evaluate + Review save/load with processing & ROI statistics
+        r_ctx = self.client.get(
+            f"/api/v1/studies/{imp.study_uid}/series/{imp.series_uid}/instances/{imp.sop_uid}/frames/2/context",
+            headers=self.auth,
+            params={"issuer": imp.patient_issuer, "patient_id": imp.patient_id},
+        )
+        self.assertEqual(r_ctx.status_code, 200)
+        ctx = r_ctx.json()
+        self.assertEqual(ctx["source_ref"], source_ref)
+        self.assertIn("display_mapping", ctx)
+
+        r_roi = self.client.post("/api/v1/roi/evaluate", headers=self.auth, json={
+            "source_ref": ctx["source_ref"],
+            "roi": [2, 2, 12, 12],
+            "algorithm_id": "gaussian_blur",
+            "parameters": {"radius": 1.0},
+        })
+        self.assertEqual(r_roi.status_code, 200)
+        roi_eval = r_roi.json()
+        self.assertEqual(roi_eval["roi"], [2, 2, 12, 12])
+        self.assertIsNotNone(roi_eval["roi_statistics"])
+        self.assertIsNotNone(roi_eval["processing"])
+        self.assertTrue(len(roi_eval["result_png_base64"]) > 20)
+
+        review_draft = {
+            "schema": "pacs_review_v1",
+            "review_id": "d" * 32,
+            "source_ref": ctx["source_ref"],
+            "annotations": [],
+            "roi": roi_eval["roi"],
+            "roi_statistics": roi_eval["roi_statistics"],
+            "processing": roi_eval["processing"],
+            "display_mapping": ctx["display_mapping"],
+        }
+        r_rev_save = self.client.post("/api/v1/reviews", headers=self.auth, json={
+            "draft": review_draft,
+            "expected_version": None,
+            "operation_id": "e" * 32,
+        })
+        self.assertEqual(r_rev_save.status_code, 200)
+        self.assertEqual(r_rev_save.json()["status"], "saved")
+
+        r_rev_load = self.client.post(f"/api/v1/reviews/{'d' * 32}/load", headers=self.auth, json={
+            "source_ref": ctx["source_ref"],
+        })
+        self.assertEqual(r_rev_load.status_code, 200)
+        loaded_rev = r_rev_load.json()
+        self.assertTrue(loaded_rev["has_processing"])
+        self.assertEqual(loaded_rev["processing_result"]["algorithm_id"], "gaussian_blur")
+        self.assertEqual(loaded_rev["processing_result"]["compatibility"]["status"], "supported")
+
+        # 9) Pending holds vs resolved holds in GET /api/v1/holds
+        from dicom_registration import PendingDicom, _remember
+        from patient_study_identity import PatientIdentity, StudyIdentity
+
+        pending_sop = "1.2.840.10008.999.77"
+        _remember(
+            self.root,
+            "pacs-test",
+            Session("owner", "owner@example.com", "valid-owner-token", time.monotonic() + 3600),
+            PendingDicom(
+                StudyIdentity(imp.study_uid, PatientIdentity(imp.patient_issuer, imp.patient_id)),
+                imp.series_uid,
+                pending_sop,
+                up["original_key"],
+            ),
+        )
+        r_holds = self.client.get("/api/v1/holds", headers=self.auth)
+        self.assertEqual(r_holds.status_code, 200)
+        self.assertEqual(len(r_holds.json()["pending_holds"]), 1)
+        self.assertEqual(r_holds.json()["pending_holds"][0]["sop_uid"], pending_sop)
+
+        r_res_hold = self.client.post("/api/v1/holds/resolve", headers=self.auth, json={
+            "sop_uid": pending_sop,
+            "action": "approve",
+            "reason": "verified patient study match",
+            "before_study_id": imp.study_uid,
+            "before_issuer": imp.patient_issuer,
+            "before_patient_id": imp.patient_id,
+            "original_key": up["original_key"],
+            "before_status": "on_hold",
+        })
+        self.assertEqual(r_res_hold.status_code, 200)
+        r_holds_after = self.client.get("/api/v1/holds", headers=self.auth)
+        self.assertEqual(len(r_holds_after.json()["pending_holds"]), 0)
+        self.assertEqual(len(r_holds_after.json()["resolutions"]), 1)
 
     def test_vtk_bundle_and_mpr_fallback_endpoints(self):
         slices, _ = make_series(

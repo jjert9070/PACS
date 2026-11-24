@@ -77,6 +77,16 @@ class LineProfileRequest(BaseModel):
     geometry: dict[str, Any]
 
 
+class RoiEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_ref: dict[str, Any]
+    roi: list[int] | None = None
+    algorithm_id: str | None = None
+    algorithm_version: str | None = None
+    parameters: dict[str, Any] | None = None
+
+
+
 class VtkBundleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issuer: str = Field(min_length=1, max_length=128)
@@ -122,16 +132,21 @@ class HoldResolveRequest(BaseModel):
     before_issuer: str = Field(min_length=1, max_length=128)
     before_patient_id: str = Field(min_length=1, max_length=128)
     original_key: str = Field(min_length=68, max_length=68)
-    before_status: Literal["held", "conflict"] = "held"
+    before_status: Literal["on_hold", "held", "conflict"] = "on_hold"
     after_study_id: str | None = None
     after_issuer: str | None = None
     after_patient_id: str | None = None
     resolution_id: str | None = None
 
 
+class HoldRetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sop_uid: str = Field(min_length=1, max_length=64)
+
+
 class RoleChangeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    actor_role: Literal["viewer", "reviewer", "admin"]
+    actor_role: Literal["viewer", "reviewer", "admin"] | None = None
     target_uid: str = Field(min_length=1, max_length=128)
     new_role: Literal["viewer", "reviewer", "admin"]
     reason: str = Field(min_length=1, max_length=256)
