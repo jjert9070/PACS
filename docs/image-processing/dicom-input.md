@@ -85,6 +85,42 @@
 | 원본 참조 | `source_id`와 `original_bytes`는 파일 전체 기준이다. 한 프레임의 해시로 바꾸지 않는다 |
 | 기록 | 다중 프레임 결과의 `provenance()`와 `pixel_geometry`에는 `frame_index`가 추가된다. 단일 프레임에는 추가하지 않는다 |
 
+### 윈도우 프리셋, 수동 윈도우와 자동 맞춤 (#49 B-D04, B-D07)
+
+[dicom_window.py](../../dicom_window.py)는 `DicomImport`의 저장 픽셀로 표시용 RGB를 다시 계산한 **새** `DicomImport`를 반환한다.
+- 변환은 리더와 같은 VOI LUT LINEAR(`display_values`, 버전 1.1.1)다.
+- 원본 바이트, 저장 픽셀, `source_id`, 원래 기록은 바꾸지 않는다.
+
+| 함수 | 동작 | `provenance()["display_mapping"]` |
+|---|---|---|
+| `apply_dicom_window(imported, center, width, inverted=None)` | 수동 윈도우. center와 width는 유한한 실수, width ≥ 1. 논리형·문자열·NaN·무한대·0·음수 width는 `invalid_value` | `method="manual_window"` |
+| `apply_window_preset(imported, preset, inverted=None)` | 이름 있는 CT 프리셋(HU 기준). CT Image Storage만 받고, 그 외는 `unsupported` | `method="preset_window"`, `preset` 이름 추가 |
+| `auto_window_values(imported, percentiles=(1, 99))` | Modality 값 분포의 하한·상한 백분위를 윈도우 경계로 쓴다. center = 두 값의 중간, width = max(상한−하한, 1) | — |
+| `apply_auto_window(imported, percentiles=(1, 99), inverted=None)` | 위 값으로 표시. 같은 입력이면 항상 같은 결과 | `method="auto_window"`, `auto_percentiles` 추가 |
+| `reset_window(imported)` | 같은 원본과 프레임을 다시 읽어 파일 자체의 윈도우로 되돌린다 | 파일 윈도우 기록 |
+
+- `inverted=None`이면 리더 규칙을 따른다(MONOCHROME1은 반전). True·False로 바꿀 수 있다.
+- 다중 프레임에서 읽은 결과에 적용해도 `frame_index`가 유지된다.
+
+| 프리셋 | 이름 | center / width (HU) |
+|---|---|---|
+| `brain` | 뇌 | 40 / 80 |
+| `soft_tissue` | 연부조직 | 40 / 400 |
+| `mediastinum` | 종격동 | 50 / 350 |
+| `abdomen` | 복부 | 60 / 400 |
+| `lung` | 폐 | −600 / 1500 |
+| `bone` | 뼈 | 400 / 1800 |
+
+- **프리셋 값:** 교육용 기본값이며 임상 프로토콜이 아니다.
+- **기록 모양:** 파일 윈도우와 수동 윈도우의 `display_mapping`은 2차와 같은 키 5개다. 프리셋과 자동 맞춤일 때만 키가 하나 추가된다.
+- **Lean 대응:** `test_dicom_window.py`가 Python 결과를 `verification/lean/BRules.lean`의 정의와 대조한다.
+  - width 허용(`acceptWidth`: 1 이상만): −3~3의 정수 폭
+  - 폭 1의 흑백 규칙(`unitWindow`): 정수 Modality 값
+  - Lean 파일은 바꾸지 않았다.
+- **아직 하지 않은 것:** 각도 측정(B-D07의 선택 항목)은 추가하지 않았다.
+
+**A와 C에 알릴 점:** C의 review 저장은 현재 저장 원본을 다시 읽은 **파일 윈도우**의 `display_mapping`과 요청값이 같아야 통과한다. 사용자가 바꾼 윈도우로 처리하거나 ROI를 저장하려면 C가 이 기록(`manual_window`, `preset_window`, `auto_window`)을 B 함수로 다시 계산해 검증하도록 연결해야 한다.
+
 ## 3. 표시와 처리 연결
 
 ### 표시 변환 (명시적으로 기록하는 변환)

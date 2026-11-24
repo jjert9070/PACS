@@ -107,11 +107,15 @@ class DicomUnsupportedError(DicomReadError):
 class DisplayMapping:
     """How stored values became 0..255 display values (recorded with the import)."""
 
-    method: str            # "dicom_window" | "min_max"
+    method: str            # "dicom_window" | "min_max" | "manual_window" | "preset_window" | "auto_window"
     center: float
     width: float
     inverted: bool         # MONOCHROME1
     version: str = DISPLAY_MAPPING_VERSION
+    # #49 B-D04/B-D07: which preset or which percentiles produced a viewer-chosen window.
+    # Empty for the file's own window, so 2nd-round records keep their exact shape.
+    preset: str = ""
+    auto_percentiles: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,10 @@ class DicomImport:
                                 "version": self.display.version},
             "reader": {"pydicom": pydicom_version},
         }
+        if self.display.preset:
+            record["display_mapping"]["preset"] = self.display.preset
+        if self.display.auto_percentiles is not None:
+            record["display_mapping"]["auto_percentiles"] = list(self.display.auto_percentiles)
         if self.frame_count > 1:
             record["frame_index"] = self.frame_index
         return record
