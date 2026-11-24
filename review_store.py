@@ -13,7 +13,7 @@ from patient_study_store import _collection_for
 from review_commit_transport import _decode, commit_review
 from review_pending import PendingReviewConflict, forget_review, get_pending_review, remember_review
 from review_retry import retry_review as _retry_review
-from review_sources import ReviewSourceError, _validate_ref, open_review_source
+from review_sources import ReviewSourceError, _default_dicom_frame_reader, _validate_ref, open_review_source
 from review_storage import load_processing_result, prepare_processing_result, publish_processing_result
 from review_validation import _FIELDS, prepare_review_draft
 
@@ -176,7 +176,7 @@ def list_review_versions(project_id, session, source_ref, review_id, page_token=
     result = dict(status="failed", code="remote_failure", versions=[], next_page_token="")
     try:
         path = _head(project_id, session, review_id)
-        ref = _validate_ref(project_id, session, source_ref)
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=_default_dicom_frame_reader() is not None)
         head = _optional_document(path, session)
         if head is None:
             return dict(result, status="not_found", code="not_found")
@@ -193,7 +193,8 @@ def load_review(project_id, session, root, source_ref, review_id, revision=None,
         if revision is not None and (type(revision) is not int or revision < 1):
             raise ValueError("버전 번호가 올바르지 않습니다.")
         path = _head(project_id, session, review_id)
-        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=frame_reader is not None)
+        allow_mf = frame_reader is not None or _default_dicom_frame_reader() is not None
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=allow_mf)
         doc = _optional_document(path, session)
         if doc is None:
             return dict(result, status="not_found", code="not_found")

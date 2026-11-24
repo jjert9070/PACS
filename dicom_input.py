@@ -683,16 +683,11 @@ def load_dicom_source(name: str, data: bytes) -> ViewerSource:
     return to_viewer_source(read_dicom(name, data))
 
 
-def storage_metadata(data: bytes):
-    """Decoder for C's register_dicom_original: original bytes -> C's DicomMetadata.
-
-    C's modules live on feature/C-patient-study-storage; they are imported lazily so
-    this branch works on its own. Unsupported or broken input raises, as C expects.
-    """
+def _storage_metadata_for_frame(data: bytes, frame_index: int | None):
     from dicom_instance_store import DicomMetadata
     from patient_study_identity import PatientIdentity
 
-    ds, _, _, _ = _inspect_dicom(data)
+    ds, _, _, _ = _inspect_dicom(data, frame_index)
     if int(ds.SamplesPerPixel) == 1:   # VOI window applies to grayscale only, as in read_dicom
         _window(ds)
     return DicomMetadata(PatientIdentity(_text(ds, "IssuerOfPatientID", required=True),
@@ -700,3 +695,17 @@ def storage_metadata(data: bytes):
                          str(ds.StudyInstanceUID), str(ds.SeriesInstanceUID), str(ds.SOPInstanceUID),
                          str(ds.SOPClassUID), int(ds.get("NumberOfFrames", 1)),
                          _text(ds, "Modality", required=False), _text(ds, "BodyPartExamined", required=False))
+
+
+def storage_metadata(data: bytes):
+    """Decoder for C's register_dicom_original: original bytes -> C's DicomMetadata.
+
+    C's modules live on feature/C-patient-study-storage; they are imported lazily so
+    this branch works on its own. Unsupported or broken input raises, as C expects.
+    """
+    return _storage_metadata_for_frame(data, None)
+
+
+def storage_metadata_multiframe(data: bytes):
+    """Decoder for single- or multi-frame DICOM registration and reopening (BC 3rd-round)."""
+    return _storage_metadata_for_frame(data, 0)

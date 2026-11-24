@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Callable
+import secrets
+from typing import Any, Callable
 
 from audit_log import record_audit_event
 from dicom_original_storage import read_dicom_original
@@ -27,6 +28,16 @@ class AnonymizedExportResult:
     deidentified_verified: bool
     audit_event_id: str
     exported_at: str
+    requires_visual_review: bool = False
+    burned_in_annotation: str = "not_recorded"
+    removed_tags_count: int = 0
+    pseudonym: str = ""
+    deidentification_method: str = ""
+
+
+def _default_pseudonym(session: Session, ref: dict) -> str:
+    digest = sha256(f"{session.uid}:{ref['patient_issuer']}:{ref['patient_id']}".encode("utf-8")).hexdigest()
+    return f"DEID-{digest[:12]}"
 
 
 def export_anonymized_dicom(
@@ -36,8 +47,11 @@ def export_anonymized_dicom(
     source_ref: dict,
     original_key: str,
     *,
-    anonymizer: Callable[[bytes], tuple[bytes, dict]] | None = None,
+    anonymizer: Callable[..., Any] | None = None,
     destination_label: str = "local_download",
+    pseudonym: str | None = None,
+    salt: bytes | None = None,
+    issuer: str = "PACS-EDU-DEID",
 ) -> AnonymizedExportResult:
     """Re-verify owner authorization, run trusted B anonymizer, and record audit event."""
     if not isinstance(session, Session) or session.is_expired():
@@ -46,7 +60,7 @@ def export_anonymized_dicom(
         raise ValueError("반출 대상 표시는 1~64자 문자열이어야 합니다.")
 
     try:
-        ref = _validate_ref(project_id, session, source_ref)
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=True)
     except ReviewSourceError as error:
         if error.code == "source_mismatch":
             record_audit_event(
@@ -59,9 +73,12 @@ def export_anonymized_dicom(
     if ref["file_format"] != "DICOM":
         raise ValueError("비식별 반출은 DICOM 원본만 지원합니다.")
 
+    use_b_module = False
     if anonymizer is None:
         try:
-            from dicom_anonymizer import anonymize_dicom as anonymizer  # type: ignore
+            from dicom_anonymize import anonymize_dicom as b_anonymize_dicom
+            anonymizer = b_anonymize_dicom
+            use_b_module = True
         except ModuleNotFoundError:
             record_audit_event(
                 root, session, "anonymize_export", "dicom_instance", ref["object_id"], "failed",
@@ -82,11 +99,52 @@ def export_anonymized_dicom(
         )
         raise ReviewSourceError("source_mismatch", "원본 DICOM 해시가 참조와 일치하지 않습니다.")
 
-    result = anonymizer(raw_bytes)
-    if (not isinstance(result, tuple) or len(result) != 2
-            or not isinstance(result[0], bytes) or len(result[0]) < 132
-            or result[0][128:132] != b"DICM"
-            or not isinstance(result[1], dict)):
+    effective_pseudonym = pseudonym if pseudonym is not None else _default_pseudonym(session, ref)
+    effective_salt = salt if salt is not None else secrets.token_bytes(32)
+    try:
+        if use_b_module:
+            result = anonymizer(
+                raw_bytes,
+                pseudonym=effective_pseudonym,
+                salt=effective_salt,
+                issuer=issuer,
+                name=ref["object_id"] + ".dcm",
+            )
+        else:
+            result = anonymizer(raw_bytes)
+    except Exception as error:
+        reason = "burned_in_annotation_rejected" if "BurnedInAnnotation" in str(error) else "anonymizer_rejected"
+        record_audit_event(
+            root, session, "anonymize_export", "dicom_instance", ref["object_id"], "failed",
+            reason=reason,
+            details={"destination": destination_label.strip(), "deidentified_verified": False},
+        )
+        raise
+
+    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], bytes) and isinstance(result[1], dict):
+        anon_bytes, report = result
+        verified = bool(report.get("deidentified") is True)
+        requires_visual_review = bool(report.get("requires_visual_review", False))
+        burned_in = str(report.get("burned_in_annotation", "not_recorded"))
+        removed_count = int(report.get("removed_tags_count", report.get("removed_count", 0)))
+        method = str(report.get("method", ""))
+    elif (hasattr(result, "data") and hasattr(result, "report")
+          and isinstance(result.data, bytes) and isinstance(result.report, dict)):
+        anon_bytes, report = result.data, result.report
+        anon_hash_check = sha256(anon_bytes).hexdigest()
+        added = report.get("added", [])
+        verified = (
+            report.get("source_id") == actual_hash
+            and report.get("output_id") == anon_hash_check
+            and report.get("pixel_data_unchanged") is True
+            and isinstance(added, list)
+            and "PatientIdentityRemoved" in added
+        )
+        requires_visual_review = bool(report.get("requires_visual_review", True))
+        burned_in = str(report.get("burned_in_annotation", "not_recorded"))
+        removed_count = int(report.get("removed_count", 0))
+        method = str(report.get("method", ""))
+    else:
         record_audit_event(
             root, session, "anonymize_export", "dicom_instance", ref["object_id"], "failed",
             reason="invalid_anonymizer_output",
@@ -94,8 +152,14 @@ def export_anonymized_dicom(
         )
         raise ValueError("비식별 결과가 유효한 DICOM 바이트와 검증 보고서가 아닙니다.")
 
-    anon_bytes, report = result
-    verified = bool(report.get("deidentified") is True)
+    if len(anon_bytes) < 132 or anon_bytes[128:132] != b"DICM":
+        record_audit_event(
+            root, session, "anonymize_export", "dicom_instance", ref["object_id"], "failed",
+            reason="invalid_anonymizer_output",
+            details={"destination": destination_label.strip(), "deidentified_verified": False},
+        )
+        raise ValueError("비식별 결과가 유효한 DICOM 바이트와 검증 보고서가 아닙니다.")
+
     if not verified or anon_bytes == raw_bytes:
         record_audit_event(
             root, session, "anonymize_export", "dicom_instance", ref["object_id"], "failed",
@@ -114,7 +178,10 @@ def export_anonymized_dicom(
             "exported_sha256": anon_hash,
             "destination": destination_label.strip(),
             "deidentified_verified": True,
-            "removed_tags_count": int(report.get("removed_tags_count", 0)),
+            "requires_visual_review": requires_visual_review,
+            "burned_in_annotation": burned_in,
+            "removed_tags_count": removed_count,
+            "deidentification_method": method,
         },
     )
     return AnonymizedExportResult(
@@ -124,4 +191,9 @@ def export_anonymized_dicom(
         deidentified_verified=True,
         audit_event_id=event.event_id,
         exported_at=event.occurred_at,
+        requires_visual_review=requires_visual_review,
+        burned_in_annotation=burned_in,
+        removed_tags_count=removed_count,
+        pseudonym=effective_pseudonym if use_b_module else "",
+        deidentification_method=method,
     )

@@ -23,7 +23,13 @@ from patient_study_identity import _identifier
 from patient_study_store import _collection_for, _key
 from report_pdf import render_report_pdf
 from review_annotations import validate_annotations
-from review_sources import ReviewSourceError, _validate_ref, open_review_context, open_review_source
+from review_sources import (
+    ReviewSourceError,
+    _default_dicom_frame_reader,
+    _validate_ref,
+    open_review_context,
+    open_review_source,
+)
 from storage_query import query_page
 
 
@@ -97,7 +103,8 @@ def _validate_draft(
     checked = deepcopy(draft)
     checked["report_id"] = report_id
     checked["study_id"] = study_id
-    ref = _validate_ref(project_id, session, checked["source_ref"])
+    allow_mf = frame_reader is not None or _default_dicom_frame_reader() is not None
+    ref = _validate_ref(project_id, session, checked["source_ref"], allow_multiframe=allow_mf)
     if ref["study_id"] != study_id:
         raise ReviewSourceError("source_mismatch", "대표 프레임의 검사 ID가 보고서의 검사 ID와 다릅니다.")
 
@@ -288,7 +295,8 @@ def load_report(
         if revision is not None and (type(revision) is not int or revision < 1):
             raise ValueError("보고서 버전 번호가 올바르지 않습니다.")
         path = _head_path(project_id, session, report_id)
-        ref = _validate_ref(project_id, session, source_ref)
+        allow_mf = frame_reader is not None or _default_dicom_frame_reader() is not None
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=allow_mf)
         doc = _optional_document(path, session)
         if doc is None:
             return dict(result, status="not_found", code="not_found")
@@ -342,7 +350,7 @@ def list_reports(
     """List saved reports scoped to the owner and the source_ref's study."""
     result = dict(status="failed", code="remote_failure", reports=[], next_page_token="")
     try:
-        ref = _validate_ref(project_id, session, source_ref)
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=_default_dicom_frame_reader() is not None)
         study_key = _key(ref["study_id"])
 
         def _decode_for_study(doc: dict, collection: str, uid: str) -> dict:

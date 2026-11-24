@@ -137,9 +137,12 @@ class ReviewSourceTests(unittest.TestCase):
         self.assertEqual(self.requests, [])
 
     def test_nonzero_boolean_and_fractional_frame_rejected(self):
-        for frame in (1, -1, True, 0.0):
+        for frame in (-1, True, 0.0):
             self.assert_code(dict(self.dicom_ref, frame_index=frame), "unsupported_frame")
+        self.assert_code(dict(self.png_ref, frame_index=1), "unsupported_frame")
         self.assertEqual(self.requests, [])
+        # Single-frame CT DICOM rejects frame_index=1 after inspecting frame_count == 1
+        self.assert_code(dict(self.dicom_ref, frame_index=1), "unsupported_frame")
 
     def test_changed_hash_size_format_and_patient_rejected(self):
         for base in (self.png_ref, self.dicom_ref):

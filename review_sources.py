@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from hashlib import sha256
+import inspect
 from pathlib import Path
 import re
 
@@ -33,6 +34,21 @@ def _default_dicom_frame_reader():
     except ModuleNotFoundError:
         return None
     return getattr(dicom_input, "read_dicom_frame", None)
+
+
+def _call_frame_reader(reader, name: str, raw_bytes: bytes, frame_index: int):
+    """Support both B's 3-arg read_dicom_frame(name, data, frame_index) and 2-arg test readers."""
+    try:
+        params = [
+            p for p in inspect.signature(reader).parameters.values()
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+        takes_name = len(params) >= 3
+    except (TypeError, ValueError):
+        takes_name = False
+    if takes_name:
+        return reader(name, raw_bytes, frame_index)
+    return reader(raw_bytes, frame_index)
 
 
 def _validate_ref(project_id: str, session: Session, source_ref: dict, *, allow_multiframe: bool = False) -> dict:
@@ -86,13 +102,14 @@ def open_review_context(project_id, session, root, source_ref, *, frame_reader=N
     geometry = None
     try:
         if ref["file_format"] == "DICOM":
-            if ref["frame_index"] == 0 and frame_reader is None:
+            if frame_reader is None:
                 from dicom_storage_flow import DicomOpenError, open_dicom_display
 
                 try:
                     opened = open_dicom_display(
                         project_id, session, root, StudyIdentity(ref["study_id"], patient),
                         ref["series_id"], ref["object_id"],
+                        frame_index=ref["frame_index"] if reader is not None else None,
                     )
                 except DicomOpenError as error:
                     code = {"link_mismatch": "source_mismatch", "not_found": "original_unavailable",
@@ -105,17 +122,30 @@ def open_review_context(project_id, session, root, source_ref, *, frame_reader=N
                 if not 0 <= ref["frame_index"] < frame_count:
                     raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
             else:
-                from dicom_instance_store import DicomInstanceConflict, open_dicom_original
-                from dicom_input import storage_metadata
+                from dicom_instance_store import DicomInputError, DicomInstanceConflict, open_dicom_original
+                import dicom_input
+                from firebase_client import FirebaseRequestError
 
+                decoder = getattr(dicom_input, "storage_metadata_multiframe", dicom_input.storage_metadata)
                 try:
                     raw_bytes = open_dicom_original(
                         project_id, session, root, StudyIdentity(ref["study_id"], patient),
-                        ref["series_id"], ref["object_id"], storage_metadata,
+                        ref["series_id"], ref["object_id"], decoder,
                     )
                 except DicomInstanceConflict:
                     raise ReviewSourceError("source_mismatch", "DICOM 원본의 환자와 검사, 시리즈 연결이 다릅니다.") from None
-                imported = reader(raw_bytes, ref["frame_index"])
+                except DicomInputError:
+                    raise ReviewSourceError("invalid_input", "DICOM 원본의 저장 메타데이터를 확인하지 못했습니다.") from None
+                except FirebaseRequestError as error:
+                    code = {401: "session_expired", 403: "permission_denied",
+                            404: "original_unavailable"}.get(error.status, "remote_failure")
+                    raise ReviewSourceError(code, "DICOM 원본 정보를 조회하지 못했습니다.") from None
+                try:
+                    imported = _call_frame_reader(reader, ref["object_id"] + ".dcm", raw_bytes, ref["frame_index"])
+                except dicom_input.DicomUnsupportedError as error:
+                    raise ReviewSourceError("unsupported_frame", str(error)) from None
+                except dicom_input.DicomReadError as error:
+                    raise ReviewSourceError("invalid_input", str(error)) from None
                 frame_count = getattr(imported, "frame_count", None)
                 if type(frame_count) is not int or frame_count < 1 or not 0 <= ref["frame_index"] < frame_count:
                     raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
