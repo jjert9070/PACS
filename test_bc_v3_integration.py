@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 from copy import deepcopy
+import base64
 from io import BytesIO
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 from pydicom import dcmread
 from pydicom.filewriter import dcmwrite
 
@@ -20,6 +22,7 @@ from dicom_input import DicomUnsupportedError, read_dicom_frame
 from dicom_storage_flow import REGISTERED, REJECTED, open_dicom_display, register_dicom_file
 from firebase_client import FirebaseRequestError, Session
 from measurement_tools import calibration_from_metadata, measure_annotation
+from mpr_volume import build_volume, surface_points
 from patient_study_identity import PatientIdentity, StudyIdentity
 from patient_study_store import save_patient, save_study
 from report_store import export_report_pdf, list_reports, load_report, save_report
@@ -28,6 +31,15 @@ from review_store import load_review, save_review
 from roi import COORDINATE_SYSTEM
 from test_dicom_multiframe import multiframe
 from test_dicom_storage_flow import CT, JsonFirestore
+from test_mpr_volume import AXIAL, HIGH, SAGITTAL, series as make_series
+from vtk_handoff import (
+    COORDINATE_SYSTEM_LPS,
+    VTK_IMAGE_DATA_SCHEMA,
+    VTK_SURFACE_POINTS_SCHEMA,
+    surface_points_to_vtk_polydata,
+    volume_to_vtk_image_data,
+    vtk_index_to_world,
+)
 
 
 def _source_ref(imported, frame_index: int) -> dict:
@@ -270,6 +282,52 @@ class BCThirdRoundIntegrationTests(unittest.TestCase):
             raw_details = json.dumps(ev.details, ensure_ascii=False)
             self.assertNotIn("Hong^GilDong", raw_details)
             self.assertNotIn("0123456789abcdef", raw_details)
+
+    def test_vtk_js_volume_and_surface_handoff_matches_volume_affine(self):
+        # Verify both axial and sagittal acquisitions preserve exact LPS world coordinates & scalar order
+        for orientation, origin, step in (
+            (AXIAL, (10.0, 20.0, 30.0), 2.5),
+            (SAGITTAL, (-15.0, 5.0, 40.0), 2.0),
+        ):
+            with self.subTest(orientation=orientation):
+                slices, _ = make_series(
+                    count=4, rows=6, columns=8, spacing=(0.5, 0.75),
+                    orientation=orientation, origin=origin, step=step,
+                    markers={(2, 3, 5): HIGH},
+                )
+                volume = build_volume(slices)
+                payload = volume_to_vtk_image_data(volume, dtype="float32")
+                self.assertEqual(payload["schema"], VTK_IMAGE_DATA_SCHEMA)
+                self.assertEqual(payload["coordinate_system"], COORDINATE_SYSTEM_LPS)
+                self.assertEqual(payload["dimensions"], [8, 6, 4])
+                self.assertEqual(len(payload["direction"]), 9)
+
+                # Decode flat scalars and verify VTK index (j, i, k) == Volume.voxels[k, i, j]
+                scalars = np.frombuffer(base64.b64decode(payload["scalars_b64"]), dtype="<f4")
+                nx, ny, nz = payload["dimensions"]
+                self.assertEqual(scalars.size, nx * ny * nz)
+                affine = volume.affine()
+                for k, i, j in ((0, 0, 0), (2, 3, 5), (3, 5, 7)):
+                    flat_vtk = j + nx * (i + ny * k)
+                    self.assertAlmostEqual(float(scalars[flat_vtk]), float(volume.voxels[k, i, j]), places=4)
+                    expected_world = (affine @ np.array([k, i, j, 1.0]))[:3]
+                    actual_world = vtk_index_to_world(payload, j, i, k)
+                    np.testing.assert_allclose(actual_world, expected_world, atol=1e-9)
+
+                # Verify surface_points -> vtkPolyData handoff round-trip
+                surf = surface_points(volume, threshold=500.0)
+                poly = surface_points_to_vtk_polydata(surf)
+                self.assertEqual(poly["schema"], VTK_SURFACE_POINTS_SCHEMA)
+                self.assertEqual(poly["count"], 1)
+                pts = np.frombuffer(base64.b64decode(poly["points_b64"]), dtype="<f4").reshape(-1, 3)
+                np.testing.assert_allclose(pts, surf["points_mm"], atol=1e-5)
+                self.assertIsNotNone(poly["bounds_mm"])
+
+        # Reject invalid inputs cleanly
+        with self.assertRaises(TypeError):
+            volume_to_vtk_image_data("not-a-volume")  # type: ignore
+        with self.assertRaises(ValueError):
+            surface_points_to_vtk_polydata({"points_mm": [[1, 2]]})
 
 
 if __name__ == "__main__":
