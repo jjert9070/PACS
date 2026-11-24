@@ -72,6 +72,19 @@
 
 압축 해제한 파일로 원본을 교체하지 않는다. 무손실 압축은 합성 자료의 픽셀 일치를 확인했지만 JPEG 2000 `.91`은 손실 압축을 포함하므로 압축 전 픽셀과의 완전 일치를 보장하지 않는다. `test_dicom_compression.py`의 9개 시험은 합성 자료만 사용한다. 압축 지원 후 ABC 전체는 345개 통과했으며 인증과 Firestore는 모의다. 실제 코덱의 모든 입력이나 임상 적합성을 증명한 결과가 아니다.
 
+### 다중 프레임 읽기 (#49 B-D01, B-D05)
+
+`read_dicom_frame(name, data, frame_index=0)`은 단일·다중 프레임 DICOM에서 **요청한 프레임 하나만** 해석해 `DicomImport`를 반환한다.
+
+| 항목 | 동작 |
+|---|---|
+| 기존 계약 | `read_dicom`과 C용 `storage_metadata`는 지금처럼 단일 프레임만 받는다. 단일 프레임에서 `read_dicom_frame(…, 0)`은 `read_dicom`과 같은 결과이고, `provenance()`와 `pixel_geometry` 모양도 같다 |
+| 프레임 인덱스 | `0 ≤ frame_index < NumberOfFrames`인 정수(NumPy 정수 포함). 범위 밖은 `unsupported`, 논리형·소수·문자열은 `invalid_value` |
+| 해석 범위 | 비압축은 해당 프레임의 바이트만 읽는다. 압축(JPEG 2000, RLE)은 캡슐화된 프레임 수가 `NumberOfFrames`와 같은지 먼저 확인하고 해당 프레임만 디코딩한다 |
+| 메모리 보호 | `NumberOfFrames`는 1~1,000개, 전체 픽셀(행×열×프레임)은 2억 개 이하. 해석 **전에** 거절하고, 비압축 픽셀 바이트가 전체 프레임보다 짧으면 `corrupt` |
+| 원본 참조 | `source_id`와 `original_bytes`는 파일 전체 기준이다. 한 프레임의 해시로 바꾸지 않는다 |
+| 기록 | 다중 프레임 결과의 `provenance()`와 `pixel_geometry`에는 `frame_index`가 추가된다. 단일 프레임에는 추가하지 않는다 |
+
 ## 3. 표시와 처리 연결
 
 ### 표시 변환 (명시적으로 기록하는 변환)

@@ -72,6 +72,18 @@ $$
 - **실제 영상 증빙:** 실제 영상에서 mm 값이 맞다는 것은 아직 증빙하지 않았다(#38 B26). 위 표는 표준의 의미와 합성 자료로 확인한 조건이다.
 - **2D 한계:** 측정값은 영상 평면 위의 2D 길이와 면적이다. 신체의 3D 거리나 부피로 설명하지 않는다.
 
+### 다중 프레임 측정 (#49 B-D02)
+
+- `measure_annotation(…, frame_count=N)`과 `measurement_matches(…, frame_count=N)`은 `0 ≤ frame_index < N`인 프레임을 측정한다.
+  - N은 B가 읽은 `DicomImport.frame_count`다.
+  - `frame_count`를 넘기지 않으면 2차와 같이 0번 프레임만 받는다.
+  - 범위 밖은 `unsupported_frame`이다.
+- `calibration_from_metadata`는 프레임 범위를 호출자 값이 아니라 B의 `pixel_geometry.frame_count`로만 판단한다.
+  - 메타데이터를 읽은 프레임(`frame_index`)이 원본 참조의 프레임과 다르면 `source_mismatch`다.
+- 다중 프레임 CT·MR·CR·DX는 `unverified`/`multiframe_spacing_not_verified`이고, 실제 값은 null이다.
+  - 고전적인 CT·MR 정의는 영상 평면 하나를 기술하므로, 프레임별 간격을 확인하지 않은 채 mm를 주지 않는다.
+  - 픽셀 측정은 그대로 제공한다.
+
 ## 4. A와 C에 넘기는 내용
 
 - **A**

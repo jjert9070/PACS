@@ -48,6 +48,10 @@ from pydicom.uid import (
 from viewer import MAX_FILE_BYTES, MAX_PIXELS, ViewerInputError, ViewerSource
 
 DISPLAY_MAPPING_VERSION = "1.1.1"
+# Multi-frame limits (#49 B-D05). One frame is decoded at a time, but the declared size is
+# checked first so a huge NumberOfFrames cannot drive allocation or a long decode loop.
+MAX_FRAMES = 1000
+MAX_TOTAL_PIXELS = 200_000_000
 SUPPORTED_TRANSFER_SYNTAXES = {
     str(ImplicitVRLittleEndian): "Implicit VR Little Endian",
     str(ExplicitVRLittleEndian): "Explicit VR Little Endian",
@@ -143,10 +147,16 @@ class DicomImport:
     # Facts for measurement calibration (#38 B09). Raw tag facts only; whether a physical
     # unit may be used is decided by measurement_tools.calibration_from_metadata.
     pixel_geometry: dict | None = field(default=None, repr=False, compare=False)
+    # Which frame stored_pixels and display_image hold (#49 B-D01). Always 0 for read_dicom.
+    frame_index: int = 0
 
     def provenance(self) -> dict:
-        """JSON-ready record of the reading and display conversion (no patient IDs)."""
-        return {
+        """JSON-ready record of the reading and display conversion (no patient IDs).
+
+        Single-frame records keep the exact 2nd-round shape. A multi-frame record adds
+        "frame_index" so a stored display mapping names the frame it came from.
+        """
+        record = {
             "source_id": self.source_id,
             "format": "DICOM",
             "transfer_syntax_uid": self.transfer_syntax_uid,
@@ -161,6 +171,9 @@ class DicomImport:
                                 "version": self.display.version},
             "reader": {"pydicom": pydicom_version},
         }
+        if self.frame_count > 1:
+            record["frame_index"] = self.frame_index
+        return record
 
 
 def _text(ds, keyword: str, *, required: bool) -> str:
@@ -273,35 +286,55 @@ def display_values(modality_values: np.ndarray, center: float | None, width: flo
     return result, mapping
 
 
-def _compressed_pixels(ds) -> np.ndarray:
+def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None) -> np.ndarray:
+    """Decode one encapsulated frame. With frame_index None the original single-frame rules apply."""
     syntax = str(ds.file_meta.TransferSyntaxUID)
     plugin = COMPRESSED_PLUGINS[syntax]
     if plugin not in get_decoder(syntax).available_plugins:
         raise DicomUnsupportedError("압축 DICOM 디코더가 설치되지 않았습니다. 잠금 파일의 의존성을 설치하세요.")
     try:
-        frames = list(generate_frames(ds.PixelData, number_of_frames=1))
-        if len(frames) != 1:
-            raise DicomUnsupportedError("압축 원본에도 프레임이 정확히 1개 있어야 합니다.")
+        frames = list(generate_frames(ds.PixelData, number_of_frames=frame_count))
+        if len(frames) != frame_count:
+            raise DicomUnsupportedError("압축 원본에도 프레임이 정확히 1개 있어야 합니다." if frame_index is None
+                                        else f"압축 프레임 수({len(frames)})가 NumberOfFrames({frame_count})와 다릅니다.")
+        selected = 0 if frame_index is None else frame_index
         if plugin == "pylibjpeg":
             from openjpeg import get_parameters
 
             # Check the codestream dimensions before allocating its decoded pixels.
-            header = get_parameters(frames[0])
+            header = get_parameters(frames[selected])
             if (header["rows"] != ds.Rows or header["columns"] != ds.Columns
                     or header["samples_per_pixel"] != 1 or header["precision"] != ds.BitsStored
                     or header["is_signed"] != bool(ds.PixelRepresentation)):
                 raise DicomInvalidValueError("JPEG 2000 헤더와 DICOM의 크기, 채널 또는 픽셀 형식이 다릅니다.")
-        return pixel_array(ds, raw=True, decoding_plugin=plugin)
+        if frame_index is None:
+            return pixel_array(ds, raw=True, decoding_plugin=plugin)
+        return pixel_array(ds, index=frame_index, raw=True, decoding_plugin=plugin)
     except DicomReadError:
         raise
     except Exception as error:
         raise DicomCorruptError("압축 픽셀 데이터를 해석하지 못했습니다. 파일 손상과 압축 형식을 확인하세요.") from error
 
 
-def _inspect_dicom(data: bytes):
+def _check_frame_request(frames: int, frame_index) -> None:
+    """Multi-frame limits (#49 B-D01, B-D05): a valid index and a bounded frame count."""
+    if isinstance(frame_index, (bool, np.bool_)) or not isinstance(frame_index, (int, np.integer)):
+        raise DicomInvalidValueError("frame_index는 0 이상의 정수여야 합니다.")
+    if frames < 1:
+        raise DicomInvalidValueError(f"NumberOfFrames가 {frames}입니다. 1 이상이어야 합니다.")
+    if frames > MAX_FRAMES:
+        raise DicomUnsupportedError(f"프레임이 {frames}개입니다. 한 파일에 {MAX_FRAMES}개 이하만 지원합니다.")
+    if not 0 <= int(frame_index) < frames:
+        raise DicomUnsupportedError(f"요청한 프레임 {int(frame_index)}은 범위 밖입니다 (0 ≤ frame_index < {frames}).")
+
+
+def _inspect_dicom(data: bytes, frame_index: int | None = None):
     """Validate original bytes and pixels without allocating a display image.
 
     Return the dataset, immutable stored pixels, modality values and source hash.
+    With frame_index None only single-frame files are accepted (the original contract used by
+    read_dicom and storage_metadata). With an index, a multi-frame file is accepted and only
+    that frame is decoded.
     """
     if not isinstance(data, bytes):
         raise TypeError("DICOM 원본은 bytes여야 합니다.")
@@ -344,8 +377,12 @@ def _inspect_dicom(data: bytes):
     _text(ds, "IssuerOfPatientID", required=True)
 
     frames = _integer(ds, "NumberOfFrames") if "NumberOfFrames" in ds else 1
-    if frames != 1:
-        raise DicomUnsupportedError(f"프레임이 {frames}개인 영상입니다. 이번 단계는 단일 프레임만 지원합니다.")
+    if frame_index is None:
+        if frames != 1:
+            raise DicomUnsupportedError(f"프레임이 {frames}개인 영상입니다. 이번 단계는 단일 프레임만 지원합니다.")
+    else:
+        _check_frame_request(frames, frame_index)
+        frame_index = int(frame_index)
     for keyword in ("Rows", "Columns", "BitsAllocated", "BitsStored", "HighBit", "PixelRepresentation",
                     "SamplesPerPixel", "PhotometricInterpretation", "PixelData"):
         if keyword not in ds:
@@ -369,13 +406,21 @@ def _inspect_dicom(data: bytes):
                                     "하위 비트 정렬(HighBit = BitsStored - 1)만 지원합니다.")
     if rows < 1 or columns < 1 or rows * columns > MAX_PIXELS:
         raise DicomUnsupportedError("영상 크기는 1픽셀 이상, 2,000만 픽셀 이하여야 합니다.")
-    expected = rows * columns * allocated // 8
+    expected = rows * columns * allocated // 8 * frames
+    if rows * columns * frames > MAX_TOTAL_PIXELS:
+        raise DicomUnsupportedError(f"전체 프레임의 픽셀 수가 {MAX_TOTAL_PIXELS:,}개를 넘습니다. 메모리 보호를 위해 거절합니다.")
     pixel_bytes = ds.PixelData
     compressed = transfer_syntax in COMPRESSED_PLUGINS
     if not isinstance(pixel_bytes, (bytes, bytearray)) or (not compressed and len(pixel_bytes) < expected):
         raise DicomCorruptError(f"픽셀 데이터가 부족합니다 (필요 {expected}바이트). 파일이 잘렸는지 확인하세요.")
     try:
-        stored_pixels = np.array(_compressed_pixels(ds) if compressed else ds.pixel_array, copy=True)
+        if frame_index is None:
+            decoded = _compressed_pixels(ds) if compressed else ds.pixel_array
+        else:
+            # Only the requested frame is decoded; other frames are never allocated.
+            decoded = (_compressed_pixels(ds, frames, frame_index) if compressed
+                       else pixel_array(ds, index=frame_index, raw=True))
+        stored_pixels = np.array(decoded, copy=True)
     except DicomReadError:
         raise
     except Exception as error:  # pydicom raises several types for broken pixel data
@@ -418,9 +463,9 @@ def _spacing(ds, keyword: str) -> dict:
     return {"status": "present", "values_mm": values, "raw": raw}
 
 
-def _pixel_geometry(ds, source_id: str) -> dict:
+def _pixel_geometry(ds, source_id: str, frame_index: int = 0) -> dict:
     """JSON-ready raw facts needed to decide a measurement calibration (no patient identifiers)."""
-    return {
+    geometry = {
         "schema": PIXEL_GEOMETRY_SCHEMA,
         "source_id": source_id,
         "file_format": "DICOM",
@@ -433,11 +478,33 @@ def _pixel_geometry(ds, source_id: str) -> dict:
         "imager_pixel_spacing": _spacing(ds, "ImagerPixelSpacing"),
         "pixel_spacing_calibration_type": _text(ds, "PixelSpacingCalibrationType", required=False),
     }
+    if geometry["frame_count"] > 1:
+        geometry["frame_index"] = frame_index
+    return geometry
 
 
 def read_dicom(name: str, data: bytes) -> DicomImport:
-    """Validate one DICOM file and return its identifiers, stored pixels and display image."""
-    ds, stored_pixels, modality_values, source_id = _inspect_dicom(data)
+    """Validate one single-frame DICOM file and return its identifiers, stored pixels and display image.
+
+    Multi-frame files are rejected here exactly as before; use read_dicom_frame for them.
+    """
+    return _build_import(name, data, None)
+
+
+def read_dicom_frame(name: str, data: bytes, frame_index: int = 0) -> DicomImport:
+    """Read one frame of a single- or multi-frame DICOM (#49 B-D01).
+
+    Only the requested frame is decoded. Requires 0 <= frame_index < NumberOfFrames; an
+    out-of-range, boolean or non-integer index is rejected. For a single-frame file
+    read_dicom_frame(name, data, 0) returns the same record as read_dicom(name, data).
+    The original bytes and their SHA-256 are those of the whole file, never of one frame.
+    """
+    return _build_import(name, data, frame_index)
+
+
+def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImport:
+    ds, stored_pixels, modality_values, source_id = _inspect_dicom(data, frame_index)
+    frame = 0 if frame_index is None else int(frame_index)
     center, width = _window(ds)
     photometric = _text(ds, "PhotometricInterpretation", required=True)
     display, mapping = display_values(modality_values, center, width, photometric == "MONOCHROME1")
@@ -454,7 +521,7 @@ def read_dicom(name: str, data: bytes) -> DicomImport:
         rescale_slope=_number(ds, "RescaleSlope", 1.0), rescale_intercept=_number(ds, "RescaleIntercept", 0.0),
         display=mapping, stored_pixels=stored_pixels,
         display_image=Image.fromarray(np.stack([display] * 3, axis=-1)), original_bytes=data,
-        pixel_geometry=_pixel_geometry(ds, source_id),
+        pixel_geometry=_pixel_geometry(ds, source_id, frame), frame_index=frame,
     )
 
 

@@ -273,9 +273,14 @@ class CalibrationTests(unittest.TestCase):  # B07, B09, B10, B19
                 with self.assertRaises(MeasurementInputError) as caught:
                     calibration_from_metadata({**source, **change}, imported.pixel_geometry)
                 self.assertEqual(caught.exception.code, code)
+        # #49 B-D02: a frame_count edited to 2 without the frame B actually read is a mismatch,
+        # and an impossible frame_count is an unsupported frame.
         multi = dict(imported.pixel_geometry, frame_count=2)
         with self.assertRaises(MeasurementInputError) as caught:
             calibration_from_metadata(source, multi)
+        self.assertEqual(caught.exception.code, "source_mismatch")
+        with self.assertRaises(MeasurementInputError) as caught:
+            calibration_from_metadata(source, dict(imported.pixel_geometry, frame_count=0))
         self.assertEqual(caught.exception.code, "unsupported_frame")
         with self.assertRaises(MeasurementInputError):
             calibration_from_metadata(source, {"pixel_spacing": {"values_mm": [0.5, 0.8]}})  # not B's metadata

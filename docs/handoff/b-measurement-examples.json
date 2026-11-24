@@ -277,7 +277,7 @@
     {
       "case": "second frame",
       "code": "unsupported_frame",
-      "message": "현재는 첫 프레임(frame_index 0)만 측정할 수 있습니다."
+      "message": "프레임 수를 모르면 첫 프레임(frame_index 0)만 측정할 수 있습니다."
     }
   ],
   "processing_compat": {
