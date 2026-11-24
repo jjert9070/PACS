@@ -3080,16 +3080,10 @@ function Login({
         <ScanLine /> PACS <span>CLINICAL WORKSTATION</span>
       </a>
       <section className="login-intro">
-        <span className="eyebrow">CONNECTED IMAGING WORKSPACE</span>
-        <h1>
-          영상에서 맥락까지.
-          <br />
-          하나의 작업 공간.
-        </h1>
+        <h1>의료영상 조회 시스템</h1>
         <p>
-          환자와 검사, 원본 영상과 판독 기록을
-          <br />
-          확인 가능한 연결로 이어갑니다.
+          환자 정보, 검사 내역, 원본 영상과 판독 기록을 한곳에서 조회하고 관리할 수
+          있습니다.
         </p>
         <div className="status-strip">
           <span className={health === "200 정상" ? "good" : "warning"}>
@@ -3102,8 +3096,7 @@ function Login({
         </p>
       </section>
       <section className="login-card" id="login" tabIndex={-1}>
-        <span className="eyebrow">SECURE ACCESS</span>
-        <h2>워크스테이션 로그인</h2>
+        <h2>로그인</h2>
         <p>팀 Firebase 계정으로 로그인하세요.</p>
         <form
           onSubmit={async (e) => {

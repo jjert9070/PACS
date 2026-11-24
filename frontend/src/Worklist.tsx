@@ -97,7 +97,7 @@ export function Worklist({
         <div>
           <span className="eyebrow">CLINICAL WORKLIST</span>
           <h1>검사 목록</h1>
-          <p>발급 주체와 환자 ID로 연결된 내 검사 저장소</p>
+          <p>등록된 환자와 검사를 조회합니다.</p>
         </div>
         <div className="actions">
           <button onClick={onArchive}>Orthanc 보관소</button>

@@ -260,7 +260,7 @@ it("requires explicit discard on logout and clears only the owner drafts and the
   await user.click(
     screen.getByRole("button", { name: "초안 폐기 후 로그아웃" }),
   );
-  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  await screen.findByRole("heading", { name: "로그인" });
   expect(
     Object.keys(localStorage).filter((k) => k.startsWith("pacs.report.")),
   ).toHaveLength(0);
@@ -272,7 +272,7 @@ it("clears the workspace on 401 but restores drafts only to the same owner", asy
   expire = true;
   await user.click(screen.getByRole("menuitem", { name: "감사" }));
   await user.click(screen.getByRole("menuitem", { name: "감사 로그 조회" }));
-  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  await screen.findByRole("heading", { name: "로그인" });
   owner = "different-owner";
   expire = false;
   await loginAndOpen();
