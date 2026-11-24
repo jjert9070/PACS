@@ -9,10 +9,11 @@
 | 항목 | 지원 | 그 밖의 경우 |
 |---|---|---|
 | 파일 | DICOM Part 10. 128바이트 머리말 뒤 `DICM` 표지와 File Meta, 20 MB 이하 | 표지·구조 없음 → 손상(`corrupt`) |
-| 전송 구문 | Implicit/Explicit VR Little Endian, JPEG 2000 Lossless, JPEG 2000, RLE Lossless | JPEG Baseline, JPEG-LS 등 지원 목록 밖 전송 구문은 미지원 |
+| 전송 구문 | Implicit/Explicit VR Little Endian, JPEG 2000 Lossless, JPEG 2000, RLE Lossless, **JPEG Baseline(Process 1, 8비트), JPEG-LS Lossless, JPEG-LS Near-Lossless** (#49 B-D03) | JPEG Extended·Lossless(Process 14), MPEG 등 목록 밖 전송 구문은 미지원 |
 | SOP Class | CT, MR, CR, DX(For Presentation), Secondary Capture **영상** | 표시 상태(PR) 등 비영상과 그 밖의 SOP Class → 미지원 |
-| 프레임 | 단일 프레임 | 다중 프레임 → 미지원 (프레임 수를 안내) |
-| 픽셀 | 채널 1개, MONOCHROME1/2, 할당 8 또는 16비트, 부호 있음·없음 | RGB 등 컬러, 32비트, 부동소수 → 미지원 |
+| 프레임 | `read_dicom`은 단일 프레임. `read_dicom_frame`은 다중 프레임에서 한 프레임 (#49 B-D01) | 1,000프레임 초과, 범위 밖 프레임 → 미지원 |
+| 픽셀 (흑백) | 채널 1개, MONOCHROME1/2, 할당 8 또는 16비트, 부호 있음·없음 | 32비트, 부동소수 → 미지원 |
+| 픽셀 (컬러, #49 B-D03) | 채널 3개, RGB·YBR_FULL(비압축·압축)·YBR_FULL_422(압축 JPEG만), 8비트 부호 없음, PlanarConfiguration 0/1, Rescale 없음 | 16비트 컬러, PALETTE COLOR, 비압축 YBR_FULL_422, Rescale 있는 컬러 → 미지원 |
 | 크기 | 1픽셀 이상, 2,000만 픽셀 이하 (PNG/JPEG와 같은 한도) | 미지원 |
 
 ### 샘플: 직접 만든 합성 DICOM (환자정보 없음)
@@ -71,6 +72,92 @@
 - 원본 저장값은 원래 자료형(예: `uint16`)으로 보관하고 읽기 전용으로 둔다.
 
 압축 해제한 파일로 원본을 교체하지 않는다. 무손실 압축은 합성 자료의 픽셀 일치를 확인했지만 JPEG 2000 `.91`은 손실 압축을 포함하므로 압축 전 픽셀과의 완전 일치를 보장하지 않는다. `test_dicom_compression.py`의 9개 시험은 합성 자료만 사용한다. 압축 지원 후 ABC 전체는 345개 통과했으며 인증과 Firestore는 모의다. 실제 코덱의 모든 입력이나 임상 적합성을 증명한 결과가 아니다.
+
+### 다중 프레임 읽기 (#49 B-D01, B-D05)
+
+`read_dicom_frame(name, data, frame_index=0)`은 단일·다중 프레임 DICOM에서 **요청한 프레임 하나만** 해석해 `DicomImport`를 반환한다.
+
+| 항목 | 동작 |
+|---|---|
+| 기존 계약 | `read_dicom`과 C용 `storage_metadata`는 지금처럼 단일 프레임만 받는다. 단일 프레임에서 `read_dicom_frame(…, 0)`은 `read_dicom`과 같은 결과이고, `provenance()`와 `pixel_geometry` 모양도 같다 |
+| 프레임 인덱스 | `0 ≤ frame_index < NumberOfFrames`인 정수(NumPy 정수 포함). 범위 밖은 `unsupported`, 논리형·소수·문자열은 `invalid_value` |
+| 해석 범위 | 비압축은 해당 프레임의 바이트만 읽는다. 압축(JPEG 2000, RLE)은 캡슐화된 프레임 수가 `NumberOfFrames`와 같은지 먼저 확인하고 해당 프레임만 디코딩한다 |
+| 메모리 보호 | `NumberOfFrames`는 1~1,000개, 전체 픽셀(행×열×프레임)은 2억 개 이하. 해석 **전에** 거절하고, 비압축 픽셀 바이트가 전체 프레임보다 짧으면 `corrupt` |
+| 원본 참조 | `source_id`와 `original_bytes`는 파일 전체 기준이다. 한 프레임의 해시로 바꾸지 않는다 |
+| 기록 | 다중 프레임 결과의 `provenance()`와 `pixel_geometry`에는 `frame_index`가 추가된다. 단일 프레임에는 추가하지 않는다 |
+
+### JPEG Baseline, JPEG-LS와 컬러 (#49 B-D03)
+
+**디코더**
+
+| 전송 구문 | 디코더 |
+|---|---|
+| JPEG Baseline | 이미 쓰던 Pillow |
+| JPEG-LS | 새로 추가한 `pyjpegls==1.5.1` (MIT, `uv sync --locked`로 설치) |
+
+- 두 형식 모두 해석 **전에** JPEG 프레임 헤더(SOF0/SOF1/SOF55)의 행·열·채널·정밀도를 DICOM 값과 대조한다.
+  - 맞지 않으면 `invalid_value`, 헤더가 없거나 잘렸으면 `corrupt`
+  - 디코더가 설치되지 않았으면 `unsupported`
+- JPEG Baseline은 8비트 전용이다. 8비트가 아닌 선언은 전송 구문 UID를 밝혀 `unsupported`로 거절한다(기존 샘플 `unsupported_jpeg_baseline.dcm`).
+
+**컬러**
+- 저장값을 그대로(raw) 해석한 뒤 YBR_FULL·YBR_FULL_422를 **한 번만** RGB로 바꿔 표시한다. 저장 픽셀(`stored_pixels`)은 `(행, 열, 3)`의 원래 값이다.
+- VOI 윈도우와 Rescale은 컬러에 적용하지 않는다.
+  - `display_mapping`의 `method`는 `color_direct`
+  - `dicom_window.py`의 윈도우 함수는 컬러를 `unsupported`로 거절한다
+- 측정 보정은 Secondary Capture 규칙에 따라 `unsupported`다(픽셀 측정만 제공).
+- 기존 샘플 `unsupported_rgb.dcm`(8비트 RGB SC)은 이제 **지원**한다.
+  - 다른 사람이 참조할 수 있어서 파일 이름은 그대로 두었다.
+  - `manifest.json`의 기대값만 `supported`로 바꿨고, 파일 바이트는 같다.
+
+**손실 압축 기록**: 압축 파일이거나 `LossyImageCompression` 태그가 있으면 `provenance()["compression"]`에 다음 값을 남긴다.
+
+| 필드 | 뜻 |
+|---|---|
+| `transfer_syntax` | 전송 구문 이름 |
+| `lossy` | 아래 둘 중 하나라도 해당하면 참 |
+| `lossy_transfer_syntax` | 손실 가능한 전송 구문인가 |
+| `lossy_image_compression` | 파일의 `LossyImageCompression` 태그 값 |
+
+- 손실로 기록하는 전송 구문: JPEG Baseline, JPEG-LS Near-Lossless, JPEG 2000(.91, 무손실일 수도 있지만 보수적으로 손실 가능)
+- 무손실로 기록하는 전송 구문: JPEG 2000 Lossless, RLE, JPEG-LS Lossless
+- 비압축이고 태그도 없는 파일에는 `compression` 키를 넣지 않는다. 2차 기록 모양과 C의 응답 예시가 그대로 유지된다.
+
+### 윈도우 프리셋, 수동 윈도우와 자동 맞춤 (#49 B-D04, B-D07)
+
+[dicom_window.py](../../dicom_window.py)는 `DicomImport`의 저장 픽셀로 표시용 RGB를 다시 계산한 **새** `DicomImport`를 반환한다.
+- 변환은 리더와 같은 VOI LUT LINEAR(`display_values`, 버전 1.1.1)다.
+- 원본 바이트, 저장 픽셀, `source_id`, 원래 기록은 바꾸지 않는다.
+
+| 함수 | 동작 | `provenance()["display_mapping"]` |
+|---|---|---|
+| `apply_dicom_window(imported, center, width, inverted=None)` | 수동 윈도우. center와 width는 유한한 실수, width ≥ 1. 논리형·문자열·NaN·무한대·0·음수 width는 `invalid_value` | `method="manual_window"` |
+| `apply_window_preset(imported, preset, inverted=None)` | 이름 있는 CT 프리셋(HU 기준). CT Image Storage만 받고, 그 외는 `unsupported` | `method="preset_window"`, `preset` 이름 추가 |
+| `auto_window_values(imported, percentiles=(1, 99))` | Modality 값 분포의 하한·상한 백분위를 윈도우 경계로 쓴다. center = 두 값의 중간, width = max(상한−하한, 1) | — |
+| `apply_auto_window(imported, percentiles=(1, 99), inverted=None)` | 위 값으로 표시. 같은 입력이면 항상 같은 결과 | `method="auto_window"`, `auto_percentiles` 추가 |
+| `reset_window(imported)` | 같은 원본과 프레임을 다시 읽어 파일 자체의 윈도우로 되돌린다 | 파일 윈도우 기록 |
+
+- `inverted=None`이면 리더 규칙을 따른다(MONOCHROME1은 반전). True·False로 바꿀 수 있다.
+- 다중 프레임에서 읽은 결과에 적용해도 `frame_index`가 유지된다.
+
+| 프리셋 | 이름 | center / width (HU) |
+|---|---|---|
+| `brain` | 뇌 | 40 / 80 |
+| `soft_tissue` | 연부조직 | 40 / 400 |
+| `mediastinum` | 종격동 | 50 / 350 |
+| `abdomen` | 복부 | 60 / 400 |
+| `lung` | 폐 | −600 / 1500 |
+| `bone` | 뼈 | 400 / 1800 |
+
+- **프리셋 값:** 교육용 기본값이며 임상 프로토콜이 아니다.
+- **기록 모양:** 파일 윈도우와 수동 윈도우의 `display_mapping`은 2차와 같은 키 5개다. 프리셋과 자동 맞춤일 때만 키가 하나 추가된다.
+- **Lean 대응:** `test_dicom_window.py`가 Python 결과를 `verification/lean/BRules.lean`의 정의와 대조한다.
+  - width 허용(`acceptWidth`: 1 이상만): −3~3의 정수 폭
+  - 폭 1의 흑백 규칙(`unitWindow`): 정수 Modality 값
+  - Lean 파일은 바꾸지 않았다.
+- **아직 하지 않은 것:** 각도 측정(B-D07의 선택 항목)은 추가하지 않았다.
+
+**A와 C에 알릴 점:** C의 review 저장은 현재 저장 원본을 다시 읽은 **파일 윈도우**의 `display_mapping`과 요청값이 같아야 통과한다. 사용자가 바꾼 윈도우로 처리하거나 ROI를 저장하려면 C가 이 기록(`manual_window`, `preset_window`, `auto_window`)을 B 함수로 다시 계산해 검증하도록 연결해야 한다.
 
 ## 3. 표시와 처리 연결
 

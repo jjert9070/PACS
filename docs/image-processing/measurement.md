@@ -72,6 +72,88 @@ $$
 - **실제 영상 증빙:** 실제 영상에서 mm 값이 맞다는 것은 아직 증빙하지 않았다(#38 B26). 위 표는 표준의 의미와 합성 자료로 확인한 조건이다.
 - **2D 한계:** 측정값은 영상 평면 위의 2D 길이와 면적이다. 신체의 3D 거리나 부피로 설명하지 않는다.
 
+### 다중 프레임 측정 (#49 B-D02)
+
+- `measure_annotation(…, frame_count=N)`과 `measurement_matches(…, frame_count=N)`은 `0 ≤ frame_index < N`인 프레임을 측정한다.
+  - N은 B가 읽은 `DicomImport.frame_count`다.
+  - `frame_count`를 넘기지 않으면 2차와 같이 0번 프레임만 받는다.
+  - 범위 밖은 `unsupported_frame`이다.
+- `calibration_from_metadata`는 프레임 범위를 호출자 값이 아니라 B의 `pixel_geometry.frame_count`로만 판단한다.
+  - 메타데이터를 읽은 프레임(`frame_index`)이 원본 참조의 프레임과 다르면 `source_mismatch`다.
+- 다중 프레임 CT·MR·CR·DX는 `unverified`/`multiframe_spacing_not_verified`이고, 실제 값은 null이다.
+  - 고전적인 CT·MR 정의는 영상 평면 하나를 기술하므로, 프레임별 간격을 확인하지 않은 채 mm를 주지 않는다.
+  - 픽셀 측정은 그대로 제공한다.
+
+## 3-1. 실제 DICOM 증빙, 적용 한계와 처리 시간 (#49 B-T03)
+
+### 실제 비식별 DICOM
+
+**사용한 자료**
+- pydicom 3.0.1에 들어 있는 실제 영상 3개를 썼다(`pydicom.data.get_testdata_file`).
+- 파일은 저장소에 넣지 않고 결과 숫자와 원본 SHA-256만 [results/real_dicom_evidence.json](results/real_dicom_evidence.json)에 남겼다.
+- B 리더가 요구하는 `IssuerOfPatientID`가 원본에 없어서, **메모리 안의 사본에만** `PYDICOM-TESTDATA`를 넣었다. 픽셀과 기하 태그는 그대로다.
+- 측정선: 가운데 행의 첫 열 중심부터 마지막 열 중심까지
+- 태그 기준 기대값: (열 수 − 1) × 열 간격
+- 생성기: `experiments/real_dicom_evidence.py`
+
+| 파일 | 영상 | PixelSpacing (mm) | 화면 폭 = 열 × 간격 | 독립 기준 | 판정 | 측정선 |
+|---|---|---|---|---|---|---|
+| `CT_small.dcm` | CT 128×128 | 0.661468 | 84.67 mm | ReconstructionDiameter **338.67 mm** (비율 **4.00**) | **unverified** (`pixel_spacing_inconsistent_with_reconstruction_diameter`) | mm 없음 (픽셀 127) |
+| `MR2_J2KR.dcm` | MR 1024×1024, JPEG 2000 무손실 | 0.195313 | 200.0005 mm | 없음 | verified | 199.805199 mm = 1023 × 0.195313 |
+| `MR_small.dcm` | MR 64×64 | 0.3125 | 20.0 mm | 없음 | verified | 19.6875 mm = 63 × 0.3125 |
+
+**실제 자료에서 찾은 문제와 조치**
+- `CT_small.dcm`은 512×512 원본을 128×128로 줄이면서 PixelSpacing을 고치지 않은 파일이다. 간격 태그를 그대로 믿으면 길이가 **4배 작게** 나온다.
+- 그래서 CT 판정에 교차 확인을 추가했다.
+  - `ReconstructionDiameter`가 있으면 max(열 × 열 간격, 행 × 행 간격)이 그 값과 1% 안에서 맞아야 verified다.
+  - 맞지 않으면 `unverified`(`pixel_spacing_inconsistent_with_reconstruction_diameter`)로 두고 mm를 주지 않는다.
+  - 값이 맞으면 근거(`evidence.attributes.reconstruction_diameter_mm`)에 기록한다.
+  - `ReconstructionDiameter`가 없는 파일은 2차 규칙 그대로다.
+- `pixel_geometry`에 `reconstruction_diameter_mm`(없으면 null)를 추가했다.
+
+**적용 한계**
+- **MR에는 독립 기준이 없다.** MR의 verified는 "태그가 형식상 올바르다"는 뜻이지 "실제 길이가 맞다"는 증명이 아니다.
+  - `MR_small.dcm`의 화면 폭 20 mm는 머리 MR로는 비현실적으로 작다. CT_small처럼 축소된 파일로 의심되지만 태그만으로는 잡을 수 없다.
+  - `MR2_J2KR.dcm`의 200 mm는 머리 MR 시야로 그럴듯하지만, 마찬가지로 독립 증명은 아니다.
+- 실제 길이가 알려진 **실물 팬텀 영상**으로 확인한 결과가 아니다. 임상 측정 정확도를 보증하지 않는다.
+- 다중 프레임, CR·DX, Secondary Capture, PNG/JPEG는 이전과 같이 mm를 주지 않는다.
+- fastMRI 실제 무릎 MRI는 File Meta 필수 태그(`MediaStorageSOPClassUID`)가 없어 B 리더가 거절한다. 이용 계약 때문에 이 증빙에는 쓰지 않았다.
+
+### 처리 시간과 메모리 (설계서 16.4)
+
+- **조건:** [results/performance.json](results/performance.json), 생성기 `experiments/performance_benchmark.py`
+  - 환경: Windows AMD64, Python 3.12.14, 8 CPU, NumPy 2.2.6, pydicom 3.0.1
+  - 자료: 합성 12비트 CT(밝은 원판)
+  - 측정: 5회 실행의 중앙값, 최대 메모리는 별도 실행에서 tracemalloc으로 잰다
+- **주의:** 장비마다 값이 다르다. 시험은 시간 값을 검사하지 않고, 측정 항목이 모두 실행되는지만 확인한다.
+
+| 자료 | 파일 MiB | 작업 | 중앙값 ms | 최대 MiB |
+|---|---|---|---|---|
+| CT 256×256 | 0.13 | `read_dicom` | 4.55 | 3.4 |
+| CT 512×512 | 0.5 | `read_dicom` | 12.3 | 13.5 |
+| CT 1024×1024 | 2.0 | `read_dicom` | 50.72 | 54.0 |
+| CT 2048×2048 | 8.0 | `read_dicom` | 212.56 | 216.0 |
+| CT 2048×2048 | 8.0 | `apply_auto_window` | 246.18 | 192.0 |
+| CT 2048×2048 | 8.0 | `line_profile` 대각선 | 2.08 | 0.4 |
+| CT 2048×2048 | 8.0 | `compare_roi` 전체 | 99.23 | 64.1 |
+| CT 2048×2048 | 8.0 | `anonymize_dicom` | 425.2 | 240.1 |
+| CT 512×512 JPEG-LS | 0.02 | `read_dicom` | 17.92 | 12.5 |
+| CT 512×512 JPEG 2000 무손실 | 0.02 | `read_dicom` | 18.41 | 12.5 |
+| CT 512×512 × 30프레임 | 15.0 | `read_dicom_frame` 마지막 프레임 | 35.38 | 27.5 |
+| 볼륨 64 × 256×256 | — | `build_volume` | 18.18 | 36.0 |
+| 볼륨 64 × 256×256 | — | `oblique_slice` 256×256 | 12.7 | 15.4 |
+| 볼륨 64 × 256×256 | — | `surface_points` | 39.1 | 22.5 |
+
+전체 항목(측정, 직교 단면 포함)은 JSON에 있다.
+
+**해석**
+- 단일 파일 처리 시간과 메모리는 픽셀 수에 거의 비례한다.
+  - 20 MB 상한 안의 가장 큰 단일 프레임(2048×2048 16비트, 8 MiB)도 읽기 0.2초, 최대 약 216 MiB다.
+  - 메모리가 파일 크기의 약 27배인 이유: 저장 픽셀, float64 Modality 값, 표시 RGB를 함께 만든다.
+- 다중 프레임은 요청한 프레임만 해석하므로, 15 MiB·30프레임 파일에서 한 프레임 읽기가 27.5 MiB에 그친다.
+- **측정하면서 고친 것:** 선 Profile이 영상 전체를 float로 바꾸고 있었다. 선 위 픽셀만 변환하도록 바꿔 2048×2048에서 **30 ms / 64 MiB → 2 ms / 0.4 MiB**로 줄였고, 결과 값은 같다.
+- **남은 개선점:** 비식별 반출은 결과 확인을 위해 원본과 결과를 모두 다시 읽어서 읽기의 약 2배 시간이 든다. 큰 파일의 메모리를 더 줄이려면 표시 영상을 필요할 때 만드는 방식이 필요하다.
+
 ## 4. A와 C에 넘기는 내용
 
 - **A**
