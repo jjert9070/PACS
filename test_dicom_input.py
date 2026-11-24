@@ -180,7 +180,12 @@ class ErrorTests(unittest.TestCase):
     def test_unsupported_inputs_name_the_reason(self):
         self.assertRejected(sample("unsupported_jpeg_baseline.dcm"), DicomUnsupportedError, "1.2.840.10008.1.2.4.50")
         self.assertRejected(sample("unsupported_multiframe.dcm"), DicomUnsupportedError, "3개")
-        self.assertRejected(sample("unsupported_rgb.dcm"), DicomUnsupportedError, "RGB")
+        # 8-bit RGB is supported since #49 B-D03; other color layouts still name the reason.
+        palette = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "PhotometricInterpretation", "PALETTE COLOR"))
+        self.assertRejected(palette, DicomUnsupportedError, "PALETTE COLOR")
+        deep = rewrite(sample("unsupported_rgb.dcm"), lambda ds: (setattr(ds, "BitsAllocated", 16),
+                                                                  setattr(ds, "BitsStored", 16), setattr(ds, "HighBit", 15)))
+        self.assertRejected(deep, DicomUnsupportedError, "8비트")
         self.assertRejected(dicom_samples.presentation_state(), DicomUnsupportedError, "SOP Class")
         self.assertRejected(b"\0" * (MAX_FILE_BYTES + 1), DicomUnsupportedError, "20 MB")
         bits = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "BitsAllocated", 32))

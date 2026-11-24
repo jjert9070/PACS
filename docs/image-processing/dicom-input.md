@@ -9,10 +9,11 @@
 | 항목 | 지원 | 그 밖의 경우 |
 |---|---|---|
 | 파일 | DICOM Part 10. 128바이트 머리말 뒤 `DICM` 표지와 File Meta, 20 MB 이하 | 표지·구조 없음 → 손상(`corrupt`) |
-| 전송 구문 | Implicit/Explicit VR Little Endian, JPEG 2000 Lossless, JPEG 2000, RLE Lossless | JPEG Baseline, JPEG-LS 등 지원 목록 밖 전송 구문은 미지원 |
+| 전송 구문 | Implicit/Explicit VR Little Endian, JPEG 2000 Lossless, JPEG 2000, RLE Lossless, **JPEG Baseline(Process 1, 8비트), JPEG-LS Lossless, JPEG-LS Near-Lossless** (#49 B-D03) | JPEG Extended·Lossless(Process 14), MPEG 등 목록 밖 전송 구문은 미지원 |
 | SOP Class | CT, MR, CR, DX(For Presentation), Secondary Capture **영상** | 표시 상태(PR) 등 비영상과 그 밖의 SOP Class → 미지원 |
-| 프레임 | 단일 프레임 | 다중 프레임 → 미지원 (프레임 수를 안내) |
-| 픽셀 | 채널 1개, MONOCHROME1/2, 할당 8 또는 16비트, 부호 있음·없음 | RGB 등 컬러, 32비트, 부동소수 → 미지원 |
+| 프레임 | `read_dicom`은 단일 프레임. `read_dicom_frame`은 다중 프레임에서 한 프레임 (#49 B-D01) | 1,000프레임 초과, 범위 밖 프레임 → 미지원 |
+| 픽셀 (흑백) | 채널 1개, MONOCHROME1/2, 할당 8 또는 16비트, 부호 있음·없음 | 32비트, 부동소수 → 미지원 |
+| 픽셀 (컬러, #49 B-D03) | 채널 3개, RGB·YBR_FULL(비압축·압축)·YBR_FULL_422(압축 JPEG만), 8비트 부호 없음, PlanarConfiguration 0/1, Rescale 없음 | 16비트 컬러, PALETTE COLOR, 비압축 YBR_FULL_422, Rescale 있는 컬러 → 미지원 |
 | 크기 | 1픽셀 이상, 2,000만 픽셀 이하 (PNG/JPEG와 같은 한도) | 미지원 |
 
 ### 샘플: 직접 만든 합성 DICOM (환자정보 없음)
@@ -84,6 +85,43 @@
 | 메모리 보호 | `NumberOfFrames`는 1~1,000개, 전체 픽셀(행×열×프레임)은 2억 개 이하. 해석 **전에** 거절하고, 비압축 픽셀 바이트가 전체 프레임보다 짧으면 `corrupt` |
 | 원본 참조 | `source_id`와 `original_bytes`는 파일 전체 기준이다. 한 프레임의 해시로 바꾸지 않는다 |
 | 기록 | 다중 프레임 결과의 `provenance()`와 `pixel_geometry`에는 `frame_index`가 추가된다. 단일 프레임에는 추가하지 않는다 |
+
+### JPEG Baseline, JPEG-LS와 컬러 (#49 B-D03)
+
+**디코더**
+
+| 전송 구문 | 디코더 |
+|---|---|
+| JPEG Baseline | 이미 쓰던 Pillow |
+| JPEG-LS | 새로 추가한 `pyjpegls==1.5.1` (MIT, `uv sync --locked`로 설치) |
+
+- 두 형식 모두 해석 **전에** JPEG 프레임 헤더(SOF0/SOF1/SOF55)의 행·열·채널·정밀도를 DICOM 값과 대조한다.
+  - 맞지 않으면 `invalid_value`, 헤더가 없거나 잘렸으면 `corrupt`
+  - 디코더가 설치되지 않았으면 `unsupported`
+- JPEG Baseline은 8비트 전용이다. 8비트가 아닌 선언은 전송 구문 UID를 밝혀 `unsupported`로 거절한다(기존 샘플 `unsupported_jpeg_baseline.dcm`).
+
+**컬러**
+- 저장값을 그대로(raw) 해석한 뒤 YBR_FULL·YBR_FULL_422를 **한 번만** RGB로 바꿔 표시한다. 저장 픽셀(`stored_pixels`)은 `(행, 열, 3)`의 원래 값이다.
+- VOI 윈도우와 Rescale은 컬러에 적용하지 않는다.
+  - `display_mapping`의 `method`는 `color_direct`
+  - `dicom_window.py`의 윈도우 함수는 컬러를 `unsupported`로 거절한다
+- 측정 보정은 Secondary Capture 규칙에 따라 `unsupported`다(픽셀 측정만 제공).
+- 기존 샘플 `unsupported_rgb.dcm`(8비트 RGB SC)은 이제 **지원**한다.
+  - 다른 사람이 참조할 수 있어서 파일 이름은 그대로 두었다.
+  - `manifest.json`의 기대값만 `supported`로 바꿨고, 파일 바이트는 같다.
+
+**손실 압축 기록**: 압축 파일이거나 `LossyImageCompression` 태그가 있으면 `provenance()["compression"]`에 다음 값을 남긴다.
+
+| 필드 | 뜻 |
+|---|---|
+| `transfer_syntax` | 전송 구문 이름 |
+| `lossy` | 아래 둘 중 하나라도 해당하면 참 |
+| `lossy_transfer_syntax` | 손실 가능한 전송 구문인가 |
+| `lossy_image_compression` | 파일의 `LossyImageCompression` 태그 값 |
+
+- 손실로 기록하는 전송 구문: JPEG Baseline, JPEG-LS Near-Lossless, JPEG 2000(.91, 무손실일 수도 있지만 보수적으로 손실 가능)
+- 무손실로 기록하는 전송 구문: JPEG 2000 Lossless, RLE, JPEG-LS Lossless
+- 비압축이고 태그도 없는 파일에는 `compression` 키를 넣지 않는다. 2차 기록 모양과 C의 응답 예시가 그대로 유지된다.
 
 ### 윈도우 프리셋, 수동 윈도우와 자동 맞춤 (#49 B-D04, B-D07)
 

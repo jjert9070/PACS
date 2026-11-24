@@ -40,6 +40,9 @@ from pydicom.uid import (
     ImplicitVRLittleEndian,
     JPEG2000,
     JPEG2000Lossless,
+    JPEGBaseline8Bit,
+    JPEGLSLossless,
+    JPEGLSNearLossless,
     MRImageStorage,
     RLELossless,
     SecondaryCaptureImageStorage,
@@ -58,12 +61,24 @@ SUPPORTED_TRANSFER_SYNTAXES = {
     str(JPEG2000Lossless): "JPEG 2000 Lossless",
     str(JPEG2000): "JPEG 2000",
     str(RLELossless): "RLE Lossless",
+    str(JPEGBaseline8Bit): "JPEG Baseline (Process 1)",
+    str(JPEGLSLossless): "JPEG-LS Lossless",
+    str(JPEGLSNearLossless): "JPEG-LS Near-Lossless",
 }
 COMPRESSED_PLUGINS = {
     str(JPEG2000Lossless): "pylibjpeg",
     str(JPEG2000): "pylibjpeg",
     str(RLELossless): "pydicom",
+    str(JPEGBaseline8Bit): "pillow",
+    str(JPEGLSLossless): "pyjpegls",
+    str(JPEGLSNearLossless): "pyjpegls",
 }
+# Transfer syntaxes whose encoding can change pixel values (#49 B-D03). JPEG 2000 (.91) may be
+# lossless or lossy, so it is recorded as possibly lossy; only .90 is guaranteed lossless.
+LOSSY_TRANSFER_SYNTAXES = {str(JPEGBaseline8Bit), str(JPEGLSNearLossless), str(JPEG2000)}
+COLOR_PHOTOMETRICS = ("RGB", "YBR_FULL", "YBR_FULL_422")
+# Display mapping of color images: stored RGB (after YBR conversion) shown as is, no VOI window.
+COLOR_DISPLAY_METHOD = "color_direct"
 SUPPORTED_SOP_CLASSES = {
     str(CTImageStorage): "CT Image Storage",
     str(MRImageStorage): "MR Image Storage",
@@ -153,6 +168,9 @@ class DicomImport:
     pixel_geometry: dict | None = field(default=None, repr=False, compare=False)
     # Which frame stored_pixels and display_image hold (#49 B-D01). Always 0 for read_dicom.
     frame_index: int = 0
+    # #49 B-D03: present for compressed files or when LossyImageCompression is recorded; None for
+    # uncompressed files without the tag, so their provenance keeps the 2nd-round shape.
+    compression: dict | None = field(default=None, compare=False)
 
     def provenance(self) -> dict:
         """JSON-ready record of the reading and display conversion (no patient IDs).
@@ -181,6 +199,8 @@ class DicomImport:
             record["display_mapping"]["auto_percentiles"] = list(self.display.auto_percentiles)
         if self.frame_count > 1:
             record["frame_index"] = self.frame_index
+        if self.compression is not None:
+            record["compression"] = dict(self.compression)
         return record
 
 
@@ -294,6 +314,41 @@ def display_values(modality_values: np.ndarray, center: float | None, width: flo
     return result, mapping
 
 
+_JPEG_SOF_MARKERS = {0xC0: "baseline", 0xC1: "extended", 0xF7: "jpeg-ls"}
+
+
+def _jpeg_frame_header(frame: bytes) -> tuple[int, int, int, int]:
+    """(precision, rows, columns, components) from the first SOF segment of a JPEG or JPEG-LS frame.
+
+    Only the marker structure is read; no pixel is decoded. A missing or truncated header is corrupt.
+    """
+    data = bytes(frame)
+    if data[:2] != b"\xff\xd8":
+        raise DicomCorruptError("JPEG 프레임이 SOI 표지로 시작하지 않습니다.")
+    position = 2
+    while position + 4 <= len(data):
+        if data[position] != 0xFF:
+            raise DicomCorruptError("JPEG 프레임의 표지 구조가 올바르지 않습니다.")
+        marker = data[position + 1]
+        if marker == 0xFF:              # fill byte
+            position += 1
+            continue
+        length = int.from_bytes(data[position + 2:position + 4], "big")
+        if length < 2 or position + 2 + length > len(data):
+            raise DicomCorruptError("JPEG 프레임의 세그먼트 길이가 올바르지 않습니다.")
+        if marker in _JPEG_SOF_MARKERS:
+            if length < 8:
+                raise DicomCorruptError("JPEG 프레임 헤더가 잘렸습니다.")
+            segment = data[position + 4:position + 2 + length]
+            precision = segment[0]
+            rows, columns = int.from_bytes(segment[1:3], "big"), int.from_bytes(segment[3:5], "big")
+            return precision, rows, columns, segment[5]
+        if marker in (0xD9, 0xDA):      # EOI or start of scan before any frame header
+            break
+        position += 2 + length
+    raise DicomCorruptError("JPEG 프레임 헤더(SOF)를 찾지 못했습니다.")
+
+
 def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None) -> np.ndarray:
     """Decode one encapsulated frame. With frame_index None the original single-frame rules apply."""
     syntax = str(ds.file_meta.TransferSyntaxUID)
@@ -306,15 +361,21 @@ def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None)
             raise DicomUnsupportedError("압축 원본에도 프레임이 정확히 1개 있어야 합니다." if frame_index is None
                                         else f"압축 프레임 수({len(frames)})가 NumberOfFrames({frame_count})와 다릅니다.")
         selected = 0 if frame_index is None else frame_index
+        samples = int(ds.SamplesPerPixel)
         if plugin == "pylibjpeg":
             from openjpeg import get_parameters
 
             # Check the codestream dimensions before allocating its decoded pixels.
             header = get_parameters(frames[selected])
             if (header["rows"] != ds.Rows or header["columns"] != ds.Columns
-                    or header["samples_per_pixel"] != 1 or header["precision"] != ds.BitsStored
+                    or header["samples_per_pixel"] != samples or header["precision"] != ds.BitsStored
                     or header["is_signed"] != bool(ds.PixelRepresentation)):
                 raise DicomInvalidValueError("JPEG 2000 헤더와 DICOM의 크기, 채널 또는 픽셀 형식이 다릅니다.")
+        elif plugin in ("pillow", "pyjpegls"):
+            # JPEG Baseline (SOF0) and JPEG-LS (SOF55) frame headers, read before decoding.
+            precision, rows, columns, components = _jpeg_frame_header(frames[selected])
+            if (rows, columns, components) != (ds.Rows, ds.Columns, samples) or precision != ds.BitsStored:
+                raise DicomInvalidValueError("JPEG 헤더와 DICOM의 크기, 채널 또는 비트 수가 다릅니다.")
         if frame_index is None:
             return pixel_array(ds, raw=True, decoding_plugin=plugin)
         return pixel_array(ds, index=frame_index, raw=True, decoding_plugin=plugin)
@@ -367,7 +428,8 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
         raise DicomMissingTagError("필수 정보가 없습니다: TransferSyntaxUID (File Meta)")
     if transfer_syntax not in SUPPORTED_TRANSFER_SYNTAXES:
         raise DicomUnsupportedError(f"지원하지 않는 전송 구문입니다: {transfer_syntax}. "
-                                    "비압축 Little Endian, JPEG 2000과 RLE Lossless만 지원합니다.")
+                                    "비압축 Little Endian, JPEG Baseline, JPEG-LS, JPEG 2000과 RLE Lossless만 "
+                                    "지원합니다.")
 
     sop_class = _uid(ds, "SOPClassUID")
     if sop_class not in SUPPORTED_SOP_CLASSES:
@@ -397,13 +459,28 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
             raise DicomMissingTagError(f"필수 정보가 없습니다: {keyword}")
     samples = _integer(ds, "SamplesPerPixel")
     photometric = _text(ds, "PhotometricInterpretation", required=True)
-    if samples != 1 or photometric not in ("MONOCHROME1", "MONOCHROME2"):
-        raise DicomUnsupportedError(f"흑백 단일 채널 영상만 지원합니다 (현재 {photometric}, "
-                                    f"채널 {samples}개). 컬러 DICOM은 이번 단계 범위가 아닙니다.")
+    color = samples == 3 and photometric in COLOR_PHOTOMETRICS
+    if not color and (samples != 1 or photometric not in ("MONOCHROME1", "MONOCHROME2")):
+        raise DicomUnsupportedError(f"지원하지 않는 채널 구성입니다 (현재 {photometric}, 채널 {samples}개). "
+                                    "흑백(MONOCHROME1/2)과 컬러 RGB·YBR_FULL·YBR_FULL_422만 지원합니다.")
     rows, columns = _integer(ds, "Rows"), _integer(ds, "Columns")
     allocated, stored = _integer(ds, "BitsAllocated"), _integer(ds, "BitsStored")
     high_bit = _integer(ds, "HighBit")
     representation = _integer(ds, "PixelRepresentation")
+    if color:
+        # #49 B-D03: 8-bit unsigned color only; no Rescale or VOI window applies to color pixels.
+        if (allocated, stored, representation) != (8, 8, 0):
+            raise DicomUnsupportedError(f"컬러 DICOM은 8비트 부호 없는 값만 지원합니다 (할당 {allocated}비트, "
+                                        f"저장 {stored}비트, 부호 {representation}).")
+        if _integer(ds, "PlanarConfiguration") not in (0, 1):
+            raise DicomInvalidValueError("PlanarConfiguration은 0 또는 1이어야 합니다.")
+        if _number(ds, "RescaleSlope", 1.0) != 1.0 or _number(ds, "RescaleIntercept", 0.0) != 0.0:
+            raise DicomUnsupportedError("컬러 DICOM의 Rescale 변환은 지원하지 않습니다.")
+        if photometric == "YBR_FULL_422" and transfer_syntax not in COMPRESSED_PLUGINS:
+            raise DicomUnsupportedError("비압축 YBR_FULL_422는 지원하지 않습니다. 압축 JPEG의 YBR_FULL_422만 받습니다.")
+    if transfer_syntax == str(JPEGBaseline8Bit) and (allocated, stored) != (8, 8):
+        raise DicomUnsupportedError(f"JPEG Baseline({transfer_syntax})은 8비트 영상만 담을 수 있습니다 "
+                                    f"(현재 할당 {allocated}비트, 저장 {stored}비트).")
     if allocated not in (8, 16) or not 1 <= stored <= allocated or representation not in (0, 1):
         raise DicomUnsupportedError(f"지원하지 않는 픽셀 형식입니다 (할당 {allocated}비트, 저장 {stored}비트, "
                                     f"부호 {representation}). 8 또는 16비트 정수만 지원합니다.")
@@ -414,7 +491,7 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
                                     "하위 비트 정렬(HighBit = BitsStored - 1)만 지원합니다.")
     if rows < 1 or columns < 1 or rows * columns > MAX_PIXELS:
         raise DicomUnsupportedError("영상 크기는 1픽셀 이상, 2,000만 픽셀 이하여야 합니다.")
-    expected = rows * columns * allocated // 8 * frames
+    expected = rows * columns * samples * allocated // 8 * frames
     if rows * columns * frames > MAX_TOTAL_PIXELS:
         raise DicomUnsupportedError(f"전체 프레임의 픽셀 수가 {MAX_TOTAL_PIXELS:,}개를 넘습니다. 메모리 보호를 위해 거절합니다.")
     pixel_bytes = ds.PixelData
@@ -423,7 +500,9 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
         raise DicomCorruptError(f"픽셀 데이터가 부족합니다 (필요 {expected}바이트). 파일이 잘렸는지 확인하세요.")
     try:
         if frame_index is None:
-            decoded = _compressed_pixels(ds) if compressed else ds.pixel_array
+            # Color is decoded raw (no YBR->RGB here) so every path converts exactly once in _color_display.
+            decoded = (_compressed_pixels(ds) if compressed
+                       else pixel_array(ds, raw=True) if color else ds.pixel_array)
         else:
             # Only the requested frame is decoded; other frames are never allocated.
             decoded = (_compressed_pixels(ds, frames, frame_index) if compressed
@@ -433,8 +512,8 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
         raise
     except Exception as error:  # pydicom raises several types for broken pixel data
         raise DicomCorruptError("픽셀 데이터를 해석하지 못했습니다.") from error
-    if stored_pixels.shape != (rows, columns):
-        raise DicomCorruptError("픽셀 배열 크기가 Rows/Columns와 다릅니다.")
+    if stored_pixels.shape != ((rows, columns, 3) if color else (rows, columns)):
+        raise DicomCorruptError("픽셀 배열 크기가 Rows/Columns(와 채널 수)와 다릅니다.")
     stored_pixels.setflags(write=False)
 
     if "ModalityLUTSequence" in ds and ds.get("ModalityLUTSequence"):
@@ -510,12 +589,39 @@ def read_dicom_frame(name: str, data: bytes, frame_index: int = 0) -> DicomImpor
     return _build_import(name, data, frame_index)
 
 
+def _compression_record(ds) -> dict | None:
+    """Explicit lossy-compression facts (#49 B-D03). None for uncompressed files without the tag."""
+    syntax = str(ds.file_meta.TransferSyntaxUID)
+    tag = _text(ds, "LossyImageCompression", required=False)
+    if syntax not in COMPRESSED_PLUGINS and not tag:
+        return None
+    lossy_syntax = syntax in LOSSY_TRANSFER_SYNTAXES
+    return {"transfer_syntax": SUPPORTED_TRANSFER_SYNTAXES[syntax], "lossy": lossy_syntax or tag == "01",
+            "lossy_transfer_syntax": lossy_syntax, "lossy_image_compression": tag}
+
+
+def _color_display(ds, stored_pixels: np.ndarray) -> np.ndarray:
+    """8-bit RGB for display. YBR_FULL / YBR_FULL_422 pixels are converted; RGB is shown as is."""
+    photometric = _text(ds, "PhotometricInterpretation", required=True)
+    if photometric == "RGB":
+        return np.array(stored_pixels, dtype=np.uint8, copy=True)
+    from pydicom.pixels import convert_color_space
+
+    return np.asarray(convert_color_space(np.array(stored_pixels, copy=True), "YBR_FULL", "RGB"), dtype=np.uint8)
+
+
 def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImport:
     ds, stored_pixels, modality_values, source_id = _inspect_dicom(data, frame_index)
     frame = 0 if frame_index is None else int(frame_index)
-    center, width = _window(ds)
     photometric = _text(ds, "PhotometricInterpretation", required=True)
-    display, mapping = display_values(modality_values, center, width, photometric == "MONOCHROME1")
+    if stored_pixels.ndim == 3:
+        rgb = _color_display(ds, stored_pixels)
+        mapping = DisplayMapping(COLOR_DISPLAY_METHOD, 127.5, 256.0, False)
+        display_image = Image.fromarray(rgb, mode="RGB")
+    else:
+        center, width = _window(ds)
+        display, mapping = display_values(modality_values, center, width, photometric == "MONOCHROME1")
+        display_image = Image.fromarray(np.stack([display] * 3, axis=-1))
     return DicomImport(
         source_id=source_id, file_name=str(name), byte_count=len(data),
         transfer_syntax_uid=str(ds.file_meta.TransferSyntaxUID), sop_class_uid=str(ds.SOPClassUID),
@@ -528,8 +634,9 @@ def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImpor
         pixel_representation=int(ds.PixelRepresentation), photometric=photometric,
         rescale_slope=_number(ds, "RescaleSlope", 1.0), rescale_intercept=_number(ds, "RescaleIntercept", 0.0),
         display=mapping, stored_pixels=stored_pixels,
-        display_image=Image.fromarray(np.stack([display] * 3, axis=-1)), original_bytes=data,
+        display_image=display_image, original_bytes=data,
         pixel_geometry=_pixel_geometry(ds, source_id, frame), frame_index=frame,
+        compression=_compression_record(ds),
     )
 
 
@@ -554,7 +661,8 @@ def storage_metadata(data: bytes):
     from patient_study_identity import PatientIdentity
 
     ds, _, _, _ = _inspect_dicom(data)
-    _window(ds)
+    if int(ds.SamplesPerPixel) == 1:   # VOI window applies to grayscale only, as in read_dicom
+        _window(ds)
     return DicomMetadata(PatientIdentity(_text(ds, "IssuerOfPatientID", required=True),
                                         _text(ds, "PatientID", required=True)),
                          str(ds.StudyInstanceUID), str(ds.SeriesInstanceUID), str(ds.SOPInstanceUID),

@@ -78,8 +78,9 @@ class DicomHandoffTests(unittest.TestCase):
         self.assertFalse(list_pending_dicom(self.root, "p", self.session))
 
     def test_unsupported_or_corrupt_dicom_is_never_stored(self):
+        # unsupported_rgb.dcm is readable since #49 B-D03 (8-bit RGB) and is no longer in this list.
         for name in ("unsupported_multiframe.dcm", "unsupported_jpeg_baseline.dcm",
-                     "unsupported_rgb.dcm", "missing_issuer.dcm", "truncated.dcm"):
+                     "missing_issuer.dcm", "truncated.dcm"):
             with self.subTest(name=name):
                 with self.assertRaises(DicomInputError):
                     self.register((SAMPLES / name).read_bytes())

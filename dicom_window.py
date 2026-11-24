@@ -47,6 +47,8 @@ def _inverted(imported: DicomImport, inverted) -> bool:
     """None keeps the reader's rule (MONOCHROME1 is shown inverted); otherwise an explicit bool."""
     if not isinstance(imported, DicomImport):
         raise TypeError("dicom_input.read_dicom 또는 read_dicom_frame의 결과가 필요합니다.")
+    if imported.stored_pixels.ndim != 2:
+        raise DicomUnsupportedError("컬러 DICOM에는 VOI 윈도우를 적용하지 않습니다. 흑백 영상에만 사용하세요.")
     if inverted is None:
         return imported.photometric == "MONOCHROME1"
     if not isinstance(inverted, (bool, np.bool_)):
@@ -58,6 +60,8 @@ def modality_values(imported: DicomImport) -> np.ndarray:
     """Stored pixels after Rescale Slope/Intercept (HU for CT), as the reader computed them."""
     if not isinstance(imported, DicomImport):
         raise TypeError("dicom_input.read_dicom 또는 read_dicom_frame의 결과가 필요합니다.")
+    if imported.stored_pixels.ndim != 2:
+        raise DicomUnsupportedError("컬러 DICOM에는 VOI 윈도우를 적용하지 않습니다. 흑백 영상에만 사용하세요.")
     with np.errstate(over="ignore", invalid="ignore"):
         values = imported.stored_pixels.astype(np.float64) * imported.rescale_slope + imported.rescale_intercept
     if not np.isfinite(values).all():
