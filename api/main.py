@@ -35,6 +35,7 @@ from dicom_input import DicomReadError, read_dicom, read_dicom_frame, storage_me
 from dicom_instance_store import DicomInputError, DicomInstanceConflict, list_series_instances, open_dicom_original
 from dicom_storage_flow import DicomOpenError, open_dicom_display, register_dicom_file
 from dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
+from dicomweb_client import DicomWebClient, DicomWebError
 from firebase_client import FirebaseRequestError, Session, sign_in
 from hold_resolution import list_hold_resolutions, resolve_held_dicom
 from line_profile import line_profile
@@ -82,6 +83,9 @@ def _http_from_error(error: Exception) -> HTTPException:
         return HTTPException(status_code=404, detail=str(error))
     if isinstance(error, (DicomReadError, DicomInputError, MeasurementInputError, ValueError, TypeError)):
         return HTTPException(status_code=422, detail=str(error))
+    if isinstance(error, DicomWebError):
+        status = error.status if error.status in (400, 401, 403, 404, 409) else 502
+        return HTTPException(status_code=status, detail={"stage": error.stage, "message": str(error)})
     return HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다.")
 
 
@@ -89,6 +93,7 @@ def create_app(
     *,
     settings: ApiSettings | None = None,
     token_verifier: Callable[[str, str], Session] | None = None,
+    dicomweb_client_factory: Callable[[ApiSettings], DicomWebClient] | None = None,
 ) -> FastAPI:
     cfg = settings if settings is not None else load_settings()
     verifier = token_verifier if token_verifier is not None else verify_firebase_id_token
@@ -111,8 +116,20 @@ def create_app(
             "X-PACS-Exported-SHA256",
             "X-PACS-Frame-Count",
             "X-PACS-Frame-Index",
+            "X-PACS-Source-SHA256",
         ],
     )
+
+    def _require_dicomweb() -> DicomWebClient:
+        if dicomweb_client_factory is not None:
+            return dicomweb_client_factory(cfg)
+        if not cfg.orthanc_dicomweb_url:
+            raise HTTPException(status_code=503, detail="Orthanc DICOMweb 서버(PACS_ORTHANC_DICOMWEB_URL)가 설정되지 않았습니다.")
+        return DicomWebClient(
+            cfg.orthanc_dicomweb_url,
+            username=cfg.orthanc_username or None,
+            password=cfg.orthanc_password or None,
+        )
 
     def require_session(authorization: str | None = Header(default=None)) -> Session:
         if not authorization or not authorization.startswith("Bearer "):
@@ -683,6 +700,138 @@ def create_app(
             )
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error)) from None
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    # --- Phase 2: Orthanc DICOMweb Bridge (QIDO-RS, WADO-RS, STOW-RS) ---
+
+    @application.get("/api/v1/dicomweb/status")
+    def api_dicomweb_status(session: Session = Depends(require_session)) -> dict:
+        try:
+            client = _require_dicomweb()
+            tcp = client.probe_tcp()
+            service = client.probe_service() if tcp.ok else None
+            return {
+                "configured": True,
+                "tcp": asdict(tcp),
+                "service": asdict(service) if service is not None else None,
+                "ready": bool(tcp.ok and service is not None and service.ok),
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.get("/api/v1/dicomweb/studies")
+    def api_dicomweb_studies(
+        patient_id: str = "",
+        study_uid: str = "",
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            client = _require_dicomweb()
+            rows = client.qido_studies(patient_id=patient_id, study_uid=study_uid, limit=limit, offset=offset)
+            return {"studies": rows}
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.get("/api/v1/dicomweb/studies/{study_uid}/series")
+    def api_dicomweb_series(
+        study_uid: str,
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            client = _require_dicomweb()
+            return {"series": client.qido_series(study_uid, limit=limit, offset=offset)}
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.get("/api/v1/dicomweb/studies/{study_uid}/series/{series_uid}/instances")
+    def api_dicomweb_instances(
+        study_uid: str,
+        series_uid: str,
+        limit: int = Query(default=200, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            client = _require_dicomweb()
+            return {"instances": client.qido_instances(study_uid, series_uid, limit=limit, offset=offset)}
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.get("/api/v1/dicomweb/studies/{study_uid}/series/{series_uid}/instances/{sop_uid}/raw")
+    def api_dicomweb_raw(
+        study_uid: str,
+        series_uid: str,
+        sop_uid: str,
+        session: Session = Depends(require_session),
+    ) -> Response:
+        try:
+            client = _require_dicomweb()
+            obj = client.wado_retrieve_instance(study_uid, series_uid, sop_uid)
+            return Response(
+                content=obj.raw_bytes,
+                media_type="application/dicom",
+                headers={
+                    "Content-Disposition": f'inline; filename="{sop_uid}.dcm"',
+                    "X-PACS-Source-SHA256": obj.sha256_hex,
+                },
+            )
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.post("/api/v1/dicomweb/studies")
+    async def api_dicomweb_stow(
+        file: UploadFile = File(...),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        """Validate uploaded DICOM with B before forwarding to Orthanc via STOW-RS."""
+        try:
+            data = await file.read()
+            imported = read_dicom_frame(file.filename or "stow.dcm", data, 0)
+            client = _require_dicomweb()
+            stored = client.stow_store_instance(data, study_uid=imported.study_uid)
+            return {
+                "status": stored["status"],
+                "study_uid": imported.study_uid,
+                "series_uid": imported.series_uid,
+                "sop_uid": imported.sop_uid,
+                "sha256": stored["sha256"],
+                "frame_count": imported.frame_count,
+            }
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.post("/api/v1/dicomweb/studies/{study_uid}/series/{series_uid}/instances/{sop_uid}/import")
+    def api_dicomweb_import_to_storage(
+        study_uid: str,
+        series_uid: str,
+        sop_uid: str,
+        issuer: str = Query(...),
+        patient_id: str = Query(...),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        """Retrieve verified DICOM from Orthanc (WADO-RS) and register into owner-scoped C storage."""
+        try:
+            client = _require_dicomweb()
+            obj = client.wado_retrieve_instance(study_uid, series_uid, sop_uid)
+            selected = StudyIdentity(study_uid, PatientIdentity(issuer, patient_id))
+            result = register_dicom_file(
+                cfg.firebase_project_id, session, cfg.local_storage_dir,
+                selected, series_uid, f"{sop_uid}.dcm", obj.raw_bytes,
+                allow_multiframe=True,
+            )
+            return {
+                "status": result.status,
+                "completed": result.completed,
+                "sop_uid": result.sop_uid,
+                "original_key": result.original_key,
+                "sha256": obj.sha256_hex,
+                "message": result.message,
+            }
         except Exception as error:
             raise _http_from_error(error) from None
 

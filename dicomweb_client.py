@@ -14,6 +14,7 @@ existing C/B storage rules.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import base64
 from hashlib import sha256
 import json
 import re
@@ -116,9 +117,20 @@ def check_tcp_connection(host: str, port: int, timeout: float = 3.0) -> StagePro
 class DicomWebClient:
     """DICOMweb client separating probe, QIDO-RS query, WADO-RS retrieve, and STOW-RS store."""
 
-    def __init__(self, base_url: str, *, bearer_token: str | None = None, timeout: float = 10.0, transport=None):
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        bearer_token: str | None = None,
+        username: str | None = None,
+        password: str | None = None,
+        timeout: float = 10.0,
+        transport=None,
+    ):
         self.base_url = _validate_base_url(base_url)
         self.bearer_token = bearer_token
+        self.username = username
+        self.password = password
         self.timeout = float(timeout)
         self._transport = transport or urlopen
 
@@ -128,6 +140,9 @@ class DicomWebClient:
             headers["Content-Type"] = content_type
         if self.bearer_token:
             headers["Authorization"] = f"Bearer {self.bearer_token}"
+        elif self.username is not None and self.password is not None:
+            raw = f"{self.username}:{self.password}".encode("utf-8")
+            headers["Authorization"] = "Basic " + base64.b64encode(raw).decode("ascii")
         return headers
 
     def _send(self, stage: str, url: str, *, method: str = "GET", accept: str = "application/dicom+json",
@@ -188,6 +203,68 @@ class DicomWebClient:
                 "patient_id": _extract_dicom_tag_str(item, "00100020"),
                 "study_date": _extract_dicom_tag_str(item, "00080020"),
                 "modalities": _extract_dicom_tag_str(item, "00080061"),
+            })
+        return rows
+
+    def qido_series(self, study_uid: str, *, limit: int = 100, offset: int = 0) -> list[dict]:
+        """Stage 3b: Query series within one study via QIDO-RS."""
+        study_uid = _validate_uid(study_uid, "StudyInstanceUID")
+        if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0:
+            raise ValueError("limit은 1~200, offset은 0 이상의 정수여야 합니다.")
+        url = f"{self.base_url}/studies/{quote(study_uid, safe='')}/series?" + urlencode({"limit": limit, "offset": offset})
+        status, _, body = self._send("qido_series", url, accept="application/dicom+json")
+        if status == 204 or not body.strip():
+            return []
+        try:
+            items = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise DicomWebError("qido_series", "QIDO-RS 시리즈 응답이 유효한 JSON이 아닙니다.", status=status) from None
+        if not isinstance(items, list):
+            raise DicomWebError("qido_series", "QIDO-RS 시리즈 응답은 배열이어야 합니다.", status=status)
+        rows = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            rows.append({
+                "study_uid": study_uid,
+                "series_uid": _extract_dicom_tag_str(item, "0020000E"),
+                "modality": _extract_dicom_tag_str(item, "00080060"),
+                "series_description": _extract_dicom_tag_str(item, "0008103E"),
+                "series_number": _extract_dicom_tag_str(item, "00200011"),
+            })
+        return rows
+
+    def qido_instances(self, study_uid: str, series_uid: str, *, limit: int = 200, offset: int = 0) -> list[dict]:
+        """Stage 3c: Query instances within one series via QIDO-RS."""
+        study_uid = _validate_uid(study_uid, "StudyInstanceUID")
+        series_uid = _validate_uid(series_uid, "SeriesInstanceUID")
+        if type(limit) is not int or not 1 <= limit <= 500 or type(offset) is not int or offset < 0:
+            raise ValueError("limit은 1~500, offset은 0 이상의 정수여야 합니다.")
+        url = (
+            f"{self.base_url}/studies/{quote(study_uid, safe='')}"
+            f"/series/{quote(series_uid, safe='')}/instances?"
+            + urlencode({"limit": limit, "offset": offset})
+        )
+        status, _, body = self._send("qido_instances", url, accept="application/dicom+json")
+        if status == 204 or not body.strip():
+            return []
+        try:
+            items = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise DicomWebError("qido_instances", "QIDO-RS 객체 응답이 유효한 JSON이 아닙니다.", status=status) from None
+        if not isinstance(items, list):
+            raise DicomWebError("qido_instances", "QIDO-RS 객체 응답은 배열이어야 합니다.", status=status)
+        rows = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            rows.append({
+                "study_uid": study_uid,
+                "series_uid": series_uid,
+                "sop_uid": _extract_dicom_tag_str(item, "00080018"),
+                "sop_class_uid": _extract_dicom_tag_str(item, "00080016"),
+                "instance_number": _extract_dicom_tag_str(item, "00200013"),
+                "number_of_frames": _extract_dicom_tag_str(item, "00280008") or "1",
             })
         return rows
 

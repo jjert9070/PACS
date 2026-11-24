@@ -22,6 +22,8 @@ class ApiSettings:
     local_storage_dir: Path
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     orthanc_dicomweb_url: str = ""
+    orthanc_username: str = ""
+    orthanc_password: str = ""
 
 
 def load_settings() -> ApiSettings:
@@ -46,10 +48,14 @@ def load_settings() -> ApiSettings:
     else:
         origins = DEFAULT_CORS_ORIGINS
     orthanc_url = os.environ.get("PACS_ORTHANC_DICOMWEB_URL", "").strip()
+    orthanc_user = os.environ.get("PACS_ORTHANC_USERNAME", "").strip()
+    orthanc_pass = os.environ.get("PACS_ORTHANC_PASSWORD", "").strip()
     return ApiSettings(
         firebase_project_id=project_id,
         firebase_api_key=api_key,
         local_storage_dir=storage_dir,
         cors_origins=origins,
         orthanc_dicomweb_url=orthanc_url,
+        orthanc_username=orthanc_user,
+        orthanc_password=orthanc_pass,
     )

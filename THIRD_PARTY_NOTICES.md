@@ -39,6 +39,7 @@
 |---|---|---|
 | Firebase Auth / Cloud Firestore REST API | 사용자 인증, 메타데이터 저장, `firestore.rules` | Python 표준 라이브러리(`urllib`)로 REST 호출, 별도 독점 SDK 바이너리 미번들 |
 | SQLite (Python 표준 라이브러리 `sqlite3`) | 로컬 미완료 재시도 큐, 감사 로그, 보류 정정 이력 | Public Domain |
+| Orthanc + orthanc-dicomweb | 별도 프로세스 DICOM 아카이브 및 DICOMweb 서버 (`127.0.0.1:8042`) | GPL-3.0 (독립 서버 프로세스로 HTTP DICOMweb 통신만 수행, 본 Python 코드에 링크하거나 임포트하지 않음) |
 
 ## 4. 배포 전 확인 체크리스트
 

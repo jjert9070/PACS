@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | **프론트엔드 (Phase 3)** | React + TypeScript + Cornerstone3D (내부 VTK.js, WebGL 2) | 2D 단일 및 다중 프레임, 3면 MPR, 사선(Oblique) 회전, 3D 볼륨 렌더링, Window/Level, 멀티 뷰포트(1×1, 1×2, 2×2), 주석과 보고서 UI |
 | **애플리케이션 API (Phase 1 완료)** | **FastAPI + Uvicorn (`api/`)** | Firebase Bearer 토큰 검증(`accounts:lookup`), 소유자 권한 검사, 기존 검증된 B와 C 순수 Python 모듈(디코더, 보정/측정, MPR/VTK 직렬화, 검토/보고서/PDF, 비식별 반출, 감사 로그)을 REST API(`/api/v1/*`)로 노출 |
-| **DICOM 아카이브 (Phase 2 예정)** | **Orthanc (Docker + DICOMweb)** | 병원 장비 DIMSE(`C-STORE`, `C-MOVE`, Worklist) 수신과 표준 DICOMweb(`QIDO-RS`, `WADO-RS`, `STOW-RS`) 제공, 기존 `dicomweb_client.py`로 연계 |
+| **DICOM 아카이브 (Phase 2 완료)** | **Orthanc (`orthanc` + `orthanc-dicomweb`)** | 병원 장비 DIMSE(`C-STORE`, `C-MOVE`, Worklist) 수신과 표준 DICOMweb(`QIDO-RS`, `WADO-RS`, `STOW-RS`) 제공, `127.0.0.1:8042` 내부 전용 배치 및 FastAPI `/api/v1/dicomweb/*` 인증 브리지 연계 |
 | **메타데이터 및 보안 규칙** | Cloud Firestore (`firestore.rules`) + 로컬 불변 원본 저장소 | 소유자 단위 접근 통제, 낙관적 버전 충돌 방지, 불변 보고서/검토 이력과 감사 로그 보존 |
 
 ## 2. 1단계 완료: FastAPI 백엔드 (`api/`)

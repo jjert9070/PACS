@@ -287,6 +287,115 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertEqual(r_fb.status_code, 200)
             self.assertEqual(r_fb.json()["schema"], "pacs_vtk_fallback_slice_v1")
 
+    def test_dicomweb_orthanc_bridge_qido_wado_stow_and_import(self):
+        import json
+        from dicom_input import read_dicom
+        from dicomweb_client import DicomWebClient, StageProbeResult
+
+        # Unconfigured Orthanc returns 503
+        self.assertEqual(self.client.get("/api/v1/dicomweb/status", headers=self.auth).status_code, 503)
+
+        imp = read_dicom("ct.dcm", CT)
+        boundary = "ORTHANCBOUND"
+        multipart = (
+            f"--{boundary}\r\nContent-Type: application/dicom\r\n\r\n".encode("ascii")
+            + CT
+            + f"\r\n--{boundary}--\r\n".encode("ascii")
+        )
+        seen_auth = []
+
+        class _FakeResp:
+            def __init__(self, status, body, ctype="application/dicom+json"):
+                self.status = status
+                self._body = body
+                self.headers = {"Content-Type": ctype}
+
+            def read(self, _n=-1):
+                return self._body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def transport(req, timeout=10.0):
+            seen_auth.append(req.headers.get("Authorization", ""))
+            if req.method == "POST":
+                return _FakeResp(200, b'{"stored": true}')
+            if f"/instances/{imp.sop_uid}" in req.full_url:
+                return _FakeResp(200, multipart, f'multipart/related; type="application/dicom"; boundary={boundary}')
+            if "/instances?" in req.full_url:
+                return _FakeResp(200, json.dumps([{"00080018": {"Value": [imp.sop_uid]}, "00080016": {"Value": [imp.sop_class_uid]}}]).encode("utf-8"))
+            if "/series?" in req.full_url:
+                return _FakeResp(200, json.dumps([{"0020000E": {"Value": [imp.series_uid]}, "00080060": {"Value": ["CT"]}}]).encode("utf-8"))
+            return _FakeResp(200, json.dumps([{"0020000D": {"Value": [imp.study_uid]}, "00100020": {"Value": [imp.patient_id]}}]).encode("utf-8"))
+
+        dw_client = DicomWebClient(
+            "http://127.0.0.1:8042/dicom-web",
+            username="pacs_service",
+            password="secret",
+            transport=transport,
+        )
+        dw_client.probe_tcp = lambda: StageProbeResult("tcp_connect", True, None, "ok")
+
+        dw_settings = ApiSettings(
+            firebase_project_id="pacs-test",
+            firebase_api_key="test-api-key",
+            local_storage_dir=self.root,
+            orthanc_dicomweb_url="http://127.0.0.1:8042/dicom-web",
+            orthanc_username="pacs_service",
+            orthanc_password="secret",
+        )
+        dw_app = create_app(
+            settings=dw_settings,
+            token_verifier=lambda _k, t: Session("owner", "owner@example.com", t, time.monotonic() + 3600),
+            dicomweb_client_factory=lambda _cfg: dw_client,
+        )
+        dw_tc = TestClient(dw_app)
+
+        self.assertTrue(dw_tc.get("/api/v1/dicomweb/status", headers=self.auth).json()["ready"])
+
+        # Corrupt upload rejected by B before STOW-RS
+        r_bad = dw_tc.post(
+            "/api/v1/dicomweb/studies",
+            headers=self.auth,
+            files={"file": ("bad.dcm", b"not-a-dicom", "application/dicom")},
+        )
+        self.assertEqual(r_bad.status_code, 422)
+
+        # Valid DICOM stored via STOW-RS with Basic Auth
+        r_stow = dw_tc.post(
+            "/api/v1/dicomweb/studies",
+            headers=self.auth,
+            files={"file": ("ct.dcm", CT, "application/dicom")},
+        )
+        self.assertEqual(r_stow.status_code, 200)
+        self.assertEqual(r_stow.json()["sop_uid"], imp.sop_uid)
+        self.assertTrue(any(h.startswith("Basic ") for h in seen_auth))
+
+        # QIDO-RS studies, series, instances
+        self.assertEqual(dw_tc.get("/api/v1/dicomweb/studies", headers=self.auth).json()["studies"][0]["study_uid"], imp.study_uid)
+        self.assertEqual(dw_tc.get(f"/api/v1/dicomweb/studies/{imp.study_uid}/series", headers=self.auth).json()["series"][0]["series_uid"], imp.series_uid)
+        self.assertEqual(dw_tc.get(f"/api/v1/dicomweb/studies/{imp.study_uid}/series/{imp.series_uid}/instances", headers=self.auth).json()["instances"][0]["sop_uid"], imp.sop_uid)
+
+        # WADO-RS raw bytes
+        r_wado = dw_tc.get(f"/api/v1/dicomweb/studies/{imp.study_uid}/series/{imp.series_uid}/instances/{imp.sop_uid}/raw", headers=self.auth)
+        self.assertEqual(r_wado.status_code, 200)
+        self.assertEqual(r_wado.content, CT)
+        self.assertEqual(r_wado.headers["x-pacs-source-sha256"], imp.source_id)
+
+        # Import from Orthanc WADO-RS into C owner-scoped storage
+        dw_tc.post("/api/v1/patients", headers=self.auth, json={"issuer": imp.patient_issuer, "patient_id": imp.patient_id})
+        dw_tc.post("/api/v1/studies", headers=self.auth, json={"study_id": imp.study_uid, "issuer": imp.patient_issuer, "patient_id": imp.patient_id})
+        r_imp = dw_tc.post(
+            f"/api/v1/dicomweb/studies/{imp.study_uid}/series/{imp.series_uid}/instances/{imp.sop_uid}/import",
+            headers=self.auth,
+            params={"issuer": imp.patient_issuer, "patient_id": imp.patient_id},
+        )
+        self.assertEqual(r_imp.status_code, 200)
+        self.assertTrue(r_imp.json()["completed"])
+
 
 if __name__ == "__main__":
     unittest.main()
