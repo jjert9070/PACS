@@ -239,7 +239,7 @@ def save_case(
         processing.result.save(stream, format="PNG")
         metadata["result_key"] = save_original(root / "results", session.uid, "result.png", stream.getvalue())
     record_json = json.dumps(metadata, ensure_ascii=False, sort_keys=True, allow_nan=False)
-    if len(record_json) > 60000:
+    if len(record_json.encode("utf-8")) > 60000:
         raise ValueError("처리 기록이 너무 큽니다.")
     values = {
         "owner_uid": session.uid, "title": title, "note": note,

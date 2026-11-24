@@ -174,20 +174,30 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
         raise MeasurementInputError("source_mismatch", "B가 원본에서 읽은 DICOM 메타데이터가 아닙니다.")
     if metadata.get("source_id") != source_id or metadata.get("file_format") != source_ref["file_format"]:
         raise MeasurementInputError("source_mismatch", "다른 원본의 메타데이터입니다.")
-    if (metadata.get("rows"), metadata.get("columns")) != (source_ref["height"], source_ref["width"]):
-        raise MeasurementInputError("source_mismatch", "메타데이터의 행·열 크기가 원본 참조와 다릅니다.")
-    if metadata.get("frame_count") != 1:
+    rows, columns, frame_count = metadata.get("rows"), metadata.get("columns"), metadata.get("frame_count")
+    if (not _is_int(rows) or not _is_int(columns)
+            or (int(rows), int(columns)) != (int(source_ref["height"]), int(source_ref["width"]))):
+        raise MeasurementInputError("source_mismatch", "메타데이터의 행과 열 크기가 원본 참조와 다릅니다.")
+    if not _is_int(frame_count):
+        raise MeasurementInputError("source_mismatch", "메타데이터의 프레임 수는 정수여야 합니다.")
+    if int(frame_count) != 1:
         raise MeasurementInputError("unsupported_frame", "단일 프레임 DICOM만 측정할 수 있습니다.")
     sop_class = metadata.get("sop_class_uid")
-    spacing = metadata.get("pixel_spacing") or {}
+    spacing = metadata.get("pixel_spacing")
+    if spacing is None:
+        spacing = {}
+    elif not isinstance(spacing, dict):
+        raise MeasurementInputError("source_mismatch", "메타데이터의 픽셀 간격 형식이 올바르지 않습니다.")
     values = spacing.get("values_mm")
     attributes = {"sop_class_uid": sop_class, "modality": metadata.get("modality", ""),
-                  "rows": metadata["rows"], "columns": metadata["columns"],
+                  "rows": int(rows), "columns": int(columns),
                   "pixel_spacing_raw": spacing.get("raw")}
     if sop_class in VERIFIED_SOP_CLASSES:
         if spacing.get("status") == "absent":
             return _calibration("unverified", "pixel_spacing_absent", source_id)
-        if spacing.get("status") != "present" or not all(_is_positive_finite(value) for value in values):
+        if (spacing.get("status") != "present"
+                or not isinstance(values, (list, tuple)) or len(values) != 2
+                or not all(_is_positive_finite(value) for value in values)):
             # Zero (the standard's single row/column case), negative or malformed spacing: no unit.
             return _calibration("unverified", "pixel_spacing_invalid", source_id)
         row, column = values  # DICOM order: row spacing (vertical) first, column spacing (horizontal) second

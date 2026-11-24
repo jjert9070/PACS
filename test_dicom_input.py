@@ -204,6 +204,37 @@ class ErrorTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             read_dicom("x.dcm", bytearray(sample("ct_phantom.dcm")))
 
+    def test_rejects_unsupported_high_bit_lut_sequences_and_presentation_shape(self):
+        from pydicom.dataset import Dataset
+
+        missing_high_bit = rewrite(sample("ct_phantom.dcm"), lambda ds: delattr(ds, "HighBit"))
+        self.assertRejected(missing_high_bit, DicomMissingTagError, "HighBit")
+        oob_high_bit = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "HighBit", 16))
+        self.assertRejected(oob_high_bit, DicomInvalidValueError, "HighBit")
+        too_small_high_bit = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "HighBit", 10))
+        self.assertRejected(too_small_high_bit, DicomInvalidValueError, "HighBit")
+        left_aligned = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "HighBit", 15))
+        self.assertRejected(left_aligned, DicomUnsupportedError, "HighBit")
+
+        def add_voi_lut(ds):
+            item = Dataset()
+            item.LUTDescriptor = [2, 0, 8]
+            item.LUTData = bytes([0, 255])
+            ds.VOILUTSequence = [item]
+
+        def add_modality_lut(ds):
+            item = Dataset()
+            item.LUTDescriptor = [2, 0, 8]
+            item.LUTData = bytes([10, 20])
+            ds.ModalityLUTSequence = [item]
+
+        self.assertRejected(rewrite(sample("ct_phantom.dcm"), add_voi_lut), DicomUnsupportedError, "VOI LUT Sequence")
+        self.assertRejected(rewrite(sample("ct_phantom.dcm"), add_modality_lut), DicomUnsupportedError, "Modality LUT Sequence")
+        inverse_shape = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "PresentationLUTShape", "INVERSE"))
+        self.assertRejected(inverse_shape, DicomUnsupportedError, "Presentation LUT Shape")
+        identity_shape = rewrite(sample("ct_phantom.dcm"), lambda ds: setattr(ds, "PresentationLUTShape", "IDENTITY"))
+        self.assertEqual(read_dicom("id.dcm", identity_shape).frame_count, 1)
+
 
 class StorageHandoffTests(unittest.TestCase):
     def test_metadata_for_c_decoder(self):

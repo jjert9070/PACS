@@ -33,8 +33,8 @@ def original_pixel(point, image_rect, transform: ViewTransform):
     rotated_width, rotated_height = transformed_size(transform)
     if not math.isclose(width / height, rotated_width / rotated_height, rel_tol=0.01):
         raise ValueError("영상 표시 크기가 달라졌습니다. 다시 조작하세요.")
-    u = math.floor((x - left) / width * rotated_width)
-    v = math.floor((y - top) / height * rotated_height)
+    u = min(max(math.floor((x - left) / width * rotated_width), 0), rotated_width - 1)
+    v = min(max(math.floor((y - top) / height * rotated_height), 0), rotated_height - 1)
     if transform.flip_horizontal:
         u = rotated_width - 1 - u
     if transform.flip_vertical:
