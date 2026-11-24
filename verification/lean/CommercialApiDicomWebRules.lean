@@ -165,6 +165,48 @@ theorem resolved_hold_excluded_from_pending_queue (inPending : Bool) :
   unfold isUnresolvedPendingHold
   simp
 
+def resolveUserRole (dbRole : Option UserRole) (isBootstrapAdmin : Bool) : UserRole :=
+  match dbRole with
+  | some r => r
+  | none => if isBootstrapAdmin then .admin else .viewer
+
+theorem db_role_overrides_bootstrap_admin (r : UserRole) (isBoot : Bool) :
+    resolveUserRole (some r) isBoot = r := rfl
+
+def validFrameContextAndRoi (frameIndex frameCount : Nat) (hasRoi hasRoiStats : Bool) : Bool :=
+  decide (frameIndex < frameCount) && (hasRoi == hasRoiStats)
+
+theorem valid_frame_context_requires_in_bounds_and_matching_roi_stats
+    (frameIndex frameCount : Nat) (hasRoi hasRoiStats : Bool)
+    (h : validFrameContextAndRoi frameIndex frameCount hasRoi hasRoiStats = true) :
+    frameIndex < frameCount ∧ hasRoi = hasRoiStats := by
+  unfold validFrameContextAndRoi at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  exact h
+
+inductive HoldStatus where
+  | on_hold
+  | held
+  | conflict
+  | confirmed
+  deriving DecidableEq, Repr
+
+def normalizeHoldBeforeStatus (s : HoldStatus) : HoldStatus :=
+  match s with
+  | .held => .on_hold
+  | other => other
+
+def resolveHoldAfterStatus (before : HoldStatus) (actionOk : Bool) : HoldStatus :=
+  let norm := normalizeHoldBeforeStatus before
+  if actionOk && (norm == .on_hold || norm == .conflict) then .confirmed else norm
+
+theorem held_and_on_hold_normalize_and_resolve_to_confirmed :
+    normalizeHoldBeforeStatus .held = .on_hold ∧
+      resolveHoldAfterStatus .held true = .confirmed ∧
+      resolveHoldAfterStatus .on_hold true = .confirmed ∧
+      resolveHoldAfterStatus .conflict true = .confirmed :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 end CommercialApiDicomWeb
 
 #print axioms CommercialApiDicomWeb.missing_or_empty_bearer_returns_401
@@ -182,5 +224,8 @@ end CommercialApiDicomWeb
 #print axioms CommercialApiDicomWeb.client_claimed_admin_never_elevates_non_admin
 #print axioms CommercialApiDicomWeb.self_role_change_always_rejected
 #print axioms CommercialApiDicomWeb.resolved_hold_excluded_from_pending_queue
+#print axioms CommercialApiDicomWeb.db_role_overrides_bootstrap_admin
+#print axioms CommercialApiDicomWeb.valid_frame_context_requires_in_bounds_and_matching_roi_stats
+#print axioms CommercialApiDicomWeb.held_and_on_hold_normalize_and_resolve_to_confirmed
 
 end PacsRules
