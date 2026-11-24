@@ -57,7 +57,7 @@ def _check_statistics(actual: dict, expected: dict) -> None:
 
 
 def prepare_review_draft(
-    project_id: str, session: Session, root: Path, draft: dict,
+    project_id: str, session: Session, root: Path, draft: dict, *, frame_reader=None,
 ) -> tuple[ViewerSource, dict]:
     """Return checked original and detached draft, without file or DB writes.
 
@@ -72,7 +72,9 @@ def prepare_review_draft(
     if not isinstance(draft["annotations"], list):
         raise ValueError("주석 목록 형식이 올바르지 않습니다.")
     checked = deepcopy({key: value for key, value in draft.items() if key != "processing"})
-    source, mapping, geometry = open_review_context(project_id, session, root, checked["source_ref"])
+    source, mapping, geometry = open_review_context(
+        project_id, session, root, checked["source_ref"], frame_reader=frame_reader,
+    )
     if checked["annotations"]:
         try:
             from measurement_tools import calibration_from_metadata, measure_annotation

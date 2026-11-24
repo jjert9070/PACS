@@ -81,7 +81,7 @@ def _check_new_processing(processing, metadata, previous):
         raise ValueError("지원하지 않는 처리 설정입니다.")
 
 
-def save_review(project_id, session, root, draft, expected_version, operation_id):
+def save_review(project_id, session, root, draft, expected_version, operation_id, *, frame_reader=None):
     """Validate the original before publishing a result and committing a version."""
     response = dict(status="rejected", code="invalid_input", stage="validation", operation_id=None,
                     snapshot=None, current_version=None, file_saved=False, retryable=False)
@@ -89,7 +89,7 @@ def save_review(project_id, session, root, draft, expected_version, operation_id
         response["operation_id"] = _id(operation_id)
         if expected_version is not None and (not isinstance(expected_version, str) or not expected_version):
             raise ValueError("기준 버전이 올바르지 않습니다.")
-        source, snapshot = prepare_review_draft(project_id, session, root, draft)
+        source, snapshot = prepare_review_draft(project_id, session, root, draft, frame_reader=frame_reader)
         path = _head(project_id, session, snapshot["review_id"])
         ref = snapshot["source_ref"]
         version_path = path + "/versions/" + operation_id
@@ -187,13 +187,13 @@ def list_review_versions(project_id, session, source_ref, review_id, page_token=
         return dict(result, code=_error_code(error))
 
 
-def load_review(project_id, session, root, source_ref, review_id, revision=None):
+def load_review(project_id, session, root, source_ref, review_id, revision=None, *, frame_reader=None):
     result = dict(status="failed", code="remote_failure", snapshot=None, source=None, processing_record=None)
     try:
         if revision is not None and (type(revision) is not int or revision < 1):
             raise ValueError("버전 번호가 올바르지 않습니다.")
         path = _head(project_id, session, review_id)
-        ref = _validate_ref(project_id, session, source_ref)
+        ref = _validate_ref(project_id, session, source_ref, allow_multiframe=frame_reader is not None)
         doc = _optional_document(path, session)
         if doc is None:
             return dict(result, status="not_found", code="not_found")
@@ -212,7 +212,7 @@ def load_review(project_id, session, root, source_ref, review_id, revision=None)
                     raise FirebaseRequestError()
                 seen.add(token)
         try:
-            source, _ = open_review_source(project_id, session, root, ref)
+            source, _ = open_review_source(project_id, session, root, ref, frame_reader=frame_reader)
         except FirebaseRequestError as error:
             if error.status == 404:
                 return dict(result, code="original_unavailable")

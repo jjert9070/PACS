@@ -27,7 +27,15 @@ _FIELDS = {
 }
 
 
-def _validate_ref(project_id: str, session: Session, source_ref: dict) -> dict:
+def _default_dicom_frame_reader():
+    try:
+        import dicom_input
+    except ModuleNotFoundError:
+        return None
+    return getattr(dicom_input, "read_dicom_frame", None)
+
+
+def _validate_ref(project_id: str, session: Session, source_ref: dict, *, allow_multiframe: bool = False) -> dict:
     _collection_for(project_id, session, "review_records")
     if not isinstance(source_ref, dict) or set(source_ref) != _FIELDS:
         raise ReviewSourceError("invalid_input", "원본 참조의 필수 필드와 형식을 확인하세요.")
@@ -48,44 +56,75 @@ def _validate_ref(project_id: str, session: Session, source_ref: dict) -> dict:
             or re.fullmatch(r"[0-9a-f]{64}", ref["source_id"]) is None
             or any(type(ref[key]) is not int or ref[key] <= 0 for key in ("width", "height"))):
         raise ReviewSourceError("invalid_input", "원본 해시와 픽셀 크기를 확인하세요.")
-    if type(ref["frame_index"]) is not int or ref["frame_index"] != 0:
+    frame = ref["frame_index"]
+    if type(frame) is not int or frame < 0:
+        raise ReviewSourceError("unsupported_frame", "프레임 인덱스는 0 이상의 정수여야 합니다.")
+    if frame != 0 and (ref["file_format"] != "DICOM" or not allow_multiframe):
         raise ReviewSourceError("unsupported_frame", "현재는 첫 번째 단일 프레임만 지원합니다.")
     return ref
 
 
 def open_review_source(
-    project_id: str, session: Session, root: Path, source_ref: dict,
+    project_id: str, session: Session, root: Path, source_ref: dict, *, frame_reader=None,
 ) -> tuple[ViewerSource, dict | None]:
     """Return checked original pixels and B's display provenance, without writes.
 
     project_id, session and root come from the application, never the draft.
     Firebase errors remain distinguishable from missing or invalid local files.
     """
-    source, mapping, _ = open_review_context(project_id, session, root, source_ref)
+    source, mapping, _ = open_review_context(project_id, session, root, source_ref, frame_reader=frame_reader)
     return source, mapping
 
 
-def open_review_context(project_id, session, root, source_ref):
-    ref = _validate_ref(project_id, session, source_ref)
+def open_review_context(project_id, session, root, source_ref, *, frame_reader=None):
+    reader = frame_reader if frame_reader is not None else _default_dicom_frame_reader()
+    if reader is not None and not callable(reader):
+        raise ReviewSourceError("invalid_input", "신뢰할 수 있는 다중 프레임 DICOM 디코더가 필요합니다.")
+    ref = _validate_ref(project_id, session, source_ref, allow_multiframe=reader is not None)
     patient = PatientIdentity(ref["patient_issuer"], ref["patient_id"])
     mapping = None
     geometry = None
     try:
         if ref["file_format"] == "DICOM":
-            from dicom_storage_flow import DicomOpenError, open_dicom_display
+            if ref["frame_index"] == 0 and frame_reader is None:
+                from dicom_storage_flow import DicomOpenError, open_dicom_display
 
-            try:
-                opened = open_dicom_display(
-                    project_id, session, root, StudyIdentity(ref["study_id"], patient),
-                    ref["series_id"], ref["object_id"],
+                try:
+                    opened = open_dicom_display(
+                        project_id, session, root, StudyIdentity(ref["study_id"], patient),
+                        ref["series_id"], ref["object_id"],
+                    )
+                except DicomOpenError as error:
+                    code = {"link_mismatch": "source_mismatch", "not_found": "original_unavailable",
+                            "request_failed": "remote_failure"}.get(error.code, error.code)
+                    raise ReviewSourceError(code, "DICOM 원본의 연결과 읽기를 확인하지 못했습니다.") from None
+                source = opened.source
+                mapping = opened.imported.provenance()
+                geometry = getattr(opened.imported, "pixel_geometry", None)
+                frame_count = int(getattr(opened.imported, "frame_count", 1))
+                if not 0 <= ref["frame_index"] < frame_count:
+                    raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
+            else:
+                from dicom_instance_store import DicomInstanceConflict, open_dicom_original
+                from dicom_input import storage_metadata
+
+                try:
+                    raw_bytes = open_dicom_original(
+                        project_id, session, root, StudyIdentity(ref["study_id"], patient),
+                        ref["series_id"], ref["object_id"], storage_metadata,
+                    )
+                except DicomInstanceConflict:
+                    raise ReviewSourceError("source_mismatch", "DICOM 원본의 환자와 검사, 시리즈 연결이 다릅니다.") from None
+                imported = reader(raw_bytes, ref["frame_index"])
+                frame_count = getattr(imported, "frame_count", None)
+                if type(frame_count) is not int or frame_count < 1 or not 0 <= ref["frame_index"] < frame_count:
+                    raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
+                source = ViewerSource(
+                    imported.source_id, imported.file_name, "DICOM", imported.byte_count,
+                    imported.display_image.copy(), original_bytes=imported.original_bytes,
                 )
-            except DicomOpenError as error:
-                code = {"link_mismatch": "source_mismatch", "not_found": "original_unavailable",
-                        "request_failed": "remote_failure"}.get(error.code, error.code)
-                raise ReviewSourceError(code, "DICOM 원본의 연결과 읽기를 확인하지 못했습니다.") from None
-            source = opened.source
-            mapping = opened.imported.provenance()
-            geometry = getattr(opened.imported, "pixel_geometry", None)
+                mapping = imported.provenance()
+                geometry = getattr(imported, "pixel_geometry", None)
         else:
             from patient_storage_service import open_selected_original
 
