@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+import inspect
 from pathlib import Path
 import secrets
 from typing import Any, Callable
@@ -102,7 +103,12 @@ def export_anonymized_dicom(
     effective_pseudonym = pseudonym if pseudonym is not None else _default_pseudonym(session, ref)
     effective_salt = salt if salt is not None else secrets.token_bytes(32)
     try:
-        if use_b_module:
+        params = inspect.signature(anonymizer).parameters
+        accepts_b_kwargs = "pseudonym" in params and "salt" in params
+    except (TypeError, ValueError):
+        accepts_b_kwargs = use_b_module
+    try:
+        if accepts_b_kwargs:
             result = anonymizer(
                 raw_bytes,
                 pseudonym=effective_pseudonym,
@@ -126,7 +132,8 @@ def export_anonymized_dicom(
         verified = bool(report.get("deidentified") is True)
         requires_visual_review = bool(report.get("requires_visual_review", False))
         burned_in = str(report.get("burned_in_annotation", "not_recorded"))
-        removed_count = int(report.get("removed_tags_count", report.get("removed_count", 0)))
+        raw_removed = report.get("removed_tags_count", report.get("removed_count", 0))
+        removed_count = raw_removed if type(raw_removed) is int and raw_removed >= 0 else 0
         method = str(report.get("method", ""))
     elif (hasattr(result, "data") and hasattr(result, "report")
           and isinstance(result.data, bytes) and isinstance(result.report, dict)):
@@ -194,6 +201,6 @@ def export_anonymized_dicom(
         requires_visual_review=requires_visual_review,
         burned_in_annotation=burned_in,
         removed_tags_count=removed_count,
-        pseudonym=effective_pseudonym if use_b_module else "",
+        pseudonym=effective_pseudonym if accepts_b_kwargs else "",
         deidentification_method=method,
     )

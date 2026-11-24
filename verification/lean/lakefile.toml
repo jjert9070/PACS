@@ -4,4 +4,4 @@ defaultTargets = ["pacs_verification"]
 
 [[lean_lib]]
 name = "pacs_verification"
-roots = ["BRules", "CRules", "IntegrationRules", "ARules", "ABCRules", "StateSequences", "GeometryRules", "InputPersistenceRules", "StudyRecoveryRules", "ReviewRecoveryRules", "BCv2IntegrationRules", "ABCv2IntegrationRules", "ClinicalSafetyRules", "Cv3ReportAuditRules"]
+roots = ["BRules", "CRules", "IntegrationRules", "ARules", "ABCRules", "StateSequences", "GeometryRules", "InputPersistenceRules", "StudyRecoveryRules", "ReviewRecoveryRules", "BCv2IntegrationRules", "ABCv2IntegrationRules", "ClinicalSafetyRules", "Cv3ReportAuditRules", "BCv3IntegrationRules"]

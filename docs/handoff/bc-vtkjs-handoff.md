@@ -24,12 +24,29 @@ scalars[j + nx * (i + ny * k)]      == Volume.voxels[k, i, j]
 ## 2. Python 호출 방법
 
 ```python
-from mpr_volume import build_volume, surface_points
-from vtk_handoff import surface_points_to_vtk_polydata, volume_to_vtk_image_data
+from mpr_volume import build_volume, oblique_slice, surface_points
+from vtk_handoff import (
+    load_series_vtk_bundle,
+    slice_to_2d_fallback,
+    surface_points_to_vtk_polydata,
+    volume_to_vtk_image_data,
+)
 
+# (권장) C 저장소에서 소유자 및 해시 검증을 거쳐 시리즈 전체를 VTK.js 번들로 한 번에 로드
+bundle = load_series_vtk_bundle(
+    project_id, session, root, selected_study, series_uid,
+    threshold=300.0, dtype="float32",
+)
+vtk_volume_payload = bundle["vtk_image_data"]
+vtk_surface_payload = bundle["vtk_surface_points"]
+
+# (직접 변환) 이미 메모리에 있는 Volume에서 변환
 volume = build_volume(slices)
 vtk_volume_payload = volume_to_vtk_image_data(volume, dtype="float32")
 vtk_surface_payload = surface_points_to_vtk_polydata(surface_points(volume, threshold=300.0))
+
+# (WebGL 미지원 폴백) 2D MPR/사선/MIP 단면을 PNG base64로 변환
+fallback_2d = slice_to_2d_fallback(oblique_slice(volume, center_mm, normal, up, (256, 256), 0.5))
 ```
 
 ## 3. VTK.js 컴포넌트 복원 예시 (`st.components.v1`)

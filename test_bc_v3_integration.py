@@ -22,7 +22,7 @@ from dicom_input import DicomUnsupportedError, read_dicom_frame
 from dicom_storage_flow import REGISTERED, REJECTED, open_dicom_display, register_dicom_file
 from firebase_client import FirebaseRequestError, Session
 from measurement_tools import calibration_from_metadata, measure_annotation
-from mpr_volume import build_volume, surface_points
+from mpr_volume import build_volume, oblique_slice, surface_points
 from patient_study_identity import PatientIdentity, StudyIdentity
 from patient_study_store import save_patient, save_study
 from report_store import export_report_pdf, list_reports, load_report, save_report
@@ -34,8 +34,11 @@ from test_dicom_storage_flow import CT, JsonFirestore
 from test_mpr_volume import AXIAL, HIGH, SAGITTAL, series as make_series
 from vtk_handoff import (
     COORDINATE_SYSTEM_LPS,
+    VTK_FALLBACK_SLICE_SCHEMA,
     VTK_IMAGE_DATA_SCHEMA,
     VTK_SURFACE_POINTS_SCHEMA,
+    load_series_vtk_bundle,
+    slice_to_2d_fallback,
     surface_points_to_vtk_polydata,
     volume_to_vtk_image_data,
     vtk_index_to_world,
@@ -328,6 +331,42 @@ class BCThirdRoundIntegrationTests(unittest.TestCase):
             volume_to_vtk_image_data("not-a-volume")  # type: ignore
         with self.assertRaises(ValueError):
             surface_points_to_vtk_polydata({"points_mm": [[1, 2]]})
+
+    def test_load_series_vtk_bundle_and_2d_fallback_from_c_storage(self):
+        slices, _ = make_series(
+            count=3, rows=6, columns=8, spacing=(0.5, 0.75),
+            orientation=AXIAL, origin=(0.0, 0.0, 10.0), step=2.0,
+            markers={(1, 2, 4): HIGH},
+        )
+        first = slices[0]
+        selected = StudyIdentity(first.study_uid, PatientIdentity(first.patient_issuer, first.patient_id))
+        for idx, item in enumerate(slices):
+            _, _, reg = self._register_bytes(item.original_bytes, f"s{idx}.dcm")
+            self.assertEqual(reg.status, REGISTERED)
+
+        def fake_query(req, **_kwargs):
+            docs = sorted(
+                (deepcopy(d) for n, d in self.store._load().items() if "/dicom_instances/" in n),
+                key=lambda item: item["name"],
+            )
+            return [{"document": d} for d in docs]
+
+        with patch("storage_query.request_json", side_effect=fake_query):
+            bundle = load_series_vtk_bundle(
+                "p", self.session, self.root, selected, first.series_uid, threshold=500.0,
+            )
+        self.assertEqual(bundle["slice_count"], 3)
+        self.assertEqual(bundle["vtk_image_data"]["dimensions"], [8, 6, 3])
+        self.assertEqual(bundle["vtk_surface_points"]["count"], 1)
+
+        # 2D WebGL-unavailable fallback converts oblique slice with outside-volume NaNs to black PNG
+        vol = build_volume(slices)
+        ob = oblique_slice(vol, center_mm=(2.0, 1.5, 12.0), normal=(0.0, 0.0, 1.0), up=(0.0, -1.0, 0.0),
+                           size=(10, 10), step_mm=1.0)
+        fb = slice_to_2d_fallback(ob)
+        self.assertEqual(fb["schema"], VTK_FALLBACK_SLICE_SCHEMA)
+        png_bytes = base64.b64decode(fb["png_b64"])
+        self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
 
 
 if __name__ == "__main__":

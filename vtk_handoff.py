@@ -1,8 +1,7 @@
-"""Pure BC-to-A handoff serializers for VTK.js (vtkImageData and vtkPolyData).
+"""Pure BC-to-A handoff serializers and storage loader for VTK.js (vtkImageData & vtkPolyData).
 
-Converts validated mpr_volume.Volume and surface_points outputs into compact,
-JSON-ready payloads matching VTK.js WebGL conventions without Streamlit or UI
-dependencies:
+Converts validated mpr_volume.Volume, surface_points, and 2D MPR/MIP slice outputs
+into compact, JSON-ready payloads matching VTK.js WebGL2 conventions:
 
 - Volume.voxels has NumPy C-order shape (k, i, j) = (slices, rows, columns),
   so j (column) varies fastest.
@@ -20,19 +19,30 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
+from io import BytesIO
 import math
+from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from mpr_volume import Volume
 
 VTK_IMAGE_DATA_SCHEMA = "pacs_vtk_image_data_v1"
 VTK_SURFACE_POINTS_SCHEMA = "pacs_vtk_surface_points_v1"
+VTK_FALLBACK_SLICE_SCHEMA = "pacs_vtk_fallback_slice_v1"
 COORDINATE_SYSTEM_LPS = "DICOM_LPS_MM"
+MAX_SERIES_SLICES = 512
 _DTYPES = {
     "float32": np.dtype("<f4"),
     "int16": np.dtype("<i2"),
 }
+
+
+def _is_finite_real(value) -> bool:
+    return (isinstance(value, (int, float, np.integer, np.floating))
+            and not isinstance(value, (bool, np.bool_))
+            and math.isfinite(float(value)))
 
 
 def volume_to_vtk_image_data(
@@ -44,8 +54,12 @@ def volume_to_vtk_image_data(
     """Serialize a validated mpr_volume.Volume into a VTK.js vtkImageData handoff dict."""
     if not isinstance(volume, Volume):
         raise TypeError("mpr_volume.build_volume이 반환한 Volume 객체가 필요합니다.")
-    if dtype not in _DTYPES:
+    if not isinstance(dtype, str) or dtype not in _DTYPES:
         raise ValueError("dtype은 'float32' 또는 'int16'이어야 합니다.")
+    if type(include_scalars) is not bool:
+        raise ValueError("include_scalars는 bool이어야 합니다.")
+    if volume.voxels.ndim != 3 or volume.voxels.size == 0:
+        raise ValueError("비어 있거나 3차원이 아닌 볼륨은 직렬화할 수 없습니다.")
 
     slices, rows, columns = (int(n) for n in volume.voxels.shape)
     dz, dr, dc = (float(s) for s in volume.spacing_mm)
@@ -58,6 +72,9 @@ def volume_to_vtk_image_data(
         *(float(v) for v in volume.column_direction),
         *(float(v) for v in volume.normal),
     ]
+    if not all(math.isfinite(v) for v in (dz, dr, dc, *volume.origin_mm, *direction)):
+        raise ValueError("볼륨 공간 메타데이터에 유한하지 않은 값이 있습니다.")
+
     vmin = float(volume.voxels.min())
     vmax = float(volume.voxels.max())
     if not (math.isfinite(vmin) and math.isfinite(vmax)):
@@ -93,9 +110,16 @@ def vtk_index_to_world(payload: dict, i_vtk: float, j_vtk: float, k_vtk: float) 
     """Reference VTK.js vtkImageData.indexToWorld([i_vtk, j_vtk, k_vtk]) using column-major direction."""
     if not isinstance(payload, dict) or payload.get("schema") != VTK_IMAGE_DATA_SCHEMA:
         raise ValueError("유효한 pacs_vtk_image_data_v1 payload가 필요합니다.")
-    ox, oy, oz = payload["origin"]
-    sx, sy, sz = payload["spacing"]
-    d = payload["direction"]
+    if not all(_is_finite_real(v) for v in (i_vtk, j_vtk, k_vtk)):
+        raise ValueError("VTK 인덱스는 유한한 실수여야 합니다.")
+    origin, spacing, d = payload.get("origin"), payload.get("spacing"), payload.get("direction")
+    if (not isinstance(origin, list) or len(origin) != 3
+            or not isinstance(spacing, list) or len(spacing) != 3
+            or not isinstance(d, list) or len(d) != 9
+            or not all(_is_finite_real(v) for v in (*origin, *spacing, *d))):
+        raise ValueError("VTK 공간 정보(origin, spacing, direction) 형식이 올바르지 않습니다.")
+    ox, oy, oz = origin
+    sx, sy, sz = spacing
     wx = ox + i_vtk * sx * d[0] + j_vtk * sy * d[3] + k_vtk * sz * d[6]
     wy = oy + i_vtk * sx * d[1] + j_vtk * sy * d[4] + k_vtk * sz * d[7]
     wz = oz + i_vtk * sx * d[2] + j_vtk * sy * d[5] + k_vtk * sz * d[8]
@@ -104,13 +128,14 @@ def vtk_index_to_world(payload: dict, i_vtk: float, j_vtk: float, k_vtk: float) 
 
 def surface_points_to_vtk_polydata(surface: dict) -> dict:
     """Serialize mpr_volume.surface_points output into a VTK.js vtkPolyData points handoff dict."""
-    if not isinstance(surface, dict) or "points_mm" not in surface or "derivation" not in surface:
+    if (not isinstance(surface, dict) or "points_mm" not in surface
+            or "derivation" not in surface or not _is_finite_real(surface.get("threshold"))):
         raise ValueError("mpr_volume.surface_points의 반환 사전을 전달해야 합니다.")
     points = np.asarray(surface["points_mm"], dtype=np.dtype("<f4"))
     if points.ndim != 2 or points.shape[1] != 3 or not np.isfinite(points).all():
         raise ValueError("points_mm는 유한한 (N, 3) 실수 배열이어야 합니다.")
     count = int(points.shape[0])
-    if "count" in surface and int(surface["count"]) != count:
+    if "count" in surface and (type(surface["count"]) is not int or surface["count"] != count):
         raise ValueError("surface.count가 points_mm 행 개수와 다릅니다.")
     contiguous = np.ascontiguousarray(points, dtype=np.dtype("<f4"))
     if count > 0:
@@ -133,4 +158,105 @@ def surface_points_to_vtk_polydata(surface: dict) -> dict:
         "points_b64": base64.b64encode(contiguous.tobytes(order="C")).decode("ascii"),
         "bounds_mm": bounds_mm,
         "derivation": deepcopy(surface["derivation"]),
+    }
+
+
+def slice_to_2d_fallback(
+    slice_result: dict,
+    *,
+    center: float | None = None,
+    width: float | None = None,
+    inverted: bool = False,
+) -> dict:
+    """Convert an mpr_volume 2D slice (orthogonal, oblique, or MIP) to PNG bytes for WebGL fallback."""
+    from dicom_input import display_values
+
+    if not isinstance(slice_result, dict) or "pixels" not in slice_result or "derivation" not in slice_result:
+        raise ValueError("mpr_volume 단면 반환 사전이 필요합니다.")
+    pixels = np.asarray(slice_result["pixels"], dtype=np.float64)
+    if pixels.ndim != 2 or pixels.size == 0:
+        raise ValueError("2차원 단면 픽셀 배열이 필요합니다.")
+    finite_mask = np.isfinite(pixels)
+    if not finite_mask.any():
+        raise ValueError("표시할 유한 픽셀이 없는 단면입니다.")
+    fill = float(pixels[finite_mask].min())
+    safe_pixels = np.where(finite_mask, pixels, fill)
+    display_u8, mapping = display_values(safe_pixels, center, width, bool(inverted))
+    # Outside-volume oblique samples stay black (0) so they never look like tissue.
+    display_u8 = np.where(finite_mask, display_u8, 0).astype(np.uint8)
+    rgb = np.stack([display_u8] * 3, axis=-1)
+    stream = BytesIO()
+    Image.fromarray(rgb, mode="RGB").save(stream, format="PNG")
+    return {
+        "schema": VTK_FALLBACK_SLICE_SCHEMA,
+        "width": int(pixels.shape[1]),
+        "height": int(pixels.shape[0]),
+        "row_spacing_mm": float(slice_result["row_spacing_mm"]),
+        "column_spacing_mm": float(slice_result["column_spacing_mm"]),
+        "png_b64": base64.b64encode(stream.getvalue()).decode("ascii"),
+        "display_mapping": {
+            "method": mapping.method,
+            "center": mapping.center,
+            "width": mapping.width,
+            "inverted": mapping.inverted,
+            "version": mapping.version,
+        },
+        "derivation": deepcopy(slice_result["derivation"]),
+    }
+
+
+def load_series_vtk_bundle(
+    project_id: str,
+    session,
+    root: Path,
+    selected,
+    series_uid: str,
+    *,
+    threshold: float | None = None,
+    dtype: str = "float32",
+    include_scalars: bool = True,
+    max_slices: int = MAX_SERIES_SLICES,
+) -> dict:
+    """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
+    from dicom_input import read_dicom, storage_metadata
+    from dicom_instance_store import list_series_instances, open_dicom_original
+    from mpr_volume import build_volume, surface_points
+
+    if type(max_slices) is not int or not 2 <= max_slices <= MAX_SERIES_SLICES:
+        raise ValueError(f"max_slices는 2 이상 {MAX_SERIES_SLICES} 이하의 정수여야 합니다.")
+    if threshold is not None and not _is_finite_real(threshold):
+        raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
+
+    instances = []
+    token = ""
+    seen_tokens: set[str] = set()
+    while True:
+        page, next_token = list_series_instances(project_id, session, selected.study_id, series_uid, page_token=token)
+        instances.extend(page)
+        if len(instances) > max_slices:
+            raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
+        if not next_token:
+            break
+        if next_token in seen_tokens:
+            raise ValueError("시리즈 목록 페이지 토큰이 반복됐습니다.")
+        seen_tokens.add(next_token)
+        token = next_token
+
+    slices = []
+    for inst in instances:
+        raw = open_dicom_original(
+            project_id, session, root, selected, series_uid, inst.metadata.sop_uid, storage_metadata,
+        )
+        slices.append(read_dicom(inst.metadata.sop_uid + ".dcm", raw))
+
+    volume = build_volume(slices)
+    image_data = volume_to_vtk_image_data(volume, dtype=dtype, include_scalars=include_scalars)
+    surface_payload = None
+    if threshold is not None:
+        surface_payload = surface_points_to_vtk_polydata(surface_points(volume, float(threshold)))
+    return {
+        "series_uid": volume.series_uid,
+        "slice_count": len(slices),
+        "vtk_image_data": image_data,
+        "vtk_surface_points": surface_payload,
     }

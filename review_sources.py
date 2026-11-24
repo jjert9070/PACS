@@ -118,8 +118,8 @@ def open_review_context(project_id, session, root, source_ref, *, frame_reader=N
                 source = opened.source
                 mapping = opened.imported.provenance()
                 geometry = getattr(opened.imported, "pixel_geometry", None)
-                frame_count = int(getattr(opened.imported, "frame_count", 1))
-                if not 0 <= ref["frame_index"] < frame_count:
+                raw_fc = getattr(opened.imported, "frame_count", 1)
+                if type(raw_fc) is not int or raw_fc < 1 or not 0 <= ref["frame_index"] < raw_fc:
                     raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
             else:
                 from dicom_instance_store import DicomInputError, DicomInstanceConflict, open_dicom_original
