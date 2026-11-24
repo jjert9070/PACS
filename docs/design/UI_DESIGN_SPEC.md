@@ -6,6 +6,7 @@
 
 | 파일 | 용도 | 여는 방법 |
 |---|---|---|
+| `pacs_final_0_login.png` / `.svg` | Screen 0: 임상 PACS 로그인 및 보안 게이트 (라이브 인프라 상태, Firebase Auth, 401/세션 정책) | 브라우저, GitHub, Figma 드래그 임포트 |
 | `pacs_final_1_workstation.png` / `.svg` | Screen 1: 2x2 MPR + 3D 워크스테이션 (메뉴바, 리본바, 환자 배너, 로그아웃) | 브라우저, GitHub, Figma 드래그 임포트 |
 | `pacs_final_2_worklist.png` / `.svg` | Screen 2: 검사 목록 Worklist 및 Orthanc 보관소, 보류 검토, 감사 로그 | 브라우저, GitHub, Figma 드래그 임포트 |
 | `pacs_final_3_prior_guards.png` / `.svg` | Screen 3: 1x2 동일 환자 Prior 비교 및 409/413/WebGL Fallback/로그아웃 가드 | 브라우저, GitHub, Figma 드래그 임포트 |
