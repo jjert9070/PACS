@@ -171,6 +171,8 @@ class DicomImport:
     # #49 B-D03: present for compressed files or when LossyImageCompression is recorded; None for
     # uncompressed files without the tag, so their provenance keeps the 2nd-round shape.
     compression: dict | None = field(default=None, compare=False)
+    # #49 B-D08: raw slice position facts for MPR volume checks (mpr_volume.build_volume decides).
+    plane_geometry: dict | None = field(default=None, repr=False, compare=False)
 
     def provenance(self) -> dict:
         """JSON-ready record of the reading and display conversion (no patient IDs).
@@ -550,6 +552,34 @@ def _spacing(ds, keyword: str) -> dict:
     return {"status": "present", "values_mm": values, "raw": raw}
 
 
+def _real_list(ds, keyword: str, count: int) -> list[float] | None:
+    """Exactly `count` finite numbers, or None when absent or malformed (never guessed)."""
+    value = ds[keyword].value if keyword in ds else None
+    if value is None or value == "":
+        return None
+    items = list(value) if isinstance(value, MultiValue) else [value]
+    try:
+        numbers = [float(item) for item in items]
+    except (TypeError, ValueError):
+        return None
+    return numbers if len(numbers) == count and all(math.isfinite(n) for n in numbers) else None
+
+
+def _plane_geometry(ds) -> dict:
+    """JSON-ready slice position facts for MPR (#49 B-D08). Missing or malformed values are None."""
+    spacing = _real_list(ds, "PixelSpacing", 2)
+    thickness = _real_list(ds, "SliceThickness", 1)
+    between = _real_list(ds, "SpacingBetweenSlices", 1)
+    return {
+        "image_position_patient": _real_list(ds, "ImagePositionPatient", 3),
+        "image_orientation_patient": _real_list(ds, "ImageOrientationPatient", 6),
+        "pixel_spacing": spacing,
+        "slice_thickness": thickness[0] if thickness else None,
+        "spacing_between_slices": between[0] if between else None,
+        "frame_of_reference_uid": _text(ds, "FrameOfReferenceUID", required=False),
+    }
+
+
 def _pixel_geometry(ds, source_id: str, frame_index: int = 0) -> dict:
     """JSON-ready raw facts needed to decide a measurement calibration (no patient identifiers)."""
     geometry = {
@@ -636,7 +666,7 @@ def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImpor
         display=mapping, stored_pixels=stored_pixels,
         display_image=display_image, original_bytes=data,
         pixel_geometry=_pixel_geometry(ds, source_id, frame), frame_index=frame,
-        compression=_compression_record(ds),
+        compression=_compression_record(ds), plane_geometry=_plane_geometry(ds),
     )
 
 
