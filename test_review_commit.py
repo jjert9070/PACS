@@ -41,6 +41,9 @@ class ReviewCommitTests(unittest.TestCase):
         for value in (float("nan"), "가" * 21000):
             with self.assertRaises(ValueError):
                 review_commit("p", self.session, dict(self.snapshot, extra=value), None, self.op, 1)
+        oversized_source_ref = dict(self.snapshot, source_ref={"source_id": "c" * 64, "note": "가" * 1400})
+        with self.assertRaises(ValueError):
+            review_commit("p", self.session, oversized_source_ref, None, self.op, 1)
 
     def test_expired_session_rejected(self):
         with self.assertRaises(FirebaseRequestError):

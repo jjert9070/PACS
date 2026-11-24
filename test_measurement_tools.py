@@ -280,6 +280,26 @@ class CalibrationTests(unittest.TestCase):  # B07, B09, B10, B19
         with self.assertRaises(MeasurementInputError):
             calibration_from_metadata(source, {"pixel_spacing": {"values_mm": [0.5, 0.8]}})  # not B's metadata
 
+    def test_boolean_dimensions_and_malformed_spacing_values_do_not_verify_or_crash(self):
+        imported, source = dicom(with_spacing([0.5, 0.8]))
+        one_px_source = ref(1, 1, source_id=imported.source_id)
+        for field in ("rows", "columns", "frame_count"):
+            meta = dict(imported.pixel_geometry, rows=1, columns=1, frame_count=1)
+            meta[field] = True
+            with self.subTest(bool_field=field), self.assertRaises(MeasurementInputError) as caught:
+                calibration_from_metadata(one_px_source, meta)
+            self.assertEqual(caught.exception.code, "source_mismatch")
+        with self.assertRaises(MeasurementInputError) as caught:
+            calibration_from_metadata(source, dict(imported.pixel_geometry, pixel_spacing="bad"))
+        self.assertEqual(caught.exception.code, "source_mismatch")
+        for bad_values in ([], [0.5], [0.5, 0.5, 0.5], None, 123, [True, 0.5]):
+            meta = dict(imported.pixel_geometry, pixel_spacing={"status": "present", "values_mm": bad_values, "raw": "bad"})
+            with self.subTest(bad_values=bad_values):
+                cal = calibration_from_metadata(source, meta)
+                self.assertEqual((cal["status"], cal["reason"]), ("unverified", "pixel_spacing_invalid"))
+                self.assertIsNone(cal["row_spacing_mm"])
+                self.assertIsNone(cal["column_spacing_mm"])
+
     def test_forged_calibrations_are_rejected(self):
         good = synthetic_calibration(ref(), 0.5, 0.8)
         forged = (

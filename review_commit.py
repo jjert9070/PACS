@@ -28,8 +28,11 @@ def review_commit(project_id, session, snapshot, expected_version, operation_id,
         if len(canonical.encode("utf-8")) > 60000:
             raise ValueError()
         frozen = json.loads(canonical)
+        source_ref_json = json.dumps(frozen.get("source_ref"), sort_keys=True, ensure_ascii=False)
+        if len(source_ref_json.encode("utf-8")) > 4096:
+            raise ValueError()
     except (ValueError, TypeError, UnicodeError):
-        raise ValueError("검토 기록은 60,000바이트 이하의 유한한 JSON이어야 합니다.") from None
+        raise ValueError("검토 기록은 60,000바이트 이하, 원본 참조는 4,096바이트 이하의 유한한 JSON이어야 합니다.") from None
     request = json.dumps({"snapshot": frozen, "expected_version": expected_version},
                          sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     values = {
@@ -39,7 +42,7 @@ def review_commit(project_id, session, snapshot, expected_version, operation_id,
         "revision": revision,
         "request_hash": sha256(request.encode("utf-8")).hexdigest(),
         "snapshot_json": canonical,
-        "source_ref_json": json.dumps(frozen.get("source_ref"), sort_keys=True, ensure_ascii=False),
+        "source_ref_json": source_ref_json,
     }
     fields = {key: {"integerValue": str(value)} if type(value) is int else {"stringValue": value}
               for key, value in values.items()}

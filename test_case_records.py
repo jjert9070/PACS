@@ -100,6 +100,11 @@ class CaseRecordTests(unittest.TestCase):
                 self.save(processing=processing)
         with self.assertRaises(ValueError):
             self.save(source=replace(self.source, source_id="0" * 64))
+        oversized_utf8 = ProcessingRecord(
+            self.source.source_id, "test", "1", {"note": "가" * 21000}, self.source.image,
+        )
+        with self.assertRaises(ValueError):
+            self.save(processing=oversized_utf8)
         self.assertFalse(self.commits)
 
     def test_foreign_owner_expiry_and_corrupt_original_fail_closed(self):

@@ -49,3 +49,13 @@ class CoordinatesTests(unittest.TestCase):
                             ([0, 0, 1, float("inf")], [0, 0]), ([0, 0, 10, 10], [0, 0])):
             with self.assertRaises(ValueError):
                 original_pixel(point, rect, ViewTransform((0, 0, 9, 7)))
+
+    def test_ieee754_upper_boundary_stays_inside_crop_for_all_orientations(self):
+        import math
+        for left, width, rw in ((0.3, 0.7, 1), (0.3, 0.7, 7), (13.7, 17.3, 64), (100.3, 511.7, 512)):
+            x_edge = math.nextafter(left + width, -math.inf)
+            y_edge = math.nextafter(left + width, -math.inf)
+            for turns, fh, fv in itertools.product(range(4), (False, True), (False, True)):
+                transform = ViewTransform((2, 3, 2 + rw, 3 + rw), turns, fh, fv)
+                px, py = original_pixel((x_edge, y_edge), (left, left, width, width), transform)
+                self.assertTrue(2 <= px < 2 + rw and 3 <= py < 3 + rw, (left, width, rw, turns, fh, fv, px, py))

@@ -224,6 +224,11 @@ def _validate_window(center: float | None, width: float | None) -> None:
 
 
 def _window(ds) -> tuple[float | None, float | None]:
+    if "VOILUTSequence" in ds and ds.get("VOILUTSequence"):
+        raise DicomUnsupportedError("VOI LUT Sequence는 이번 단계에서 지원하지 않습니다. LINEAR Window Center/Width만 지원합니다.")
+    presentation_lut_shape = _text(ds, "PresentationLUTShape", required=False)
+    if presentation_lut_shape and presentation_lut_shape != "IDENTITY":
+        raise DicomUnsupportedError("지원하지 않는 Presentation LUT Shape입니다. 이번 단계는 IDENTITY만 지원합니다.")
     function = _text(ds, "VOILUTFunction", required=False) or "LINEAR"
     if function != "LINEAR":
         raise DicomUnsupportedError("지원하지 않는 VOI LUT Function입니다. 이번 단계는 LINEAR만 지원합니다.")
@@ -341,7 +346,7 @@ def _inspect_dicom(data: bytes):
     frames = _integer(ds, "NumberOfFrames") if "NumberOfFrames" in ds else 1
     if frames != 1:
         raise DicomUnsupportedError(f"프레임이 {frames}개인 영상입니다. 이번 단계는 단일 프레임만 지원합니다.")
-    for keyword in ("Rows", "Columns", "BitsAllocated", "BitsStored", "PixelRepresentation",
+    for keyword in ("Rows", "Columns", "BitsAllocated", "BitsStored", "HighBit", "PixelRepresentation",
                     "SamplesPerPixel", "PhotometricInterpretation", "PixelData"):
         if keyword not in ds:
             raise DicomMissingTagError(f"필수 정보가 없습니다: {keyword}")
@@ -352,10 +357,16 @@ def _inspect_dicom(data: bytes):
                                     f"채널 {samples}개). 컬러 DICOM은 이번 단계 범위가 아닙니다.")
     rows, columns = _integer(ds, "Rows"), _integer(ds, "Columns")
     allocated, stored = _integer(ds, "BitsAllocated"), _integer(ds, "BitsStored")
+    high_bit = _integer(ds, "HighBit")
     representation = _integer(ds, "PixelRepresentation")
     if allocated not in (8, 16) or not 1 <= stored <= allocated or representation not in (0, 1):
         raise DicomUnsupportedError(f"지원하지 않는 픽셀 형식입니다 (할당 {allocated}비트, 저장 {stored}비트, "
                                     f"부호 {representation}). 8 또는 16비트 정수만 지원합니다.")
+    if not stored - 1 <= high_bit < allocated:
+        raise DicomInvalidValueError(f"HighBit 값({high_bit})이 저장 비트({stored})와 할당 비트({allocated}) 범위에 맞지 않습니다.")
+    if high_bit != stored - 1:
+        raise DicomUnsupportedError(f"지원하지 않는 비트 정렬입니다 (저장 {stored}비트, HighBit {high_bit}). "
+                                    "하위 비트 정렬(HighBit = BitsStored - 1)만 지원합니다.")
     if rows < 1 or columns < 1 or rows * columns > MAX_PIXELS:
         raise DicomUnsupportedError("영상 크기는 1픽셀 이상, 2,000만 픽셀 이하여야 합니다.")
     expected = rows * columns * allocated // 8
@@ -373,6 +384,8 @@ def _inspect_dicom(data: bytes):
         raise DicomCorruptError("픽셀 배열 크기가 Rows/Columns와 다릅니다.")
     stored_pixels.setflags(write=False)
 
+    if "ModalityLUTSequence" in ds and ds.get("ModalityLUTSequence"):
+        raise DicomUnsupportedError("Modality LUT Sequence는 이번 단계에서 지원하지 않습니다. 선형 Rescale Slope/Intercept만 지원합니다.")
     slope = _number(ds, "RescaleSlope", 1.0)
     intercept = _number(ds, "RescaleIntercept", 0.0)
     if slope == 0:
