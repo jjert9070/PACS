@@ -16,3 +16,6 @@ __pycache__/
 /verification/frontend/*/live-dicom/
 /verification/frontend-build-qa.log
 /verification/frontend-format.log
+
+/manuals_local/
+/firebase-debug.log
