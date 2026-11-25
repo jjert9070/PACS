@@ -1782,3 +1782,99 @@ dialog > header button {
   gap: 6px;
   margin-top: 6px;
 }
+
+.scout-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed rgba(56, 189, 248, 0.85);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.scout-line span {
+  position: absolute;
+  right: 6px;
+  top: -16px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(15, 23, 42, 0.82);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.loupe-lens {
+  position: absolute;
+  width: 144px;
+  height: 144px;
+  border-radius: 50%;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.clip-controls {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: rgba(2, 6, 23, 0.78);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  z-index: 10;
+}
+
+.clip-controls label {
+  display: flex;
+  flex-direction: column;
+  font-size: 10px;
+  color: #cbd5e1;
+  gap: 2px;
+}
+
+.clip-controls input[type="range"] {
+  width: 100%;
+  position: static;
+}
+
+.key-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.tag-table-wrap {
+  max-height: 55vh;
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid #334155;
+  border-radius: 6px;
+}
+
+.tag-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.tag-table th,
+.tag-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #1e293b;
+  text-align: left;
+  word-break: break-word;
+}
+
+.tag-table th {
+  position: sticky;
+  top: 0;
+  background: #0f172a;
+  color: #94a3b8;
+}

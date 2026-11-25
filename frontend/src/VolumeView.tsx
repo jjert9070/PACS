@@ -28,6 +28,7 @@ async function vtk() {
     import("@kitware/vtk.js/Rendering/Core/ColorTransferFunction"),
     import("@kitware/vtk.js/Common/DataModel/PiecewiseFunction"),
     import("@kitware/vtk.js/Common/DataModel/PolyData"),
+    import("@kitware/vtk.js/Common/DataModel/Plane"),
     import("@kitware/vtk.js/Rendering/Core/Mapper"),
     import("@kitware/vtk.js/Rendering/Core/Actor"),
   ]);
@@ -47,13 +48,15 @@ export function VolumeView({
 }) {
   const rootRef = useRef<HTMLElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
-    views = useRef<any[]>([]);
+    views = useRef<any[]>([]),
+    clipPlanesRef = useRef<any[]>([]);
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
     [loading, setLoading] = useState(true),
     [fallback, setFallback] = useState(false),
     [failed, setFailed] = useState(""),
     [retry, setRetry] = useState(0),
     [indices, setIndices] = useState([0, 0, 0]),
+    [clipRatio, setClipRatio] = useState<[number, number, number]>([1, 1, 1]),
     [threshold, setThreshold] = useState(""),
     [requestThreshold, setRequestThreshold] = useState<number | undefined>(),
     [renderMode, setRenderMode] = useState("volume"),
@@ -129,6 +132,7 @@ export function VolumeView({
           Color,
           Opacity,
           PolyData,
+          Plane,
           Mapper,
           Actor,
         ] = await vtk();
@@ -222,6 +226,24 @@ export function VolumeView({
             const mapper = VolumeMapper.newInstance();
             mapper.setInputData(image);
             mapper.setSampleDistance(Math.min(...p.spacing) / 2);
+            const b = volumeBounds(p);
+            const planes = [0, 1, 2].map((axis) => {
+              const plane = Plane.newInstance();
+              const normal = [0, 0, 0];
+              normal[axis] = -1;
+              const origin = [
+                (b[0][0] + b[0][1]) / 2,
+                (b[1][0] + b[1][1]) / 2,
+                (b[2][0] + b[2][1]) / 2,
+              ];
+              origin[axis] =
+                b[axis][0] + (b[axis][1] - b[axis][0]) * clipRatio[axis];
+              plane.setNormal(normal);
+              plane.setOrigin(origin);
+              mapper.addClippingPlane(plane);
+              return plane;
+            });
+            clipPlanesRef.current = planes;
             const actor = Volume.newInstance();
             actor.setMapper(mapper);
             const color = Color.newInstance(),
@@ -236,6 +258,8 @@ export function VolumeView({
             actor.getProperty().setShade(transfer.shade);
             renderer.addVolume(actor);
             cleanups.push(() => {
+              planes.forEach((pl) => pl.delete());
+              clipPlanesRef.current = [];
               actor.delete();
               mapper.delete();
               color.delete();
@@ -629,12 +653,57 @@ export function VolumeView({
                   max={bounds[i][1]}
                   step={Math.min(...bundle.vtk_image_data.spacing)}
                   value={indices[i]}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextVal = Number(e.target.value);
+                    const v = views.current[i];
+                    if (v?.mapper && v?.rw) {
+                      v.mapper.setSlice(nextVal);
+                      v.rw.getRenderWindow().render();
+                    }
                     setIndices((old) =>
-                      old.map((v, j) => (j === i ? Number(e.target.value) : v)),
-                    )
-                  }
+                      old.map((val, j) => (j === i ? nextVal : val)),
+                    );
+                  }}
                 />
+              )}
+              {i === 3 && renderMode === "volume" && bounds && (
+                <div className="clip-controls" aria-label="3D 클리핑 박스">
+                  {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
+                    <label key={axisLabel}>
+                      Crop {axisLabel}
+                      <input
+                        aria-label={`3D 클리핑 ${axisLabel}`}
+                        type="range"
+                        min={0.05}
+                        max={1}
+                        step={0.01}
+                        value={clipRatio[axis]}
+                        onChange={(e) => {
+                          const r = Number(e.target.value);
+                          const pl = clipPlanesRef.current[axis];
+                          const v3 = views.current[3];
+                          if (pl && v3?.rw) {
+                            const origin = [
+                              (bounds[0][0] + bounds[0][1]) / 2,
+                              (bounds[1][0] + bounds[1][1]) / 2,
+                              (bounds[2][0] + bounds[2][1]) / 2,
+                            ];
+                            origin[axis] =
+                              bounds[axis][0] +
+                              (bounds[axis][1] - bounds[axis][0]) * r;
+                            pl.setOrigin(origin);
+                            v3.rw.getRenderWindow().render();
+                          }
+                          setClipRatio((old) => {
+                            const next: [number, number, number] = [...old];
+                            next[axis] = r;
+                            return next;
+                          });
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
               )}
             </div>
           ))}

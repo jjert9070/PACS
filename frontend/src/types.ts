@@ -80,6 +80,31 @@ export type DrawingOverlay =
       point: Point;
       text: string;
       color: string;
+    }
+  | {
+      id: string;
+      kind: "arrow";
+      points: [Point, Point];
+      text: string;
+      color: string;
+    }
+  | {
+      id: string;
+      kind: "cobb";
+      points: [Point, Point, Point, Point];
+      degrees: number;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "ctr";
+      points: [Point, Point, Point, Point];
+      heartPx: number;
+      thoraxPx: number;
+      ratio: number;
+      color: string;
+      label: string;
     };
 export type View = {
   zoom: number;
@@ -153,6 +178,7 @@ export type FrameDraft = {
   ref: SourceRef;
   annotations: Annotation[];
   drawings?: DrawingOverlay[];
+  keyImage?: boolean;
   reviewId: string;
   version: string | null;
   revision: number;
@@ -241,12 +267,17 @@ export type Tool =
   | "zoom"
   | "pan"
   | "rotate"
+  | "loupe"
   | "line"
   | "rectangle"
   | "ellipse"
   | "angle"
+  | "cobb"
+  | "ctr"
+  | "arrow"
   | "pen"
   | "note"
+  | "eraser"
   | "profile"
   | "crosshair";
 export type VtkImagePayload = {

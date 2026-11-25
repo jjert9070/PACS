@@ -116,3 +116,21 @@ it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coo
   expect(projected.pointCoords[2]).toBeCloseTo(12.5, 5);
   expect(projected.lineCoords.length).toBe(9);
 });
+
+import { computeCobbDegrees, computeCtrRatio } from "../model";
+import { hangingProtocolFor } from "../clinicalTools";
+
+it("computes Cobb angle, cardiothoracic ratio (CTR), and Hanging Protocol rules", () => {
+  expect(computeCobbDegrees([0, 0], [10, 0], [0, 0], [0, 10])).toBe(90);
+  expect(computeCobbDegrees([0, 0], [10, 0], [0, 5], [10, 5])).toBe(0);
+  const ctr = computeCtrRatio([100, 200], [220, 200], [50, 200], [300, 200]);
+  expect(ctr.heartPx).toBe(120);
+  expect(ctr.thoraxPx).toBe(250);
+  expect(ctr.ratio).toBe(0.48);
+  const hpCt = hangingProtocolFor("CT", true);
+  expect(hpCt.layout).toBe("1x2");
+  expect(hpCt.presetIndex).toBe(0);
+  const hpCr = hangingProtocolFor("CR", false);
+  expect(hpCr.layout).toBe("1x1");
+  expect(hpCr.presetIndex).toBe(1);
+});

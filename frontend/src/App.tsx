@@ -7,13 +7,18 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
+  ArrowUpRight,
   Camera,
   ChevronDown,
   Circle,
   Compass,
   Contrast,
+  Download,
+  Eraser,
+  FileCode2,
   FileText,
   Hand,
+  HeartPulse,
   LayoutGrid,
   LogOut,
   Maximize,
@@ -22,16 +27,28 @@ import {
   PanelRightClose,
   PenTool,
   Play,
+  Redo2,
   RotateCw,
   Ruler,
   Save,
   ScanLine,
+  Search,
+  Sparkles,
   Square,
+  Star,
   Type,
+  Undo2,
   X,
   ZoomIn,
 } from "lucide-react";
 import { captureElementSnapshot } from "./snapshot";
+import {
+  exportMeasurementsCsv,
+  exportStructuredReportJson,
+  hangingProtocolFor,
+  parseDicomTags,
+  type DicomTagEntry,
+} from "./clinicalTools";
 import {
   ApiClient,
   ApiError,
@@ -122,8 +139,18 @@ export default function App() {
     [rightTab, setRightTab] = useState("report"),
     [rightVisible, setRightVisible] = useState(true),
     [overlays, setOverlays] = useState(true),
+    [scoutEnabled, setScoutEnabled] = useState(true),
     [cine, setCine] = useState(false),
     [linked, setLinked] = useState(false);
+  const [dicomTags, setDicomTags] = useState<DicomTagEntry[]>([]),
+    [tagFilter, setTagFilter] = useState(""),
+    [keyOnly, setKeyOnly] = useState(false);
+  const undoStack = useRef<
+      Record<string, { annotations: Annotation[]; drawings: DrawingOverlay[] }[]>
+    >({}),
+    redoStack = useRef<
+      Record<string, { annotations: Annotation[]; drawings: DrawingOverlay[] }[]>
+    >({});
   const [dialog, setDialog] = useState(""),
     [openMenu, setOpenMenu] = useState(""),
     [adminTab, setAdminTab] = useState("audit"),
@@ -682,6 +709,7 @@ export default function App() {
           calibration: result.calibration,
           measurement: result.measurement,
         } as Annotation;
+        pushHistory(frame);
         updateFrame(key, (f) => ({
           ...f,
           annotations: [...f.annotations, annotation],
@@ -691,21 +719,119 @@ export default function App() {
       fail(error);
     }
   }
+  function pushHistory(target: FrameDraft) {
+    const k = refKey(target.ref);
+    const list = undoStack.current[k] || [];
+    undoStack.current[k] = [
+      ...list.slice(-24),
+      {
+        annotations: structuredClone(target.annotations),
+        drawings: structuredClone(target.drawings || []),
+      },
+    ];
+    redoStack.current[k] = [];
+  }
+  function undoFrame() {
+    if (!frame) return;
+    const k = refKey(frame.ref);
+    const list = undoStack.current[k];
+    if (!list?.length) return;
+    const prev = list.pop()!;
+    redoStack.current[k] = [
+      ...(redoStack.current[k] || []).slice(-24),
+      {
+        annotations: structuredClone(frame.annotations),
+        drawings: structuredClone(frame.drawings || []),
+      },
+    ];
+    updateFrame(k, (f) => ({
+      ...f,
+      annotations: prev.annotations,
+      drawings: prev.drawings,
+    }));
+  }
+  function redoFrame() {
+    if (!frame) return;
+    const k = refKey(frame.ref);
+    const list = redoStack.current[k];
+    if (!list?.length) return;
+    const next = list.pop()!;
+    undoStack.current[k] = [
+      ...(undoStack.current[k] || []).slice(-24),
+      {
+        annotations: structuredClone(frame.annotations),
+        drawings: structuredClone(frame.drawings || []),
+      },
+    ];
+    updateFrame(k, (f) => ({
+      ...f,
+      annotations: next.annotations,
+      drawings: next.drawings,
+    }));
+  }
   function addDrawing(drawing: DrawingOverlay) {
     if (!frame) return;
+    pushHistory(frame);
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
       drawings: [...(f.drawings || []), drawing],
     }));
   }
-  function removeAnnotation() {
-    if (!pane || !frame || !pane.selected) return;
-    const selected = pane.selected;
+  function eraseById(targetId: string) {
+    if (!frame) return;
+    pushHistory(frame);
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
-      annotations: f.annotations.filter((a) => a.annotation_id !== selected),
-      drawings: (f.drawings || []).filter((d) => d.id !== selected),
+      annotations: f.annotations.filter((a) => a.annotation_id !== targetId),
+      drawings: (f.drawings || []).filter((d) => d.id !== targetId),
     }));
+    setPanes((old) =>
+      old.map((p, i) =>
+        p && i === active && p.selected === targetId
+          ? { ...p, selected: null }
+          : p,
+      ),
+    );
+  }
+  function removeAnnotation() {
+    if (!pane || !frame || !pane.selected) return;
+    eraseById(pane.selected);
+  }
+  function toggleKeyImage() {
+    if (!frame) return;
+    const next = !frame.keyImage;
+    updateFrame(refKey(frame.ref), (f) => ({ ...f, keyImage: next }));
+    setNotice(
+      next
+        ? `프레임 ${frame.ref.frame_index + 1}을 Key Image로 즐겨찾기했습니다.`
+        : `프레임 ${frame.ref.frame_index + 1}의 Key Image 표시를 해제했습니다.`,
+    );
+  }
+  async function openTagInspector() {
+    if (!pane) return;
+    setTagFilter("");
+    setDialog("tags");
+    try {
+      const parsed = await parseDicomTags(pane.source.blob);
+      setDicomTags(parsed);
+    } catch {
+      setDicomTags(
+        Object.entries(pane.source.metadata).map(([k, v]) => ({
+          tag: "META",
+          name: k,
+          vr: "LO",
+          value: String(v || "-"),
+        })),
+      );
+    }
+  }
+  function applyHangingProtocol() {
+    if (!pane) return;
+    const hp = hangingProtocolFor(pane.source.modality, Boolean(prior?.length));
+    setMode("stack");
+    setLayout(hp.layout);
+    if (hp.presetIndex !== null) preset(hp.presetIndex);
+    setNotice(`${hp.label} 적용 완료`);
   }
   async function takeSnapshot() {
     if (!pane) return;
@@ -1002,17 +1128,34 @@ export default function App() {
       if (target.closest('input,textarea,select,[contenteditable="true"]'))
         return;
       const k = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && k === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redoFrame();
+        else undoFrame();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && k === "y") {
+        event.preventDefault();
+        redoFrame();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const tools: Record<string, Tool> = {
         w: "window",
         z: "zoom",
         p: "pan",
         o: "rotate",
+        m: "loupe",
         l: "line",
         r: "rectangle",
         e: "ellipse",
         a: "angle",
+        c: "cobb",
+        k: "ctr",
+        g: "arrow",
         f: "pen",
         t: "note",
+        x: "eraser",
         h: "profile",
         v: "select",
       };
@@ -1036,16 +1179,22 @@ export default function App() {
     ["zoom", "확대", ZoomIn],
     ["pan", "이동", Hand],
     ["rotate", "회전", RotateCw],
+    ["loupe", "돋보기", Search],
     ["line", "선/길이", Ruler],
     ["rectangle", "사각형", Square],
     ["ellipse", "원/타원", Circle],
     ["angle", "각도기", Compass],
+    ["cobb", "Cobb", ScanLine],
+    ["ctr", "심흉비", HeartPulse],
+    ["arrow", "화살표", ArrowUpRight],
     ["pen", "펜", PenTool],
     ["note", "메모", Type],
+    ["eraser", "지우개", Eraser],
     ["profile", "프로파일", Activity],
   ] as const;
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
+    pushHistory(frame);
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
       annotations: [],
@@ -1068,6 +1217,16 @@ export default function App() {
         run: () => void exportDicom(),
       },
       {
+        label: "측정값 CSV 내보내기",
+        disabled: !pane,
+        run: () => pane && exportMeasurementsCsv(pane),
+      },
+      {
+        label: "구조화 보고서 JSON (SR) 내보내기",
+        disabled: !pane,
+        run: () => pane && exportStructuredReportJson(pane),
+      },
+      {
         label: "검사 목록으로 이동",
         run: () => protect("검사 목록으로 이동할까요?", clearWorkspace),
       },
@@ -1075,9 +1234,24 @@ export default function App() {
     ],
     편집: [
       {
+        label: "실행 취소 (Ctrl+Z)",
+        disabled: !frame,
+        run: () => undoFrame(),
+      },
+      {
+        label: "다시 실행 (Ctrl+Y)",
+        disabled: !frame,
+        run: () => redoFrame(),
+      },
+      {
         label: "선택 도구 (V)",
         disabled: !pane,
         run: () => setTool("select"),
+      },
+      {
+        label: "지우개 도구 (X)",
+        disabled: !pane,
+        run: () => setTool("eraser"),
       },
       {
         label: "선택한 주석 삭제 (Delete)",
@@ -1086,7 +1260,7 @@ export default function App() {
       },
       {
         label: "현재 프레임 주석 전체 초기화",
-        disabled: !frame?.annotations.length,
+        disabled: !frame?.annotations.length && !frame?.drawings?.length,
         run: () => clearAllFrameAnnotations(),
       },
     ],
@@ -1094,6 +1268,20 @@ export default function App() {
       {
         label: overlays ? "4코너 오버레이 숨기기" : "4코너 오버레이 표시",
         run: () => setOverlays((n) => !n),
+      },
+      {
+        label: scoutEnabled ? "기준선 (Scout) 숨기기" : "기준선 (Scout) 표시",
+        run: () => setScoutEnabled((n) => !n),
+      },
+      {
+        label: "DICOM 태그 인스펙터 열기",
+        disabled: !pane,
+        run: () => void openTagInspector(),
+      },
+      {
+        label: "Hanging Protocol 자동 배치 적용",
+        disabled: !pane,
+        run: () => applyHangingProtocol(),
       },
       {
         label: rightVisible ? "우측 패널 닫기" : "우측 패널 열기",
@@ -1112,6 +1300,7 @@ export default function App() {
       { label: "확대 (Z)", disabled: !pane, run: () => setTool("zoom") },
       { label: "이동 (P)", disabled: !pane, run: () => setTool("pan") },
       { label: "자유 회전 (O)", disabled: !pane, run: () => setTool("rotate") },
+      { label: "돋보기 (M)", disabled: !pane, run: () => setTool("loupe") },
       { label: "선/길이 계측 (L)", disabled: !pane, run: () => setTool("line") },
       {
         label: "사각형 ROI (R)",
@@ -1124,8 +1313,12 @@ export default function App() {
         run: () => setTool("ellipse"),
       },
       { label: "각도기 (A)", disabled: !pane, run: () => setTool("angle") },
+      { label: "Cobb 각도기 (C)", disabled: !pane, run: () => setTool("cobb") },
+      { label: "심흉비 CTR (K)", disabled: !pane, run: () => setTool("ctr") },
+      { label: "화살표 주석 (G)", disabled: !pane, run: () => setTool("arrow") },
       { label: "펜 그리기 (F)", disabled: !pane, run: () => setTool("pen") },
       { label: "직접 메모 (T)", disabled: !pane, run: () => setTool("note") },
+      { label: "지우개 (X)", disabled: !pane, run: () => setTool("eraser") },
       {
         label: "선 HU 프로파일 (H)",
         disabled: !pane,
@@ -1383,6 +1576,34 @@ export default function App() {
               >
                 <Play size={14} />
                 {cine ? "정지" : "Cine"}
+              </button>
+              <button
+                title="실행 취소 (Ctrl+Z)"
+                disabled={!frame}
+                onClick={undoFrame}
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                title="다시 실행 (Ctrl+Y)"
+                disabled={!frame}
+                onClick={redoFrame}
+              >
+                <Redo2 size={14} />
+              </button>
+              <button
+                disabled={!frame}
+                aria-pressed={Boolean(frame?.keyImage)}
+                className={frame?.keyImage ? "selected" : ""}
+                onClick={toggleKeyImage}
+              >
+                <Star size={14} /> Key
+              </button>
+              <button disabled={!pane} onClick={() => void openTagInspector()}>
+                <FileCode2 size={14} /> 태그
+              </button>
+              <button disabled={!pane} onClick={applyHangingProtocol}>
+                <Sparkles size={14} /> Hanging
               </button>
               <button disabled={!pane} onClick={() => void takeSnapshot()}>
                 <Camera size={14} /> 스냅샷
@@ -1837,6 +2058,15 @@ export default function App() {
                         tool={tool}
                         api={api}
                         overlays={overlays}
+                        scoutRatio={
+                          scoutEnabled &&
+                          count > 1 &&
+                          index !== active &&
+                          pane &&
+                          pane.source.frameCount > 1
+                            ? pane.frame / (pane.source.frameCount - 1)
+                            : null
+                        }
                         onActive={() => {
                           setActive(index);
                           setCine(false);
@@ -1850,6 +2080,9 @@ export default function App() {
                         }}
                         onDrawing={(drawing) => {
                           if (index === active) addDrawing(drawing);
+                        }}
+                        onErase={(targetId) => {
+                          if (index === active) eraseById(targetId);
                         }}
                         onSelect={(selected) =>
                           setPanes((old) =>
@@ -2082,9 +2315,11 @@ export default function App() {
                               [Im {frameIndex + 1}]{" "}
                               {d.kind === "note"
                                 ? `메모: ${d.text}`
-                                : d.kind === "angle"
-                                  ? `각도기 ${d.degrees}°`
-                                  : d.label}{" "}
+                                : d.kind === "arrow"
+                                  ? `화살표: ${d.text}`
+                                  : d.kind === "angle"
+                                    ? `각도기 ${d.degrees}°`
+                                    : d.label}{" "}
                               (화면 주석)
                             </button>
                           </article>
@@ -2092,7 +2327,36 @@ export default function App() {
                       </div>
                     );
                   })()}
-                  <div className="actions">
+                  {(() => {
+                    const keyFrames = Object.values(pane!.frames)
+                      .filter((f) => f.keyImage)
+                      .sort((a, b) => a.ref.frame_index - b.ref.frame_index);
+                    return (
+                      <div className="key-strip">
+                        <button
+                          type="button"
+                          className={keyOnly ? "preset-pill active" : "preset-pill"}
+                          onClick={() => setKeyOnly((v) => !v)}
+                        >
+                          ★ Key Image ({keyFrames.length})
+                        </button>
+                        {keyFrames.map((kf) => (
+                          <button
+                            key={kf.ref.frame_index}
+                            type="button"
+                            className="preset-pill"
+                            onClick={() => {
+                              setMode("stack");
+                              frameChange(active, kf.ref.frame_index);
+                            }}
+                          >
+                            Im {kf.ref.frame_index + 1}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  <div className="actions wrap">
                     <button disabled={!pane?.selected} onClick={removeAnnotation}>
                       선택한 주석 삭제
                     </button>
@@ -2104,6 +2368,20 @@ export default function App() {
                       onClick={clearAllFrameAnnotations}
                     >
                       현재 프레임 전체 초기화
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!pane}
+                      onClick={() => pane && exportMeasurementsCsv(pane)}
+                    >
+                      <Download size={13} /> CSV
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!pane}
+                      onClick={() => pane && exportStructuredReportJson(pane)}
+                    >
+                      <Download size={13} /> SR JSON
                     </button>
                   </div>
                   {profile && profileRef === refKey(frame.ref) && (
@@ -2202,6 +2480,52 @@ export default function App() {
         />
       )}
       {dialog === "help" && <Help onClose={() => setDialog("")} />}
+      {dialog === "tags" && (
+        <Dialog title="DICOM 태그 인스펙터" onClose={() => setDialog("")}>
+          <label>
+            태그 또는 키워드 검색
+            <input
+              autoFocus
+              placeholder="예: 0028,0030 또는 PixelSpacing, Modality"
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+            />
+          </label>
+          <div className="tag-table-wrap">
+            <table className="tag-table">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Keyword</th>
+                  <th>VR</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dicomTags
+                  .filter((t) => {
+                    const q = tagFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      t.tag.toLowerCase().includes(q) ||
+                      t.name.toLowerCase().includes(q) ||
+                      t.value.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 200)
+                  .map((t) => (
+                    <tr key={t.tag}>
+                      <td><code>{t.tag}</code></td>
+                      <td>{t.name}</td>
+                      <td>{t.vr}</td>
+                      <td>{t.value}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </Dialog>
+      )}
       {dialog === "prior" && (
         <Dialog title="같은 환자의 다른 검사" onClose={() => setDialog("")}>
           <p>

@@ -271,6 +271,12 @@ export function projectFrameOverlaysTo3D(
         pushMarker(d.points[1], k);
       } else if (d.kind === "note") {
         pushMarker(d.point, k);
+      } else if (d.kind === "arrow") {
+        pushPolyline(d.points, k, false);
+        pushMarker(d.points[1], k);
+      } else if (d.kind === "cobb" || d.kind === "ctr") {
+        pushPolyline([d.points[0], d.points[1]], k, false);
+        pushPolyline([d.points[2], d.points[3]], k, false);
       } else if (d.kind === "ellipse") {
         const [x0, y0, x1, y1] = d.bounds;
         const cx = (x0 + x1) / 2;

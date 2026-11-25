@@ -41,6 +41,38 @@ export function computeAngleDegrees(a: Point, vertex: Point, b: Point): number {
   const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
   return Math.round(((Math.acos(cos) * 180) / Math.PI) * 10) / 10;
 }
+export function computeCobbDegrees(
+  p1: Point,
+  p2: Point,
+  p3: Point,
+  p4: Point,
+): number {
+  const v1x = p2[0] - p1[0];
+  const v1y = p2[1] - p1[1];
+  const v2x = p4[0] - p3[0];
+  const v2y = p4[1] - p3[1];
+  const m1 = Math.hypot(v1x, v1y);
+  const m2 = Math.hypot(v2x, v2y);
+  if (m1 === 0 || m2 === 0) return 0;
+  const cos = Math.max(
+    -1,
+    Math.min(1, Math.abs(v1x * v2x + v1y * v2y) / (m1 * m2)),
+  );
+  return Math.round(((Math.acos(cos) * 180) / Math.PI) * 10) / 10;
+}
+export function computeCtrRatio(
+  h1: Point,
+  h2: Point,
+  t1: Point,
+  t2: Point,
+): { heartPx: number; thoraxPx: number; ratio: number } {
+  const heartPx = Math.round(Math.hypot(h2[0] - h1[0], h2[1] - h1[1]) * 10) / 10;
+  const thoraxPx =
+    Math.round(Math.hypot(t2[0] - t1[0], t2[1] - t1[1]) * 10) / 10;
+  const ratio =
+    thoraxPx > 0 ? Math.round((heartPx / thoraxPx) * 1000) / 1000 : 0;
+  return { heartPx, thoraxPx, ratio };
+}
 export function samePatient(a: SourceRef, b: SourceRef) {
   return ["owner_uid", "project_id", "patient_issuer", "patient_id"].every(
     (key) => a[key as keyof SourceRef] === b[key as keyof SourceRef],
@@ -372,6 +404,7 @@ export class DraftStore {
       pending: report.pending,
       annotations: annotations ?? old?.annotations,
       drawings: reviewFrame?.drawings ?? old?.drawings ?? [],
+      keyImage: reviewFrame?.keyImage ?? old?.keyImage ?? false,
       annotationBaseline: annotationBaseline ?? old?.annotationBaseline,
       review: reviewFrame
         ? {
@@ -494,6 +527,7 @@ export class DraftStore {
         ...reviewPatch,
         annotations,
         drawings: Array.isArray(data.drawings) ? data.drawings : [],
+        keyImage: Boolean(data.keyImage),
         baseline:
           typeof data.annotationBaseline === "string"
             ? data.annotationBaseline

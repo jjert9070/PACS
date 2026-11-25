@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiClient, query, seriesPath } from "./api";
-import { computeAngleDegrees, geometryFor, id, pointInImage } from "./model";
+import {
+  computeAngleDegrees,
+  computeCobbDegrees,
+  computeCtrRatio,
+  geometryFor,
+  id,
+  pointInImage,
+} from "./model";
 import { orientationLabels } from "./orientation";
 import type {
   Annotation,
@@ -46,12 +53,14 @@ export function Viewport({
   tool,
   api,
   overlays,
+  scoutRatio,
   onActive,
   onFrame,
   onView,
   onGeometry,
   onDrawing,
   onSelect,
+  onErase,
   onError,
 }: {
   pane: Pane;
@@ -59,16 +68,19 @@ export function Viewport({
   tool: Tool;
   api: ApiClient;
   overlays: boolean;
+  scoutRatio?: number | null;
   onActive: () => void;
   onFrame: (frame: number) => void;
   onView: (view: View) => void;
   onGeometry: (geometry: Geometry, profile: boolean) => void;
   onDrawing?: (drawing: DrawingOverlay) => void;
   onSelect: (id: string) => void;
+  onErase?: (id: string) => void;
   onError: (text: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
-    wrapper = useRef<HTMLDivElement>(null);
+    wrapper = useRef<HTMLDivElement>(null),
+    loupeCanvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<any>(null),
     runtime = useRef<any>(null);
   const current = useRef({
@@ -79,6 +91,7 @@ export function Viewport({
     onView,
     onFrame,
     onSelect,
+    onErase,
   });
   current.current = {
     pane,
@@ -88,6 +101,7 @@ export function Viewport({
     onView,
     onFrame,
     onSelect,
+    onErase,
   };
   const [status, setStatus] = useState<
     "loading" | "ready" | "fallback" | "failed"
@@ -97,6 +111,14 @@ export function Viewport({
     [penDraft, setPenDraft] = useState<Point[] | null>(null),
     [angleDraft, setAngleDraft] = useState<Point[]>([]),
     [angleHover, setAngleHover] = useState<Point | null>(null),
+    [quadDraft, setQuadDraft] = useState<Point[]>([]),
+    [quadHover, setQuadHover] = useState<Point | null>(null),
+    [probe, setProbe] = useState<{
+      x: number;
+      y: number;
+      value: number | null;
+    } | null>(null),
+    [loupePos, setLoupePos] = useState<Point | null>(null),
     [noteDraft, setNoteDraft] = useState<{
       point: Point;
       screen: Point;
@@ -276,14 +298,21 @@ export function Viewport({
     setPenDraft(null);
     setAngleDraft([]);
     setAngleHover(null);
+    setQuadDraft([]);
+    setQuadHover(null);
     setNoteDraft(null);
-    setDisplayedFrame(null);
+    if (status !== "ready") setDisplayedFrame(null);
   }, [frameKey]);
   useEffect(() => {
     if (tool !== "angle") {
       setAngleDraft([]);
       setAngleHover(null);
     }
+    if (tool !== "cobb" && tool !== "ctr") {
+      setQuadDraft([]);
+      setQuadHover(null);
+    }
+    if (tool !== "loupe") setLoupePos(null);
     if (tool !== "note") setNoteDraft(null);
   }, [tool]);
   useEffect(() => {
@@ -437,6 +466,100 @@ export function Viewport({
       return [-10000, -10000];
     }
   };
+  const samplePixelValue = (pt: Point): number | null => {
+    try {
+      const vp = viewport.current;
+      if (!vp || status !== "ready" || processed) return null;
+      const imgData = vp.getImageData()?.imageData;
+      const scalars = imgData?.getPointData()?.getScalars()?.getData();
+      const dims = imgData?.getDimensions?.();
+      if (!scalars || !dims || dims.length < 2) return null;
+      const idx = pt[1] * dims[0] + pt[0];
+      if (idx < 0 || idx >= scalars.length) return null;
+      const raw = Number(scalars[idx]);
+      return Number.isFinite(raw) ? Math.round(raw * 10) / 10 : null;
+    } catch {
+      return null;
+    }
+  };
+  const findHitId = (pt: Point): string | null => {
+    const hit = [...frame.annotations]
+      .reverse()
+      .find((a) =>
+        a.kind === "rectangle"
+          ? pt[0] >= a.bounds[0] &&
+            pt[0] < a.bounds[2] &&
+            pt[1] >= a.bounds[1] &&
+            pt[1] < a.bounds[3]
+          : a.points.some(
+              (p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 8,
+            ),
+      );
+    if (hit) return hit.annotation_id;
+    const drawingHit = [...(frame.drawings || [])]
+      .reverse()
+      .find((d) => {
+        if (d.kind === "ellipse") {
+          return (
+            pt[0] >= d.bounds[0] &&
+            pt[0] < d.bounds[2] &&
+            pt[1] >= d.bounds[1] &&
+            pt[1] < d.bounds[3]
+          );
+        }
+        if (d.kind === "note") {
+          return Math.hypot(d.point[0] - pt[0], d.point[1] - pt[1]) < 14;
+        }
+        return d.points.some(
+          (p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 10,
+        );
+      });
+    return drawingHit ? drawingHit.id : null;
+  };
+  const updateLoupe = (clientX: number, clientY: number) => {
+    if (!wrapper.current) return;
+    const box = wrapper.current.getBoundingClientRect();
+    const sx = clientX - box.left;
+    const sy = clientY - box.top;
+    setLoupePos([sx, sy]);
+    const srcCanvas = host.current?.querySelector("canvas");
+    const dst = loupeCanvas.current;
+    if (!srcCanvas || !dst) return;
+    const ctx = dst.getContext("2d");
+    if (!ctx) return;
+    const sRect = srcCanvas.getBoundingClientRect();
+    if (sRect.width <= 0 || sRect.height <= 0) return;
+    const rx = (clientX - sRect.left) * (srcCanvas.width / sRect.width);
+    const ry = (clientY - sRect.top) * (srcCanvas.height / sRect.height);
+    const zoom = 2.5;
+    const halfSrc = dst.width / (2 * zoom);
+    ctx.clearRect(0, 0, dst.width, dst.height);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, dst.width, dst.height);
+    try {
+      ctx.drawImage(
+        srcCanvas,
+        rx - halfSrc,
+        ry - halfSrc,
+        halfSrc * 2,
+        halfSrc * 2,
+        0,
+        0,
+        dst.width,
+        dst.height,
+      );
+    } catch {
+      /* ignore */
+    }
+    ctx.strokeStyle = "rgba(56,189,248,0.85)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(dst.width / 2 - 8, dst.height / 2);
+    ctx.lineTo(dst.width / 2 + 8, dst.height / 2);
+    ctx.moveTo(dst.width / 2, dst.height / 2 - 8);
+    ctx.lineTo(dst.width / 2, dst.height / 2 + 8);
+    ctx.stroke();
+  };
   function pointerDown(event: React.PointerEvent) {
     if ((event.target as HTMLElement)?.closest(".inline-note-box")) return;
     onActive();
@@ -450,11 +573,68 @@ export function Viewport({
     if (!point) return;
     const effective =
       event.button === 2 ? "window" : event.button === 1 ? "pan" : tool;
+    if (effective === "eraser") {
+      const hitId = findHitId(point);
+      if (hitId) current.current.onErase?.(hitId);
+      event.preventDefault();
+      return;
+    }
+    if (effective === "loupe") {
+      updateLoupe(event.clientX, event.clientY);
+      gesture.current = {
+        start: point,
+        client: [event.clientX, event.clientY],
+        view: structuredClone(view),
+        revision: pane.viewRevision,
+        ref: JSON.stringify(frame.ref),
+        button: event.button,
+        tool: "loupe",
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     if (effective === "note") {
       const box = wrapper.current?.getBoundingClientRect();
       const sx = box ? event.clientX - box.left : 20;
       const sy = box ? event.clientY - box.top : 20;
       setNoteDraft({ point, screen: [sx, sy], text: "" });
+      event.preventDefault();
+      return;
+    }
+    if (effective === "cobb" || effective === "ctr") {
+      const next = [...quadDraft, point];
+      if (next.length < 4) {
+        setQuadDraft(next);
+        setQuadHover(point);
+      } else {
+        const [p1, p2, p3, p4] = next as [Point, Point, Point, Point];
+        if (effective === "cobb") {
+          const degrees = computeCobbDegrees(p1, p2, p3, p4);
+          current.current.onDrawing?.({
+            id: id(),
+            kind: "cobb",
+            points: [p1, p2, p3, p4],
+            degrees,
+            color: "#fb923c",
+            label: `Cobb ${degrees}°`,
+          });
+        } else {
+          const { heartPx, thoraxPx, ratio } = computeCtrRatio(p1, p2, p3, p4);
+          current.current.onDrawing?.({
+            id: id(),
+            kind: "ctr",
+            points: [p1, p2, p3, p4],
+            heartPx,
+            thoraxPx,
+            ratio,
+            color: "#38bdf8",
+            label: `CTR ${ratio.toFixed(2)} (${(ratio * 100).toFixed(1)}%)`,
+          });
+        }
+        setQuadDraft([]);
+        setQuadHover(null);
+      }
       event.preventDefault();
       return;
     }
@@ -509,13 +689,30 @@ export function Viewport({
     event.preventDefault();
   }
   function pointerMove(event: React.PointerEvent) {
+    const hoverPt = original(event);
+    if (hoverPt) {
+      setProbe({
+        x: hoverPt[0],
+        y: hoverPt[1],
+        value: samplePixelValue(hoverPt),
+      });
+    } else {
+      setProbe(null);
+    }
     if (tool === "angle" && angleDraft.length > 0) {
-      const hover = original(event);
-      if (hover) setAngleHover(hover);
+      if (hoverPt) setAngleHover(hoverPt);
+      return;
+    }
+    if ((tool === "cobb" || tool === "ctr") && quadDraft.length > 0) {
+      if (hoverPt) setQuadHover(hoverPt);
       return;
     }
     const g = gesture.current;
     if (!g) return;
+    if (g.tool === "loupe") {
+      updateLoupe(event.clientX, event.clientY);
+      return;
+    }
     const x = event.clientX - g.client[0],
       y = event.clientY - g.client[1];
     if (g.tool === "pan")
@@ -569,8 +766,9 @@ export function Viewport({
     gesture.current = null;
     setDraw(null);
     setPenDraft(null);
+    setLoupePos(null);
     if (!g) return;
-    if (["pan", "zoom", "window", "rotate"].includes(g.tool)) return;
+    if (["pan", "zoom", "window", "rotate", "loupe"].includes(g.tool)) return;
     const now = current.current.pane;
     if (
       g.revision !== now.viewRevision ||
@@ -601,6 +799,16 @@ export function Viewport({
         color: "#22d3ee",
         label: "펜 그리기",
       });
+    } else if (g.tool === "arrow") {
+      if (Math.hypot(point[0] - g.start[0], point[1] - g.start[1]) >= 4) {
+        current.current.onDrawing?.({
+          id: id(),
+          kind: "arrow",
+          points: [g.start, point],
+          text: "지시선",
+          color: "#f43f5e",
+        });
+      }
     } else if (g.tool === "ellipse") {
       const x0 = Math.min(g.start[0], point[0]);
       const y0 = Math.min(g.start[1], point[1]);
@@ -616,41 +824,8 @@ export function Viewport({
         });
       }
     } else if (g.tool === "select") {
-      const hit = [...frame.annotations]
-        .reverse()
-        .find((a) =>
-          a.kind === "rectangle"
-            ? g.start[0] >= a.bounds[0] &&
-              g.start[0] < a.bounds[2] &&
-              g.start[1] >= a.bounds[1] &&
-              g.start[1] < a.bounds[3]
-            : a.points.some(
-                (p) => Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < 8,
-              ),
-        );
-      if (hit) {
-        onSelect(hit.annotation_id);
-        return;
-      }
-      const drawingHit = [...(frame.drawings || [])]
-        .reverse()
-        .find((d) => {
-          if (d.kind === "ellipse") {
-            return (
-              g.start[0] >= d.bounds[0] &&
-              g.start[0] < d.bounds[2] &&
-              g.start[1] >= d.bounds[1] &&
-              g.start[1] < d.bounds[3]
-            );
-          }
-          if (d.kind === "note") {
-            return Math.hypot(d.point[0] - g.start[0], d.point[1] - g.start[1]) < 14;
-          }
-          return d.points.some(
-            (p) => Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < 10,
-          );
-        });
-      if (drawingHit) onSelect(drawingHit.id);
+      const hitId = findHitId(g.start);
+      if (hitId) onSelect(hitId);
     }
   }
   const renderAnnotation = (
@@ -774,6 +949,129 @@ export function Viewport({
         </g>
       );
     }
+    if (d.kind === "arrow") {
+      const [tail, tip] = d.points.map(convert);
+      const ang = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);
+      const headLen = status === "ready" && !processed ? 12 : Math.max(8, w / 40);
+      const h1: Point = [
+        tip[0] - headLen * Math.cos(ang - Math.PI / 6),
+        tip[1] - headLen * Math.sin(ang - Math.PI / 6),
+      ];
+      const h2: Point = [
+        tip[0] - headLen * Math.cos(ang + Math.PI / 6),
+        tip[1] - headLen * Math.sin(ang + Math.PI / 6),
+      ];
+      return (
+        <g key={key}>
+          <line
+            x1={tail[0]}
+            y1={tail[1]}
+            x2={tip[0]}
+            y2={tip[1]}
+            stroke={color}
+            strokeWidth={2.2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <polygon
+            points={`${tip[0]},${tip[1]} ${h1[0]},${h1[1]} ${h2[0]},${h2[1]}`}
+            fill={color}
+          />
+          {d.text && (
+            <text
+              x={tail[0] + 6}
+              y={tail[1] - 6}
+              fill={color}
+              fontSize={status === "ready" && !processed ? 12 : Math.max(10, w / 40)}
+              fontWeight="700"
+              paintOrder="stroke"
+              stroke="#000"
+              strokeWidth={3}
+            >
+              {d.text}
+            </text>
+          )}
+        </g>
+      );
+    }
+    if (d.kind === "cobb") {
+      const [p1, p2, p3, p4] = d.points.map(convert);
+      const midX = (p1[0] + p2[0] + p3[0] + p4[0]) / 4;
+      const midY = (p1[1] + p2[1] + p3[1] + p4[1]) / 4;
+      return (
+        <g key={key}>
+          <line
+            x1={p1[0]}
+            y1={p1[1]}
+            x2={p2[0]}
+            y2={p2[1]}
+            stroke={color}
+            strokeWidth={2.2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1={p3[0]}
+            y1={p3[1]}
+            x2={p4[0]}
+            y2={p4[1]}
+            stroke={color}
+            strokeWidth={2.2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <text
+            x={midX}
+            y={midY}
+            fill={color}
+            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000"
+            strokeWidth={3}
+          >
+            Cobb {d.degrees}°
+          </text>
+        </g>
+      );
+    }
+    if (d.kind === "ctr") {
+      const [h1, h2, t1, t2] = d.points.map(convert);
+      const midX = (h1[0] + h2[0]) / 2;
+      const midY = Math.min(h1[1], h2[1]) - 8;
+      return (
+        <g key={key}>
+          <line
+            x1={h1[0]}
+            y1={h1[1]}
+            x2={h2[0]}
+            y2={h2[1]}
+            stroke="#38bdf8"
+            strokeWidth={2.4}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1={t1[0]}
+            y1={t1[1]}
+            x2={t2[0]}
+            y2={t2[1]}
+            stroke="#f59e0b"
+            strokeWidth={2.4}
+            strokeDasharray="5 3"
+            vectorEffect="non-scaling-stroke"
+          />
+          <text
+            x={midX}
+            y={midY}
+            fill={d.ratio > 0.5 ? "#f87171" : "#38bdf8"}
+            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000"
+            strokeWidth={3}
+          >
+            CTR {d.ratio.toFixed(2)} ({(d.ratio * 100).toFixed(1)}%)
+          </text>
+        </g>
+      );
+    }
     const p = convert(d.point);
     return (
       <g key={key}>
@@ -815,19 +1113,69 @@ export function Viewport({
                 },
                 "draft-ellipse",
               )
-            : renderAnnotation(
-                {
-                  kind: tool === "rectangle" ? "rectangle" : "line",
-                  points: [draw.a, draw.b],
-                  bounds: [
-                    Math.min(draw.a[0], draw.b[0]),
-                    Math.min(draw.a[1], draw.b[1]),
-                    Math.max(draw.a[0], draw.b[0]) + 1,
-                    Math.max(draw.a[1], draw.b[1]) + 1,
-                  ],
-                },
-                "draft",
-              ))}
+            : tool === "arrow"
+              ? renderDrawing(
+                  {
+                    id: "draft-arrow",
+                    kind: "arrow",
+                    points: [draw.a, draw.b],
+                    text: "",
+                    color: "#f43f5e",
+                  },
+                  "draft-arrow",
+                )
+              : renderAnnotation(
+                  {
+                    kind: tool === "rectangle" ? "rectangle" : "line",
+                    points: [draw.a, draw.b],
+                    bounds: [
+                      Math.min(draw.a[0], draw.b[0]),
+                      Math.min(draw.a[1], draw.b[1]),
+                      Math.max(draw.a[0], draw.b[0]) + 1,
+                      Math.max(draw.a[1], draw.b[1]) + 1,
+                    ],
+                  },
+                  "draft",
+                ))}
+        {quadDraft.length > 0 && quadHover && (
+          <g key="draft-quad">
+            {quadDraft.length === 1 && (
+              <line
+                x1={convert(quadDraft[0])[0]}
+                y1={convert(quadDraft[0])[1]}
+                x2={convert(quadHover)[0]}
+                y2={convert(quadHover)[1]}
+                stroke={tool === "cobb" ? "#fb923c" : "#38bdf8"}
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {quadDraft.length >= 2 && (
+              <line
+                x1={convert(quadDraft[0])[0]}
+                y1={convert(quadDraft[0])[1]}
+                x2={convert(quadDraft[1])[0]}
+                y2={convert(quadDraft[1])[1]}
+                stroke={tool === "cobb" ? "#fb923c" : "#38bdf8"}
+                strokeWidth={2.2}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {quadDraft.length === 3 && (
+              <line
+                x1={convert(quadDraft[2])[0]}
+                y1={convert(quadDraft[2])[1]}
+                x2={convert(quadHover)[0]}
+                y2={convert(quadHover)[1]}
+                stroke={tool === "cobb" ? "#fb923c" : "#f59e0b"}
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </g>
+        )}
         {penDraft &&
           penDraft.length >= 2 &&
           renderDrawing(
@@ -1063,6 +1411,30 @@ export function Viewport({
             <button type="submit">확인</button>
           </form>
         )}
+        {scoutRatio !== null && scoutRatio !== undefined && (
+          <div
+            className="scout-line"
+            style={{ top: `${Math.max(2, Math.min(98, scoutRatio * 100))}%` }}
+            aria-label="기준선 Scout Reference Line"
+          >
+            <span>Ref</span>
+          </div>
+        )}
+        <canvas
+          ref={loupeCanvas}
+          width={144}
+          height={144}
+          className="loupe-lens"
+          style={
+            loupePos
+              ? {
+                  display: "block",
+                  left: Math.max(8, loupePos[0] - 72),
+                  top: Math.max(8, loupePos[1] - 72),
+                }
+              : { display: "none" }
+          }
+        />
         {overlays && (
           <>
             <div className="dicom-overlay top-left">
@@ -1100,7 +1472,9 @@ export function Viewport({
               ZOOM {Math.round(view.zoom * 100)}%<br />
               WL {view.center ?? "기본"} / WW {view.width ?? "기본"}
               <br />
-              미확인 물리 단위는 표시하지 않음
+              {probe
+                ? `XY (${probe.x}, ${probe.y})${probe.value !== null ? ` | Val ${probe.value}` : ""}`
+                : "미확인 물리 단위는 표시하지 않음"}
             </div>
             {orientation && (
               <>
