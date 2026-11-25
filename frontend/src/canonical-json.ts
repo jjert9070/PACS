@@ -1,4 +1,6 @@
 /** Preserve the server's JSON number lexemes (1.0 vs 1) for strict C provenance checks. */
+import { safeRandomHex32 } from "./cryptoCompat";
+
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value))
     return "[" + value.map(canonicalJson).join(",") + "]";
@@ -60,7 +62,7 @@ export function encodeRequest(path: string, data: unknown): string {
   const original = JSON.stringify(payload);
   let marker: string;
   do {
-    marker = "PACS_CANONICAL_" + crypto.randomUUID();
+    marker = "PACS_CANONICAL_" + safeRandomHex32();
   } while (original.includes(marker));
   return JSON.stringify({
     ...payload,

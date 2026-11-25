@@ -1,4 +1,5 @@
 import dicomParser from "dicom-parser";
+import { sha256Hex } from "./cryptoCompat";
 import type { DicomSource, Instance, Series, Study } from "./types";
 
 export async function readSource(
@@ -11,11 +12,7 @@ export async function readSource(
   if (blob.size > 20 * 1024 * 1024 || !blob.size)
     throw new Error("원본 크기가 지원 범위를 벗어났습니다.");
   const buffer = await blob.arrayBuffer();
-  const hash = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)),
-  )
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const hash = await sha256Hex(buffer);
   if (expectedHash && expectedHash !== hash)
     throw new Error("서버의 원본 해시와 수신한 DICOM이 다릅니다.");
   let ds;

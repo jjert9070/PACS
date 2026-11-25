@@ -18,7 +18,8 @@ import type {
   FrameContext,
 } from "./types";
 
-export const id = () => crypto.randomUUID().replaceAll("-", "");
+import { safeRandomHex32 } from "./cryptoCompat";
+export const id = () => safeRandomHex32();
 export const defaultView = (): View => ({
   zoom: 1,
   pan: [0, 0],

@@ -134,3 +134,16 @@ it("computes Cobb angle, cardiothoracic ratio (CTR), and Hanging Protocol rules"
   expect(hpCr.layout).toBe("1x1");
   expect(hpCr.presetIndex).toBe(1);
 });
+
+import { safeRandomHex32, sha256PureJsHex } from "../cryptoCompat";
+
+it("computes exact FIPS 180-4 SHA-256 and 32-hex IDs without crypto.subtle", () => {
+  const enc = new TextEncoder();
+  expect(sha256PureJsHex(enc.encode("").buffer)).toBe(
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  );
+  expect(sha256PureJsHex(enc.encode("abc").buffer)).toBe(
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  expect(safeRandomHex32()).toMatch(/^[0-9a-f]{32}$/);
+});
