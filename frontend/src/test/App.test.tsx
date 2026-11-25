@@ -270,7 +270,8 @@ it("clears the workspace on 401 but restores drafts only to the same owner", asy
   const user = await loginAndOpen();
   await user.type(screen.getByLabelText("소견"), "owner A draft");
   expire = true;
-  await user.click(screen.getByRole("button", { name: "감사" }));
+  await user.click(screen.getByRole("menuitem", { name: "감사" }));
+  await user.click(screen.getByRole("menuitem", { name: "감사 로그 조회" }));
   await screen.findByRole("heading", { name: "워크스테이션 로그인" });
   owner = "different-owner";
   expire = false;
@@ -280,4 +281,20 @@ it("clears the workspace on 401 but restores drafts only to the same owner", asy
   owner = "owner";
   await loginAndOpen();
   expect(screen.getByLabelText("소견")).toHaveValue("owner A draft");
+});
+it("opens real menu dropdown actions and allows one-click representative frame pinning", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  await user.click(screen.getByRole("menuitem", { name: "도움말" }));
+  await user.click(
+    screen.getByRole("menuitem", { name: "단축키 안내 및 라이선스 고지" }),
+  );
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(
+    screen.getByRole("button", { name: "현재 프레임 대표 지정" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "대표 프레임 지정됨" }),
+  ).toBeVisible();
 });

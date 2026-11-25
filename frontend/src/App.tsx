@@ -118,6 +118,7 @@ export default function App() {
     [cine, setCine] = useState(false),
     [linked, setLinked] = useState(false);
   const [dialog, setDialog] = useState(""),
+    [openMenu, setOpenMenu] = useState(""),
     [adminTab, setAdminTab] = useState("audit"),
     [guard, setGuard] = useState<Guard | null>(null),
     [busy, setBusy] = useState(""),
@@ -1000,39 +1001,169 @@ export default function App() {
     ["rectangle", "ROI", Square],
     ["profile", "프로파일", Activity],
   ] as const;
-  const menuAction = (action: string) => {
-    switch (action) {
-      case "파일":
-        setDialog("register");
-        break;
-      case "편집":
-        setTool("select");
-        setRightTab("measure");
-        break;
-      case "보기":
-        setOverlays((n) => !n);
-        break;
-      case "도구":
-        setDialog("help");
-        break;
-      case "MPR/3D":
-        if (pane) setMode("volume");
-        break;
-      case "비교":
-        void loadPrior();
-        break;
-      case "보고서":
-        setRightVisible(true);
-        setRightTab("report");
-        break;
-      case "감사":
-        setAdminTab("audit");
-        setDialog("admin");
-        break;
-      default:
-        setDialog("help");
-    }
+  const clearAllFrameAnnotations = () => {
+    if (!frame) return;
+    updateFrame(refKey(frame.ref), (f) => ({ ...f, annotations: [] }));
+    setPanes((old) =>
+      old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
+    );
   };
+  const menuGroups: Record<
+    string,
+    { label: string; disabled?: boolean; run: () => void }[]
+  > = {
+    파일: [
+      { label: "DICOM 등록 및 업로드", run: () => setDialog("register") },
+      { label: "Orthanc 보관소 열기", run: () => setDialog("archive") },
+      {
+        label: "비식별 DICOM 사본 반출",
+        disabled: !pane,
+        run: () => void exportDicom(),
+      },
+      {
+        label: "검사 목록으로 이동",
+        run: () => protect("검사 목록으로 이동할까요?", clearWorkspace),
+      },
+      { label: "로그아웃", run: () => logout() },
+    ],
+    편집: [
+      {
+        label: "선택 도구 (V)",
+        disabled: !pane,
+        run: () => setTool("select"),
+      },
+      {
+        label: "선택한 주석 삭제 (Delete)",
+        disabled: !pane?.selected,
+        run: () => removeAnnotation(),
+      },
+      {
+        label: "현재 프레임 주석 전체 초기화",
+        disabled: !frame?.annotations.length,
+        run: () => clearAllFrameAnnotations(),
+      },
+    ],
+    보기: [
+      {
+        label: overlays ? "4코너 오버레이 숨기기" : "4코너 오버레이 표시",
+        run: () => setOverlays((n) => !n),
+      },
+      {
+        label: rightVisible ? "우측 패널 닫기" : "우측 패널 열기",
+        run: () => setRightVisible((n) => !n),
+      },
+      {
+        label: "흑백 반전 (I)",
+        disabled: !frame,
+        run: () =>
+          frame && viewChange({ ...frame.view, invert: !frame.view.invert }),
+      },
+      { label: "보기 초기화 (0)", disabled: !pane, run: () => reset() },
+    ],
+    도구: [
+      { label: "W/L 조절 (W)", disabled: !pane, run: () => setTool("window") },
+      { label: "확대 (Z)", disabled: !pane, run: () => setTool("zoom") },
+      { label: "이동 (P)", disabled: !pane, run: () => setTool("pan") },
+      { label: "길이 계측 (L)", disabled: !pane, run: () => setTool("line") },
+      {
+        label: "ROI 사각형 (R)",
+        disabled: !pane,
+        run: () => setTool("rectangle"),
+      },
+      {
+        label: "선 HU 프로파일 (H)",
+        disabled: !pane,
+        run: () => setTool("profile"),
+      },
+    ],
+    "MPR/3D": [
+      {
+        label: "2x2 MPR + 3D 볼륨 뷰어",
+        disabled: !pane,
+        run: () => setMode("volume"),
+      },
+      {
+        label: "2D 스택 뷰어 복귀",
+        disabled: !pane,
+        run: () => setMode("stack"),
+      },
+      {
+        label: cine ? "Cine 재생 정지 (Space)" : "Cine 재생 시작 (Space)",
+        disabled: !pane || pane.source.frameCount <= 1,
+        run: () => setCine((n) => !n),
+      },
+    ],
+    비교: [
+      {
+        label: "Prior 동일 환자 검사 비교",
+        disabled: !pane,
+        run: () => void loadPrior(),
+      },
+      { label: "1x1 단일 창", run: () => changeLayout("1x1") },
+      { label: "1x2 좌우 비교", run: () => changeLayout("1x2") },
+      { label: "2x2 4분할", run: () => changeLayout("2x2") },
+    ],
+    보고서: [
+      {
+        label: "판독 보고서 패널 열기",
+        run: () => {
+          setRightVisible(true);
+          setRightTab("report");
+        },
+      },
+      {
+        label: "보고서 저장",
+        disabled: !frame || reportBusy,
+        run: () => void saveReport(),
+      },
+      {
+        label: "저장된 보고서 PDF 보기",
+        disabled: !frame?.report.saved,
+        run: () => frame?.report.saved && void pdf(frame.report.saved, true),
+      },
+    ],
+    감사: [
+      {
+        label: "감사 로그 조회",
+        run: () => {
+          setAdminTab("audit");
+          setDialog("admin");
+        },
+      },
+      {
+        label: "보류 및 충돌(Hold) 검토",
+        run: () => {
+          setAdminTab("holds");
+          setDialog("admin");
+        },
+      },
+      {
+        label: "역할 및 권한 관리",
+        run: () => {
+          setAdminTab("roles");
+          setDialog("admin");
+        },
+      },
+    ],
+    도움말: [
+      { label: "단축키 안내 및 라이선스 고지", run: () => setDialog("help") },
+    ],
+  };
+  useEffect(() => {
+    if (!openMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenu("");
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".menu-bar nav")) setOpenMenu("");
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onClick);
+    };
+  }, [openMenu]);
   if (!session)
     return (
       <>
@@ -1066,25 +1197,40 @@ export default function App() {
           >
             <ScanLine size={18} /> PACS <span>CLINICAL</span>
           </a>
-          <nav aria-label="메뉴">
-            {[
-              "파일",
-              "편집",
-              "보기",
-              "도구",
-              "MPR/3D",
-              "비교",
-              "보고서",
-              "감사",
-              "도움말",
-            ].map((label) => (
-              <button
-                key={label}
-                onClick={() => menuAction(label)}
-                disabled={["MPR/3D", "비교"].includes(label) && !pane}
-              >
-                {label}
-              </button>
+          <nav aria-label="메뉴" role="menubar">
+            {Object.keys(menuGroups).map((label) => (
+              <div className="menu-item-wrap" key={label}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu === label}
+                  className={openMenu === label ? "open" : ""}
+                  onClick={() =>
+                    setOpenMenu((cur) => (cur === label ? "" : label))
+                  }
+                >
+                  {label}
+                </button>
+                {openMenu === label && (
+                  <div className="menu-dropdown" role="menu" aria-label={`${label} 하위 메뉴`}>
+                    {menuGroups[label].map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        role="menuitem"
+                        disabled={item.disabled}
+                        onClick={() => {
+                          setOpenMenu("");
+                          item.run();
+                        }}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             ))}
           </nav>
           <div className="infrastructure">
@@ -1759,59 +1905,87 @@ export default function App() {
                     }
                   />
                   <p className="hint">
-                    활성 원본 · 프레임 {pane!.frame + 1} · B 서버 계산
+                    활성 원본 | 프레임 {pane!.frame + 1} | B 서버 검증 계산
                   </p>
-                  {frame.annotations.length === 0 ? (
-                    <p>선 또는 사각형 도구로 원본 영역에서 그리세요.</p>
-                  ) : (
-                    frame.annotations.map((a) => (
+                  {(() => {
+                    const allItems = Object.values(pane!.frames).flatMap((f) =>
+                      f.annotations.map((a) => ({
+                        annotation: a,
+                        frameIndex: f.ref.frame_index,
+                      })),
+                    );
+                    if (allItems.length === 0)
+                      return (
+                        <p>선 또는 사각형 도구로 원본 영역에서 그리세요.</p>
+                      );
+                    return allItems.map(({ annotation: a, frameIndex }) => (
                       <article
-                        className={`record ${pane?.selected === a.annotation_id ? "selected" : ""}`}
-                        key={a.annotation_id}
+                        className={`record ${pane?.selected === a.annotation_id && pane.frame === frameIndex ? "selected" : ""}`}
+                        key={`${frameIndex}-${a.annotation_id}`}
                       >
                         <button
                           className="full"
                           onClick={() => {
                             setMode("stack");
+                            if (pane && pane.frame !== frameIndex)
+                              frameChange(active, frameIndex);
                             viewChange({ ...frame.view, zoom: 1, pan: [0, 0] });
                             setPanes((old) =>
                               old.map((p, i) =>
                                 p && i === active
-                                  ? { ...p, selected: a.annotation_id }
+                                  ? {
+                                      ...p,
+                                      frame: frameIndex,
+                                      selected: a.annotation_id,
+                                    }
                                   : p,
                               ),
                             );
                           }}
                         >
-                          {a.label} · {formatMeasurement(a)}
+                          [Im {frameIndex + 1}] {a.label} ({formatMeasurement(a)})
                         </button>
                         <label>
                           주석 이름
                           <input
                             value={a.label}
                             maxLength={128}
-                            onChange={(e) =>
-                              updateFrame(refKey(frame.ref), (f) => ({
+                            onChange={(e) => {
+                              const targetRef = makeRef(
+                                pane!.source,
+                                session.uid,
+                                __PACS_PROJECT_ID__,
+                                frameIndex,
+                              );
+                              updateFrame(refKey(targetRef), (f) => ({
                                 ...f,
                                 annotations: f.annotations.map((item) =>
                                   item.annotation_id === a.annotation_id
                                     ? { ...item, label: e.target.value }
                                     : item,
                                 ),
-                              }))
-                            }
+                              }));
+                            }}
                           />
                         </label>
                         <small>
-                          {a.measurement.method_version} ·{" "}
+                          {a.measurement.method_version} |{" "}
                           {a.measurement.calibration_status}
                         </small>
                       </article>
-                    ))
-                  )}
-                  <button disabled={!pane?.selected} onClick={removeAnnotation}>
-                    선택한 주석 삭제
-                  </button>
+                    ));
+                  })()}
+                  <div className="actions">
+                    <button disabled={!pane?.selected} onClick={removeAnnotation}>
+                      선택한 주석 삭제
+                    </button>
+                    <button
+                      disabled={!frame.annotations.length}
+                      onClick={clearAllFrameAnnotations}
+                    >
+                      현재 프레임 전체 초기화
+                    </button>
+                  </div>
                   {profile && profileRef === refKey(frame.ref) && (
                     <Profile data={profile} />
                   )}

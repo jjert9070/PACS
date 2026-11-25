@@ -27,8 +27,10 @@ export function ReportPanel({
 }) {
   const [history, setHistory] = useState<ReportSnapshot[] | null>(null),
     [loading, setLoading] = useState(false),
-    [template, setTemplate] = useState("");
+    [template, setTemplate] = useState(""),
+    [pinnedFrame, setPinnedFrame] = useState<number | null>(null);
   const report = frame.report;
+  const currentIm = frame.ref.frame_index + 1;
   return (
     <section className="report-panel" aria-label="판독 보고서">
       <div className="panel-heading">
@@ -37,13 +39,24 @@ export function ReportPanel({
           {frameDirty(frame)
             ? "미저장 초안"
             : report.revision
-              ? `저장됨 · Rev ${report.revision}`
+              ? `저장됨 Rev ${report.revision}`
               : "새 초안"}
         </span>
       </div>
-      <p className="hint">
-        대표 프레임 {frame.ref.frame_index + 1} · 소유자별 자동 초안 보존
-      </p>
+      <div className="key-frame-row">
+        <p className="hint">
+          {pinnedFrame === currentIm
+            ? `대표 프레임 고정됨 (Ref: Im ${currentIm})`
+            : `대표 프레임 Ref: Im ${currentIm} | 자동 초안 보존`}
+        </p>
+        <button
+          type="button"
+          className={pinnedFrame === currentIm ? "preset-pill active" : "preset-pill"}
+          onClick={() => setPinnedFrame(currentIm)}
+        >
+          {pinnedFrame === currentIm ? "대표 프레임 지정됨" : "현재 프레임 대표 지정"}
+        </button>
+      </div>
       <label>
         보고서 템플릿
         <select

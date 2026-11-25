@@ -921,6 +921,54 @@ tr:hover td {
   pointer-events: none;
   z-index: 2;
 }
+.menu-item-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.menu-item-wrap > button.open {
+  background: #12344c;
+  color: #7dd3fc;
+}
+.menu-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 210px;
+  background: #0a0d12;
+  border: 1px solid #243044;
+  border-radius: 6px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 80;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+.menu-dropdown button {
+  text-align: left;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 11px;
+  background: transparent;
+  border: 0;
+  color: #e2e8f0;
+  border-radius: 4px;
+}
+.menu-dropdown button:hover:not(:disabled),
+.menu-dropdown button:focus-visible {
+  background: #12344c;
+  color: #7dd3fc;
+}
+.menu-dropdown button:disabled {
+  opacity: 0.45;
+}
+.key-frame-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .provenance {
   max-height: 150px;
   overflow: auto;
