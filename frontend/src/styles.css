@@ -1959,3 +1959,140 @@ dialog > header button {
   background: #0369a1;
   color: #ffffff;
 }
+
+/* Commercial PACS compact single-row ribbon & focus mode (RadiAnt + Sectra + INFINITT) */
+.ribbon-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  overflow: visible;
+}
+
+.ribbon-compact > button,
+.ribbon-compact > select,
+.tool-flyout > button {
+  height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.ribbon-sep {
+  width: 1px;
+  height: 20px;
+  background: #243447;
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.tool-flyout {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.flyout-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 60;
+  min-width: 196px;
+  background: #0d1624;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72);
+}
+
+.flyout-panel button {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  border-radius: 5px;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.flyout-panel button:hover:not(:disabled),
+.flyout-panel button:focus-visible {
+  background: #12344c;
+  color: #7dd3fc;
+}
+
+.flyout-panel button.selected {
+  background: #0369a1;
+  color: #ffffff;
+}
+
+.workstation.left-hidden {
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+
+.workstation.left-hidden.right-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.viewer-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.viewer-stage > .viewport-grid,
+.viewer-stage > .volume-view {
+  flex: 1;
+  min-height: 0;
+}
+
+.tool-guide-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  background: #0a121d;
+  border-bottom: 1px solid #1e2d40;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  min-height: 28px;
+}
+
+.guide-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.guide-quick button {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.patient-banner {
+  padding: 4px 12px;
+  font-size: 11.5px;
+}
+
+.menu-bar {
+  padding: 3px 10px;
+}

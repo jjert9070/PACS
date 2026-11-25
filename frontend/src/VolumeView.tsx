@@ -63,6 +63,7 @@ export function VolumeView({
     [volumePreset, setVolumePreset] = useState<VolumePreset>("ct_bone"),
     [showCrosshairs, setShowCrosshairs] = useState(true),
     [show2DOverlays, setShow2DOverlays] = useState(true),
+    [showCrop, setShowCrop] = useState(false),
     [obliqueAngle, setObliqueAngle] = useState(15);
   const [png, setPng] = useState(""),
     [fallbackPlane, setFallbackPlane] = useState("axial"),
@@ -431,6 +432,45 @@ export function VolumeView({
         </button>
         <button
           type="button"
+          className={showCrop ? "preset-pill active" : "preset-pill"}
+          aria-pressed={showCrop}
+          disabled={renderMode !== "volume"}
+          onClick={() => setShowCrop((v) => !v)}
+        >
+          3D 절단 {showCrop ? "ON" : "OFF"}
+        </button>
+        <button
+          type="button"
+          className="preset-pill"
+          aria-label="3D 왼쪽 15도 회전"
+          onClick={() => {
+            const v3 = views.current[3];
+            if (v3?.renderer && v3?.rw) {
+              v3.renderer.getActiveCamera().azimuth(-15);
+              v3.renderer.resetCameraClippingRange();
+              v3.rw.getRenderWindow().render();
+            }
+          }}
+        >
+          ⟲ -15°
+        </button>
+        <button
+          type="button"
+          className="preset-pill"
+          aria-label="3D 오른쪽 15도 회전"
+          onClick={() => {
+            const v3 = views.current[3];
+            if (v3?.renderer && v3?.rw) {
+              v3.renderer.getActiveCamera().azimuth(15);
+              v3.renderer.resetCameraClippingRange();
+              v3.rw.getRenderWindow().render();
+            }
+          }}
+        >
+          ⟳ +15°
+        </button>
+        <button
+          type="button"
           className="preset-pill"
           onClick={() => {
             const v3 = views.current[3];
@@ -440,7 +480,7 @@ export function VolumeView({
             }
           }}
         >
-          3D 시점 초기화
+          시점 초기화
         </button>
         <button
           type="button"
@@ -499,6 +539,7 @@ export function VolumeView({
         <button type="button" onClick={() => setFallback((n) => !n)}>
           {fallback ? "WebGL 2 다시 시도" : "서버 2D / 사선 MPR"}
         </button>
+        {renderMode === "points" && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -518,6 +559,7 @@ export function VolumeView({
           />
           <button>표면 점 생성</button>
         </form>
+        )}
       </div>
       {loading ? (
         <div className="empty" role="status">
@@ -668,7 +710,7 @@ export function VolumeView({
                   }}
                 />
               )}
-              {i === 3 && renderMode === "volume" && bounds && (
+              {i === 3 && renderMode === "volume" && showCrop && bounds && (
                 <div className="clip-controls" aria-label="3D 클리핑 박스">
                   {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
                     <label key={axisLabel}>

@@ -16,7 +16,6 @@ import {
   Download,
   Eraser,
   FileCode2,
-  FileText,
   Hand,
   HeartPulse,
   LayoutGrid,
@@ -137,7 +136,9 @@ export default function App() {
     [tool, setTool] = useState<Tool>("window"),
     [mode, setMode] = useState("stack"),
     [rightTab, setRightTab] = useState("report"),
+    [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
+    [openToolMenu, setOpenToolMenu] = useState<"" | "preset" | "measure" | "draw">(""),
     [overlays, setOverlays] = useState(true),
     [scoutEnabled, setScoutEnabled] = useState(true),
     [cine, setCine] = useState(false),
@@ -1270,25 +1271,66 @@ export default function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [frame, pane, active, mode]);
-  const tools = [
-    ["select", "선택", MousePointer2],
+  useEffect(() => {
+    const closeMenus = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest(".tool-flyout")) setOpenToolMenu("");
+    };
+    const closeOnEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenToolMenu("");
+    };
+    window.addEventListener("mousedown", closeMenus);
+    window.addEventListener("keydown", closeOnEsc);
+    return () => {
+      window.removeEventListener("mousedown", closeMenus);
+      window.removeEventListener("keydown", closeOnEsc);
+    };
+  }, []);
+  const primaryNavTools = [
     ["window", "W/L", Contrast],
     ["zoom", "확대", ZoomIn],
     ["pan", "이동", Hand],
     ["rotate", "회전", RotateCw],
-    ["loupe", "돋보기", Search],
-    ["line", "선/길이", Ruler],
-    ["rectangle", "사각형", Square],
-    ["ellipse", "원/타원", Circle],
-    ["angle", "각도기", Compass],
-    ["cobb", "Cobb", ScanLine],
-    ["ctr", "심흉비", HeartPulse],
-    ["arrow", "화살표", ArrowUpRight],
-    ["pen", "펜", PenTool],
-    ["note", "메모", Type],
-    ["eraser", "지우개", Eraser],
-    ["profile", "프로파일", Activity],
   ] as const;
+  const measureTools = [
+    ["line", "선/길이 (L)", Ruler],
+    ["rectangle", "사각형 ROI (R)", Square],
+    ["angle", "각도기 (A)", Compass],
+    ["cobb", "Cobb 각도 (C)", ScanLine],
+    ["ctr", "심흉비 CTR (K)", HeartPulse],
+    ["profile", "HU 프로파일 (H)", Activity],
+  ] as const;
+  const drawTools = [
+    ["pen", "펜 그리기 (F)", PenTool],
+    ["ellipse", "원/타원 (E)", Circle],
+    ["arrow", "화살표 (G)", ArrowUpRight],
+    ["note", "직접 메모 (T)", Type],
+    ["loupe", "돋보기 (M)", Search],
+    ["select", "선택 (V)", MousePointer2],
+    ["eraser", "지우개 (X)", Eraser],
+  ] as const;
+  const toolGuideText: Record<Tool, string> = {
+    window: "W/L (W): 좌클릭 드래그 밝기/대비 조절 | 우클릭 드래그로 언제든 W/L 조절",
+    zoom: "확대 (Z): 위/아래 드래그로 확대 및 축소 | 휠: 슬라이스 이동",
+    pan: "이동 (P): 드래그로 영상 위치 이동 | 가운데 버튼 드래그로도 즉시 이동",
+    rotate: "자유 회전 (O): 드래그로 0°~360° 자유 회전 | 0 키로 초기화",
+    loupe: "돋보기 (M): 영상 위를 누른 채 움직여 2.5배 국소 확대 관찰",
+    line: "선/길이 (L): 시작점에서 끝점까지 드래그 (B 서버 검증 길이 계산)",
+    rectangle: "사각형 ROI (R): 드래그로 영역 지정 (B 서버 면적 및 통계 계산)",
+    ellipse: "원/타원 (E): 드래그로 타원 영역 표시 (3D 볼륨에도 자동 투영)",
+    angle: "각도기 (A): 영상 위 3점(시작점 → 꼭짓점 → 끝점)을 차례로 클릭",
+    cobb: "Cobb 각도 (C): 첫 직선 2점 클릭 후 두 번째 직선 2점 클릭 (총 4클릭)",
+    ctr: "심흉비 CTR (K): 심장 폭 2점 클릭 후 흉곽 폭 2점 클릭 (총 4클릭)",
+    arrow: "화살표 (G): 꼬리에서 병변 방향으로 드래그하여 지시선 표시",
+    pen: "펜 그리기 (F): 마우스 드래그로 자유 곡선 표시 (3D 볼륨에도 투영)",
+    note: "직접 메모 (T): 원하는 위치 클릭 후 텍스트 입력하고 Enter",
+    select: "선택 (V): 주석이나 그림을 클릭해 선택 후 Delete 키로 삭제",
+    eraser: "지우개 (X): 지울 주석이나 그림을 클릭해 즉시 삭제 (Ctrl+Z 복구)",
+    profile: "HU 프로파일 (H): 시작점에서 끝점까지 드래그해 단면 HU 그래프 조회",
+    crosshair: "교차선: 3면 MPR 교차 위치 확인",
+  };
+  const activeMeasureItem = measureTools.find(([k]) => k === tool);
+  const activeDrawItem = drawTools.find(([k]) => k === tool);
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
     if (!frame.annotations.length && !(frame.drawings && frame.drawings.length))
@@ -1726,178 +1768,261 @@ export default function App() {
             </button>
           </div>
         </div>
-        <div className="ribbon">
-          <div className="ribbon-group">
-            <div className="actions">
-              <button
-                onClick={() =>
-                  protect("검사 목록으로 이동할까요?", clearWorkspace)
-                }
-              >
-                <ArrowLeft size={15} /> 목록
-              </button>
-              <label className="sr-only" htmlFor="layout">
-                뷰어 레이아웃
-              </label>
-              <select
-                id="layout"
-                value={layout}
-                disabled={mode !== "stack"}
-                title={
-                  mode !== "stack"
-                    ? "2D 레이아웃 전용 (MPR/3D 해제 후 변경)"
-                    : "2D 뷰어 레이아웃"
-                }
-                onChange={(e) => changeLayout(e.target.value)}
-              >
-                <option>1x1</option>
-                <option>1x2</option>
-                <option>2x2</option>
-              </select>
-              <button
-                disabled={!pane || mode !== "stack"}
-                title={
-                  mode !== "stack"
-                    ? "2D 비교 전용 (MPR/3D 해제 후 사용)"
-                    : "같은 환자 과거 검사 비교"
-                }
-                onClick={() => void loadPrior()}
-              >
-                Prior
-              </button>
-            </div>
-            <small>2D 레이아웃 / 비교</small>
-          </div>
-          <div className="ribbon-group">
-            <div className="actions">
-              {presets.map((p, i) => (
+        <div className="ribbon ribbon-compact" role="toolbar" aria-label="워크스테이션 도구 모음">
+          <button
+            type="button"
+            onClick={() =>
+              protect("검사 목록으로 이동할까요?", clearWorkspace)
+            }
+          >
+            <ArrowLeft size={15} /> 목록
+          </button>
+          <label className="sr-only" htmlFor="layout">
+            뷰어 레이아웃
+          </label>
+          <select
+            id="layout"
+            value={layout}
+            disabled={mode !== "stack"}
+            title={
+              mode !== "stack"
+                ? "2D 레이아웃 전용 (MPR/3D 해제 후 변경)"
+                : "2D 뷰어 레이아웃"
+            }
+            onChange={(e) => changeLayout(e.target.value)}
+          >
+            <option>1x1</option>
+            <option>1x2</option>
+            <option>2x2</option>
+          </select>
+          <button
+            type="button"
+            disabled={!pane || mode !== "stack"}
+            title="같은 환자 과거 검사 비교"
+            onClick={() => void loadPrior()}
+          >
+            Prior
+          </button>
+          <span className="ribbon-sep" aria-hidden="true" />
+          {primaryNavTools.map(([key, label, Icon]) => (
+            <button
+              type="button"
+              title={label}
+              aria-label={`${label} 도구`}
+              aria-pressed={tool === key}
+              className={tool === key ? "selected" : ""}
+              key={key}
+              disabled={!pane || mode !== "stack"}
+              onClick={() => {
+                setTool(key);
+                setOpenToolMenu("");
+              }}
+            >
+              <Icon size={15} />
+              <span>{label}</span>
+            </button>
+          ))}
+          <div className="tool-flyout">
+            <button
+              type="button"
+              disabled={!pane || mode !== "stack"}
+              aria-haspopup="menu"
+              aria-expanded={openToolMenu === "preset"}
+              onClick={() =>
+                setOpenToolMenu((cur) => (cur === "preset" ? "" : "preset"))
+              }
+            >
+              프리셋 <ChevronDown size={13} />
+            </button>
+            {openToolMenu === "preset" && (
+              <div className="flyout-panel" role="menu" aria-label="CT 윈도우 프리셋">
+                {presets.map((p, i) => (
+                  <button
+                    key={p[0]}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      preset(i);
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    {i + 1} {p[0]} (WL {p[1]} / WW {p[2]})
+                  </button>
+                ))}
                 <button
-                  key={p[0]}
-                  disabled={!pane || mode !== "stack"}
-                  title={
-                    mode !== "stack"
-                      ? "3D 프리셋은 3D 상단 툴바(CT-Bone/CT-Soft)에서 변경"
-                      : `${p[0]} 프리셋`
-                  }
-                  onClick={() => preset(i)}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    applyHangingProtocol();
+                    setOpenToolMenu("");
+                  }}
                 >
-                  {i + 1} {p[0]}
+                  <Sparkles size={13} /> Hanging Protocol 자동 배치
                 </button>
-              ))}
-            </div>
-            <small>2D CT 윈도우 프리셋</small>
+              </div>
+            )}
           </div>
-          <div className="ribbon-group tools">
-            <div className="actions">
-              {tools.map(([key, label, Icon]) => (
-                <button
-                  title={label}
-                  aria-label={`${label} 도구`}
-                  aria-pressed={tool === key}
-                  className={tool === key ? "selected" : ""}
-                  key={key}
-                  disabled={!pane || mode !== "stack"}
-                  onClick={() => setTool(key)}
-                >
-                  <Icon size={16} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-            <small>탐색 / 서버 검증 계측</small>
+          <span className="ribbon-sep" aria-hidden="true" />
+          <div className="tool-flyout">
+            <button
+              type="button"
+              disabled={!pane || mode !== "stack"}
+              aria-haspopup="menu"
+              aria-expanded={openToolMenu === "measure"}
+              className={activeMeasureItem ? "selected" : ""}
+              onClick={() =>
+                setOpenToolMenu((cur) => (cur === "measure" ? "" : "measure"))
+              }
+            >
+              <Ruler size={15} />
+              <span>
+                {activeMeasureItem
+                  ? activeMeasureItem[1].split(" (")[0]
+                  : "계측"}
+              </span>
+              <ChevronDown size={13} />
+            </button>
+            {openToolMenu === "measure" && (
+              <div className="flyout-panel" role="menu" aria-label="계측 도구">
+                {measureTools.map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="menuitem"
+                    className={tool === key ? "selected" : ""}
+                    onClick={() => {
+                      setTool(key);
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    <Icon size={14} /> {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="ribbon-group">
-            <div className="actions">
-              <button
-                disabled={!pane}
-                className={mode === "volume" ? "selected" : ""}
-                onClick={() => {
-                  setCine(false);
-                  setMode(mode === "volume" ? "stack" : "volume");
-                }}
-                aria-pressed={mode === "volume"}
-              >
-                <LayoutGrid size={15} /> MPR/3D
-              </button>
-              <button
-                disabled={
-                  !pane || pane.source.frameCount < 2 || mode !== "stack"
-                }
-                onClick={() => setCine((n) => !n)}
-                aria-pressed={cine}
-              >
-                <Play size={14} />
-                {cine ? "정지" : "Cine"}
-              </button>
-              <button
-                title="실행 취소 (Ctrl+Z)"
-                disabled={!frame || mode !== "stack"}
-                onClick={undoFrame}
-              >
-                <Undo2 size={14} />
-              </button>
-              <button
-                title="다시 실행 (Ctrl+Y)"
-                disabled={!frame || mode !== "stack"}
-                onClick={redoFrame}
-              >
-                <Redo2 size={14} />
-              </button>
-              <button
-                disabled={!frame || mode !== "stack"}
-                aria-pressed={Boolean(frame?.keyImage)}
-                className={frame?.keyImage ? "selected" : ""}
-                onClick={toggleKeyImage}
-              >
-                <Star size={14} /> Key
-              </button>
-              <button disabled={!pane} onClick={() => void openTagInspector()}>
-                <FileCode2 size={14} /> 태그
-              </button>
-              <button
-                disabled={!pane || mode !== "stack"}
-                onClick={applyHangingProtocol}
-              >
-                <Sparkles size={14} /> Hanging
-              </button>
-              <button disabled={!pane} onClick={() => void takeSnapshot()}>
-                <Camera size={14} /> 스냅샷
-              </button>
-              <button disabled={!pane || mode !== "stack"} onClick={reset}>
-                0 초기화
-              </button>
-            </div>
-            <small>다중 프레임 / 파생 영상</small>
+          <div className="tool-flyout">
+            <button
+              type="button"
+              disabled={!pane || mode !== "stack"}
+              aria-haspopup="menu"
+              aria-expanded={openToolMenu === "draw"}
+              className={activeDrawItem ? "selected" : ""}
+              onClick={() =>
+                setOpenToolMenu((cur) => (cur === "draw" ? "" : "draw"))
+              }
+            >
+              <PenTool size={15} />
+              <span>
+                {activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
+              </span>
+              <ChevronDown size={13} />
+            </button>
+            {openToolMenu === "draw" && (
+              <div className="flyout-panel" role="menu" aria-label="그리기 및 주석 도구">
+                {drawTools.map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="menuitem"
+                    className={tool === key ? "selected" : ""}
+                    onClick={() => {
+                      setTool(key);
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    <Icon size={14} /> {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="ribbon-group">
-            <div className="actions">
-              <button
-                disabled={!frame}
-                onClick={() => {
-                  setRightVisible(true);
-                  setRightTab("report");
-                }}
-              >
-                <FileText size={15} /> 보고서
-              </button>
-              <button
-                disabled={!frame || reportBusy}
-                onClick={() => void saveReport()}
-              >
-                <Save size={15} /> 저장
-              </button>
-              <button disabled={!frame} onClick={() => void exportDicom()}>
-                비식별 반출
-              </button>
-              <button
-                aria-label="우측 패널 표시 전환"
-                onClick={() => setRightVisible((n) => !n)}
-              >
-                <PanelRightClose size={15} />
-              </button>
-            </div>
-            <small>판독 / 안전 반출</small>
-          </div>
+          <button
+            type="button"
+            title="실행 취소 (Ctrl+Z)"
+            aria-label="실행 취소"
+            disabled={!frame || mode !== "stack"}
+            onClick={undoFrame}
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            title="다시 실행 (Ctrl+Y)"
+            aria-label="다시 실행"
+            disabled={!frame || mode !== "stack"}
+            onClick={redoFrame}
+          >
+            <Redo2 size={14} />
+          </button>
+          <span className="ribbon-sep" aria-hidden="true" />
+          <button
+            type="button"
+            disabled={!pane}
+            className={mode === "volume" ? "selected" : ""}
+            onClick={() => {
+              setCine(false);
+              setOpenToolMenu("");
+              setMode(mode === "volume" ? "stack" : "volume");
+            }}
+            aria-pressed={mode === "volume"}
+          >
+            <LayoutGrid size={15} /> MPR/3D
+          </button>
+          <button
+            type="button"
+            disabled={!pane}
+            title="현재 화면 PNG 스냅샷 (S)"
+            onClick={() => void takeSnapshot()}
+          >
+            <Camera size={14} /> 스냅샷
+          </button>
+          <button
+            type="button"
+            disabled={!pane}
+            title="DICOM 헤더 태그 조회"
+            onClick={() => void openTagInspector()}
+          >
+            <FileCode2 size={14} /> 태그
+          </button>
+          <button
+            type="button"
+            disabled={!pane || mode !== "stack"}
+            title="보기 초기화 (0)"
+            onClick={reset}
+          >
+            초기화
+          </button>
+          <span className="ribbon-sep" aria-hidden="true" />
+          <button
+            type="button"
+            disabled={!frame || reportBusy}
+            className="primary"
+            onClick={() => void saveReport()}
+          >
+            <Save size={14} /> 저장
+          </button>
+          <button
+            type="button"
+            title="영상 집중 보기 (좌우 패널 접기/펼치기)"
+            aria-pressed={!leftVisible && !rightVisible}
+            className={!leftVisible && !rightVisible ? "selected" : ""}
+            onClick={() => {
+              const focusOn = leftVisible || rightVisible;
+              setLeftVisible(!focusOn);
+              setRightVisible(!focusOn);
+            }}
+          >
+            <Maximize size={14} /> {!leftVisible && !rightVisible ? "패널 열기" : "집중 보기"}
+          </button>
+          <button
+            type="button"
+            aria-label="우측 패널 표시 전환"
+            title="우측 판독 패널 접기/펼치기"
+            onClick={() => setRightVisible((n) => !n)}
+          >
+            <PanelRightClose size={15} />
+          </button>
         </div>
         <div className="patient-banner">
           {pane ? (
@@ -1993,9 +2118,10 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className={`workstation ${rightVisible ? "" : "right-hidden"}`}
+          className={`workstation ${leftVisible ? "" : "left-hidden"} ${rightVisible ? "" : "right-hidden"}`}
         >
           <h1 className="sr-only">영상 워크스테이션</h1>
+          {leftVisible && (
           <aside className="series-panel" aria-label="시리즈 목록">
             <div className="panel-heading">
               <h2>현재 검사</h2>
@@ -2281,11 +2407,41 @@ export default function App() {
               </p>
             </details>
           </aside>
+          )}
           <section
             ref={stageRef}
             className="viewer-stage"
             aria-label="영상 작업 공간"
           >
+            {pane && (
+              <div className="tool-guide-bar" role="status">
+                <span>
+                  {mode === "volume"
+                    ? "MPR/3D: 3D 화면 드래그 자유 회전 | 휠 확대 및 축소 | 상단 절단(Crop) 버튼으로 내부 단면 보기"
+                    : toolGuideText[tool]}
+                </span>
+                {mode === "stack" && (
+                  <div className="guide-quick">
+                    {pane.source.frameCount > 1 && (
+                      <button
+                        type="button"
+                        className={cine ? "selected" : ""}
+                        onClick={() => setCine((n) => !n)}
+                      >
+                        <Play size={12} /> {cine ? "정지" : "Cine"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={frame?.keyImage ? "selected" : ""}
+                      onClick={toggleKeyImage}
+                    >
+                      <Star size={12} /> {frame?.keyImage ? "Key 지정됨" : "Key"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {mode === "volume" && pane ? (
               <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
                 <VolumeView
