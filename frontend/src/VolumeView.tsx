@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiClient, seriesPath } from "./api";
-import { decodeVolume, volumeBounds } from "./volume";
+import {
+  crosshairRatios,
+  decodeVolume,
+  obliqueNormalFromDegrees,
+  volumeBounds,
+  volumePresetTransfer,
+  type VolumePreset,
+} from "./volume";
 import type { DicomSource, VtkBundle } from "./types";
 
 async function vtk() {
@@ -44,7 +51,10 @@ export function VolumeView({
     [indices, setIndices] = useState([0, 0, 0]),
     [threshold, setThreshold] = useState(""),
     [requestThreshold, setRequestThreshold] = useState<number | undefined>(),
-    [renderMode, setRenderMode] = useState("volume");
+    [renderMode, setRenderMode] = useState("volume"),
+    [volumePreset, setVolumePreset] = useState<VolumePreset>("ct_bone"),
+    [showCrosshairs, setShowCrosshairs] = useState(true),
+    [obliqueAngle, setObliqueAngle] = useState(15);
   const [png, setPng] = useState(""),
     [fallbackPlane, setFallbackPlane] = useState("axial"),
     [fallbackIndex, setFallbackIndex] = useState(0),
@@ -210,14 +220,14 @@ export function VolumeView({
             actor.setMapper(mapper);
             const color = Color.newInstance(),
               opacity = Opacity.newInstance();
-            const [lo, hi] = p.data_range;
-            color.addRGBPoint(lo, 0, 0, 0);
-            color.addRGBPoint(hi, 1, 1, 1);
-            opacity.addPoint(lo, 0);
-            opacity.addPoint(hi, 0.7);
+            const transfer = volumePresetTransfer(volumePreset, p.data_range);
+            transfer.colorPoints.forEach(([x, r, g, b]) =>
+              color.addRGBPoint(x, r, g, b),
+            );
+            transfer.opacityPoints.forEach(([x, a]) => opacity.addPoint(x, a));
             actor.getProperty().setRGBTransferFunction(0, color);
             actor.getProperty().setScalarOpacity(0, opacity);
-            actor.getProperty().setShade(false);
+            actor.getProperty().setShade(transfer.shade);
             renderer.addVolume(actor);
             cleanups.push(() => {
               actor.delete();
@@ -257,7 +267,7 @@ export function VolumeView({
         }
       });
     };
-  }, [bundle, fallback, renderMode]);
+  }, [bundle, fallback, renderMode, volumePreset]);
   useEffect(() => {
     indices.forEach((value, index) => {
       const v = views.current[index];
@@ -286,7 +296,7 @@ export function VolumeView({
           (p.direction[axis + 3] * (p.dimensions[1] - 1) * p.spacing[1]) / 2 +
           (p.direction[axis + 6] * (p.dimensions[2] - 1) * p.spacing[2]) / 2,
       );
-      body.normal = [Math.SQRT1_2, 0, Math.SQRT1_2];
+      body.normal = obliqueNormalFromDegrees(obliqueAngle);
       body.up = [0, 1, 0];
       body.size = [256, 256];
       body.step_mm = Math.min(...p.spacing);
@@ -311,25 +321,77 @@ export function VolumeView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [fallback, fallbackPlane, fallbackIndex, fallbackMode, bundle]);
+  }, [fallback, fallbackPlane, fallbackIndex, fallbackMode, obliqueAngle, bundle]);
+  const bounds = bundle ? volumeBounds(bundle.vtk_image_data) : null;
+  const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
+  const planeEdges: [string, string, string, string][] = [
+    ["S", "I", "A", "P"],
+    ["S", "I", "R", "L"],
+    ["A", "P", "R", "L"],
+  ];
+  const planeCross: [number, number][] = [
+    [ratios[1], 1 - ratios[2]],
+    [ratios[0], 1 - ratios[2]],
+    [ratios[0], ratios[1]],
+  ];
   return (
     <section className="volume-view" aria-label="MPR 및 3D 파생 영상">
       <div className="volume-toolbar">
         <strong>MPR / 3D</strong>
-        <span className="badge">LPS · B 검증 좌표</span>
-        <button onClick={() => setFallback((n) => !n)}>
-          {fallback ? "WebGL 2 다시 시도" : "서버 2D 표시"}
-        </button>
-        <select
-          aria-label="3D 표시 방식"
-          value={renderMode}
-          onChange={(e) => setRenderMode(e.target.value)}
+        <span className="badge">Derived LPS (B 검증 좌표)</span>
+        <button
+          type="button"
+          className={showCrosshairs ? "preset-pill active" : "preset-pill"}
+          aria-pressed={showCrosshairs}
+          onClick={() => setShowCrosshairs((v) => !v)}
         >
-          <option value="volume">볼륨 렌더링</option>
-          <option value="points" disabled={!bundle?.vtk_surface_points}>
-            임계값 표면 점 (PolyData)
-          </option>
-        </select>
+          교차선 {showCrosshairs ? "ON" : "OFF"}
+        </button>
+        <button
+          type="button"
+          className={renderMode === "volume" && volumePreset === "ct_bone" ? "preset-pill active" : "preset-pill"}
+          aria-pressed={renderMode === "volume" && volumePreset === "ct_bone"}
+          onClick={() => {
+            setRenderMode("volume");
+            setVolumePreset("ct_bone");
+          }}
+        >
+          CT-Bone
+        </button>
+        <button
+          type="button"
+          className={renderMode === "volume" && volumePreset === "ct_soft" ? "preset-pill active" : "preset-pill"}
+          aria-pressed={renderMode === "volume" && volumePreset === "ct_soft"}
+          onClick={() => {
+            setRenderMode("volume");
+            setVolumePreset("ct_soft");
+          }}
+        >
+          CT-Soft
+        </button>
+        <button
+          type="button"
+          className={renderMode === "volume" && volumePreset === "default" ? "preset-pill active" : "preset-pill"}
+          aria-pressed={renderMode === "volume" && volumePreset === "default"}
+          onClick={() => {
+            setRenderMode("volume");
+            setVolumePreset("default");
+          }}
+        >
+          Full Range
+        </button>
+        <button
+          type="button"
+          className={renderMode === "points" ? "preset-pill active" : "preset-pill"}
+          aria-pressed={renderMode === "points"}
+          disabled={!bundle?.vtk_surface_points}
+          onClick={() => setRenderMode("points")}
+        >
+          Surface
+        </button>
+        <button type="button" onClick={() => setFallback((n) => !n)}>
+          {fallback ? "WebGL 2 다시 시도" : "서버 2D / 사선 MPR"}
+        </button>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -356,8 +418,8 @@ export function VolumeView({
         </div>
       ) : fallback ? (
         <div className="fallback-volume">
-          <p className="warning">
-            {failed || "WebGL 2 미사용"} · 서버 2D 파생 영상으로 표시합니다.
+          <p className="warning" role="alert">
+            {failed || "WebGL 2 2D Fallback 모드"} | 서버 2D 파생 MPR/사선 영상(/mpr-fallback)으로 안전 표시합니다.
           </p>
           <div className="actions">
             <select
@@ -368,33 +430,50 @@ export function VolumeView({
               <option value="orthogonal">직교 MPR</option>
               <option value="mip">MIP</option>
               <option value="oblique" disabled={!bundle}>
-                사선 MPR · LPS 중심 45°
+                자유 사선 MPR (Oblique)
               </option>
             </select>
-            <select
-              aria-label="MPR 평면"
-              value={fallbackPlane}
-              onChange={(e) => {
-                setFallbackIndex(0);
-                setFallbackPlane(e.target.value);
-              }}
-            >
-              {["axial", "coronal", "sagittal"].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-            <label>
-              단면 인덱스 (0부터)
-              <input
-                type="number"
-                min={0}
-                value={fallbackIndex}
-                onChange={(e) =>
-                  setFallbackIndex(Math.max(0, Number(e.target.value)))
-                }
-              />
-            </label>
-            <button onClick={() => setRetry((n) => n + 1)}>
+            {fallbackMode === "oblique" ? (
+              <label>
+                사선 각도 ({obliqueAngle}°)
+                <input
+                  aria-label="사선 각도 조절"
+                  type="range"
+                  min={-85}
+                  max={85}
+                  step={5}
+                  value={obliqueAngle}
+                  onChange={(e) => setObliqueAngle(Number(e.target.value))}
+                />
+              </label>
+            ) : (
+              <>
+                <select
+                  aria-label="MPR 평면"
+                  value={fallbackPlane}
+                  onChange={(e) => {
+                    setFallbackIndex(0);
+                    setFallbackPlane(e.target.value);
+                  }}
+                >
+                  {["axial", "coronal", "sagittal"].map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+                <label>
+                  단면 인덱스 (0부터)
+                  <input
+                    type="number"
+                    min={0}
+                    value={fallbackIndex}
+                    onChange={(e) =>
+                      setFallbackIndex(Math.max(0, Number(e.target.value)))
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <button type="button" onClick={() => setRetry((n) => n + 1)}>
               볼륨 다시 조회
             </button>
           </div>
@@ -411,7 +490,7 @@ export function VolumeView({
             />
           ) : (
             <p role="status">
-              파생 영상 요청 중 또는 실패 · 위 안내를 확인하세요.
+              파생 영상 요청 중 또는 실패 | 위 안내를 확인하세요.
             </p>
           )}
         </div>
@@ -425,19 +504,46 @@ export function VolumeView({
                 }}
                 className="vtk-host"
               />
+              {i < 3 && showCrosshairs && (
+                <>
+                  <div
+                    className="mpr-crosshair-v"
+                    style={{ left: `${planeCross[i][0] * 100}%` }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="mpr-crosshair-h"
+                    style={{ top: `${planeCross[i][1] * 100}%` }}
+                    aria-hidden="true"
+                  />
+                </>
+              )}
+              {i < 3 && (
+                <>
+                  <span className="mpr-edge-marker edge-t" aria-hidden="true">{planeEdges[i][0]}</span>
+                  <span className="mpr-edge-marker edge-b" aria-hidden="true">{planeEdges[i][1]}</span>
+                  <span className="mpr-edge-marker edge-l" aria-hidden="true">{planeEdges[i][2]}</span>
+                  <span className="mpr-edge-marker edge-r" aria-hidden="true">{planeEdges[i][3]}</span>
+                </>
+              )}
+              {i === 3 && (
+                <div className="orient-cube" aria-label="3D 해부학 방향 큐브 S A L">
+                  S A L
+                </div>
+              )}
               <span className="mpr-label">
                 {i < 3
-                  ? planeNames[i]
+                  ? `${planeNames[i]} (${indices[i].toFixed(1)} mm)`
                   : renderMode === "points"
-                    ? "3D · 표면 점"
-                    : "3D · 볼륨"}
+                    ? "3D Surface (PolyData)"
+                    : `3D Volume (${volumePreset === "ct_bone" ? "CT-Bone" : volumePreset === "ct_soft" ? "CT-Soft" : "Full"})`}
               </span>
-              {i < 3 && bundle && (
+              {i < 3 && bundle && bounds && (
                 <input
                   aria-label={`${planeNames[i]} 단면`}
                   type="range"
-                  min={volumeBounds(bundle.vtk_image_data)[i][0]}
-                  max={volumeBounds(bundle.vtk_image_data)[i][1]}
+                  min={bounds[i][0]}
+                  max={bounds[i][1]}
                   step={Math.min(...bundle.vtk_image_data.spacing)}
                   value={indices[i]}
                   onChange={(e) =>

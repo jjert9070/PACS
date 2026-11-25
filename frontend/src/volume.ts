@@ -79,3 +79,95 @@ export function volumeBounds(data: VtkImagePayload): [number, number][] {
     Math.max(...corners.map((p) => p[axis])),
   ]);
 }
+
+export type VolumePreset = "default" | "ct_bone" | "ct_soft";
+
+export function volumePresetTransfer(
+  preset: VolumePreset,
+  range: [number, number],
+): {
+  colorPoints: [number, number, number, number][];
+  opacityPoints: [number, number][];
+  shade: boolean;
+} {
+  const [lo, hi] = range;
+  const span = Math.max(1, hi - lo);
+  if (preset === "ct_bone") {
+    const t0 = lo + span * 0.25;
+    const t1 = lo + span * 0.55;
+    const t2 = lo + span * 0.85;
+    return {
+      colorPoints: [
+        [lo, 0, 0, 0],
+        [t0, 0.35, 0.24, 0.18],
+        [t1, 0.86, 0.78, 0.62],
+        [t2, 0.99, 0.96, 0.88],
+        [hi, 1, 1, 1],
+      ],
+      opacityPoints: [
+        [lo, 0],
+        [t0, 0],
+        [t1, 0.28],
+        [t2, 0.72],
+        [hi, 0.92],
+      ],
+      shade: true,
+    };
+  }
+  if (preset === "ct_soft") {
+    const t0 = lo + span * 0.15;
+    const t1 = lo + span * 0.45;
+    const t2 = lo + span * 0.75;
+    return {
+      colorPoints: [
+        [lo, 0, 0, 0],
+        [t0, 0.22, 0.28, 0.36],
+        [t1, 0.62, 0.68, 0.74],
+        [t2, 0.9, 0.92, 0.95],
+        [hi, 1, 1, 1],
+      ],
+      opacityPoints: [
+        [lo, 0],
+        [t0, 0.04],
+        [t1, 0.32],
+        [t2, 0.58],
+        [hi, 0.78],
+      ],
+      shade: true,
+    };
+  }
+  return {
+    colorPoints: [
+      [lo, 0, 0, 0],
+      [hi, 1, 1, 1],
+    ],
+    opacityPoints: [
+      [lo, 0],
+      [hi, 0.7],
+    ],
+    shade: false,
+  };
+}
+
+export function obliqueNormalFromDegrees(
+  degrees: number,
+): [number, number, number] {
+  const clamped = Number.isFinite(degrees)
+    ? Math.max(-85, Math.min(85, degrees))
+    : 0;
+  const rad = (clamped * Math.PI) / 180;
+  return [Math.sin(rad), 0, Math.cos(rad)];
+}
+
+export function crosshairRatios(
+  bounds: [number, number][],
+  indices: number[],
+): [number, number, number] {
+  return [0, 1, 2].map((axis) => {
+    const [lo, hi] = bounds[axis] ?? [0, 1];
+    const span = hi - lo;
+    if (!Number.isFinite(span) || span <= 0) return 0.5;
+    const raw = (indices[axis] - lo) / span;
+    return Math.max(0.02, Math.min(0.98, raw));
+  }) as [number, number, number];
+}

@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { decodeVolume } from "../volume";
+import {
+  crosshairRatios,
+  decodeVolume,
+  obliqueNormalFromDegrees,
+  volumePresetTransfer,
+} from "../volume";
 import type { VtkImagePayload } from "../types";
 const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
 function payload(): VtkImagePayload {
@@ -41,4 +46,25 @@ it("rejects truncated, nonfinite, incompatible geometry and overlarge payloads b
       scalars_b64: btoa(String.fromCharCode(...new Uint8Array(raw))),
     }),
   ).toThrow();
+});
+it("builds shaded CT-Bone and CT-Soft transfer functions and unit oblique normals", () => {
+  const bone = volumePresetTransfer("ct_bone", [-1000, 2000]);
+  const soft = volumePresetTransfer("ct_soft", [-1000, 2000]);
+  expect(bone.shade).toBe(true);
+  expect(soft.shade).toBe(true);
+  expect(bone.colorPoints.length).toBeGreaterThanOrEqual(4);
+  const [nx, ny, nz] = obliqueNormalFromDegrees(30);
+  expect(ny).toBe(0);
+  expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 6);
+  const clamped = obliqueNormalFromDegrees(120);
+  expect(clamped[0]).toBeCloseTo(Math.sin((85 * Math.PI) / 180), 6);
+  const ratios = crosshairRatios(
+    [
+      [-10, 10],
+      [0, 20],
+      [10, 30],
+    ],
+    [0, 10, 20],
+  );
+  expect(ratios).toEqual([0.5, 0.5, 0.5]);
 });

@@ -845,6 +845,81 @@ tr:hover td {
   width: 90%;
   padding: 0;
   accent-color: #38bdf8;
+  z-index: 3;
+}
+.preset-pill {
+  background: #111827;
+  border: 1px solid #243044;
+  color: #cbd5e1;
+  border-radius: 4px;
+}
+.preset-pill.active {
+  background: #12344c;
+  border-color: #38bdf8;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+.mpr-crosshair-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(168, 85, 247, 0.75);
+  pointer-events: none;
+  z-index: 2;
+}
+.mpr-crosshair-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(245, 158, 11, 0.75);
+  pointer-events: none;
+  z-index: 2;
+}
+.mpr-edge-marker {
+  position: absolute;
+  font-size: 10px;
+  font-weight: 700;
+  color: #cbd5e1;
+  pointer-events: none;
+  z-index: 2;
+  text-shadow: 0 1px 2px #000;
+}
+.mpr-edge-marker.edge-t {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.mpr-edge-marker.edge-b {
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.mpr-edge-marker.edge-l {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.mpr-edge-marker.edge-r {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.orient-cube {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+  z-index: 2;
 }
 .provenance {
   max-height: 150px;
