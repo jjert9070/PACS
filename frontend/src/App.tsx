@@ -1220,6 +1220,11 @@ export default function App() {
       if (target.closest('input,textarea,select,[contenteditable="true"]'))
         return;
       const k = event.key.toLowerCase();
+      if (mode !== "stack") {
+        if (!event.ctrlKey && !event.metaKey && !event.altKey && k === "s" && pane)
+          void takeSnapshot();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && k === "z") {
         event.preventDefault();
         if (event.shiftKey) redoFrame();
@@ -1264,7 +1269,7 @@ export default function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active]);
+  }, [frame, pane, active, mode]);
   const tools = [
     ["select", "선택", MousePointer2],
     ["window", "W/L", Contrast],
@@ -1328,42 +1333,46 @@ export default function App() {
     편집: [
       {
         label: "실행 취소 (Ctrl+Z)",
-        disabled: !frame,
+        disabled: !frame || mode !== "stack",
         run: () => undoFrame(),
       },
       {
         label: "다시 실행 (Ctrl+Y)",
-        disabled: !frame,
+        disabled: !frame || mode !== "stack",
         run: () => redoFrame(),
       },
       {
         label: "선택 도구 (V)",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => setTool("select"),
       },
       {
         label: "지우개 도구 (X)",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => setTool("eraser"),
       },
       {
         label: "선택한 주석 삭제 (Delete)",
-        disabled: !pane?.selected,
+        disabled: !pane?.selected || mode !== "stack",
         run: () => removeAnnotation(),
       },
       {
         label: "현재 프레임 주석 전체 초기화",
-        disabled: !frame?.annotations.length && !frame?.drawings?.length,
+        disabled:
+          mode !== "stack" ||
+          (!frame?.annotations.length && !frame?.drawings?.length),
         run: () => clearAllFrameAnnotations(),
       },
     ],
     보기: [
       {
         label: overlays ? "4코너 오버레이 숨기기" : "4코너 오버레이 표시",
+        disabled: mode !== "stack",
         run: () => setOverlays((n) => !n),
       },
       {
         label: scoutEnabled ? "기준선 (Scout) 숨기기" : "기준선 (Scout) 표시",
+        disabled: mode !== "stack",
         run: () => setScoutEnabled((n) => !n),
       },
       {
@@ -1373,7 +1382,7 @@ export default function App() {
       },
       {
         label: "Hanging Protocol 자동 배치 적용",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => applyHangingProtocol(),
       },
       {
@@ -1382,39 +1391,95 @@ export default function App() {
       },
       {
         label: "흑백 반전 (I)",
-        disabled: !frame,
+        disabled: !frame || mode !== "stack",
         run: () =>
           frame && viewChange({ ...frame.view, invert: !frame.view.invert }),
       },
-      { label: "보기 초기화 (0)", disabled: !pane, run: () => reset() },
+      {
+        label: "보기 초기화 (0)",
+        disabled: !pane || mode !== "stack",
+        run: () => reset(),
+      },
     ],
     도구: [
-      { label: "W/L 조절 (W)", disabled: !pane, run: () => setTool("window") },
-      { label: "확대 (Z)", disabled: !pane, run: () => setTool("zoom") },
-      { label: "이동 (P)", disabled: !pane, run: () => setTool("pan") },
-      { label: "자유 회전 (O)", disabled: !pane, run: () => setTool("rotate") },
-      { label: "돋보기 (M)", disabled: !pane, run: () => setTool("loupe") },
-      { label: "선/길이 계측 (L)", disabled: !pane, run: () => setTool("line") },
+      {
+        label: "W/L 조절 (W)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("window"),
+      },
+      {
+        label: "확대 (Z)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("zoom"),
+      },
+      {
+        label: "이동 (P)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("pan"),
+      },
+      {
+        label: "자유 회전 (O)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("rotate"),
+      },
+      {
+        label: "돋보기 (M)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("loupe"),
+      },
+      {
+        label: "선/길이 계측 (L)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("line"),
+      },
       {
         label: "사각형 ROI (R)",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => setTool("rectangle"),
       },
       {
         label: "원/타원 그리기 (E)",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => setTool("ellipse"),
       },
-      { label: "각도기 (A)", disabled: !pane, run: () => setTool("angle") },
-      { label: "Cobb 각도기 (C)", disabled: !pane, run: () => setTool("cobb") },
-      { label: "심흉비 CTR (K)", disabled: !pane, run: () => setTool("ctr") },
-      { label: "화살표 주석 (G)", disabled: !pane, run: () => setTool("arrow") },
-      { label: "펜 그리기 (F)", disabled: !pane, run: () => setTool("pen") },
-      { label: "직접 메모 (T)", disabled: !pane, run: () => setTool("note") },
-      { label: "지우개 (X)", disabled: !pane, run: () => setTool("eraser") },
+      {
+        label: "각도기 (A)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("angle"),
+      },
+      {
+        label: "Cobb 각도기 (C)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("cobb"),
+      },
+      {
+        label: "심흉비 CTR (K)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("ctr"),
+      },
+      {
+        label: "화살표 주석 (G)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("arrow"),
+      },
+      {
+        label: "펜 그리기 (F)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("pen"),
+      },
+      {
+        label: "직접 메모 (T)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("note"),
+      },
+      {
+        label: "지우개 (X)",
+        disabled: !pane || mode !== "stack",
+        run: () => setTool("eraser"),
+      },
       {
         label: "선 HU 프로파일 (H)",
-        disabled: !pane,
+        disabled: !pane || mode !== "stack",
         run: () => setTool("profile"),
       },
       {
@@ -1427,7 +1492,10 @@ export default function App() {
       {
         label: "2x2 MPR + 3D 볼륨 뷰어",
         disabled: !pane,
-        run: () => setMode("volume"),
+        run: () => {
+          setCine(false);
+          setMode("volume");
+        },
       },
       {
         label: "2D 스택 뷰어 복귀",
@@ -1436,7 +1504,7 @@ export default function App() {
       },
       {
         label: cine ? "Cine 재생 정지 (Space)" : "Cine 재생 시작 (Space)",
-        disabled: !pane || pane.source.frameCount <= 1,
+        disabled: !pane || pane.source.frameCount <= 1 || mode !== "stack",
         run: () => setCine((n) => !n),
       },
     ],
@@ -1679,7 +1747,10 @@ export default function App() {
               <button
                 disabled={!pane}
                 className={mode === "volume" ? "selected" : ""}
-                onClick={() => setMode(mode === "volume" ? "stack" : "volume")}
+                onClick={() => {
+                  setCine(false);
+                  setMode(mode === "volume" ? "stack" : "volume");
+                }}
                 aria-pressed={mode === "volume"}
               >
                 <LayoutGrid size={15} /> MPR/3D
@@ -1728,7 +1799,7 @@ export default function App() {
               <button disabled={!pane} onClick={() => void takeSnapshot()}>
                 <Camera size={14} /> 스냅샷
               </button>
-              <button disabled={!pane} onClick={reset}>
+              <button disabled={!pane || mode !== "stack"} onClick={reset}>
                 0 초기화
               </button>
             </div>
@@ -2017,6 +2088,7 @@ export default function App() {
                     <input
                       type="number"
                       step="1"
+                      disabled={mode !== "stack"}
                       value={
                         frame.view.center ?? frame.context?.window_center ?? 40
                       }
@@ -2040,6 +2112,7 @@ export default function App() {
                       type="number"
                       min="1"
                       step="1"
+                      disabled={mode !== "stack"}
                       value={
                         frame.view.width ?? frame.context?.window_width ?? 400
                       }
@@ -2269,13 +2342,14 @@ export default function App() {
                   frame={frame}
                   api={api}
                   onUpdate={(update) => updateFrame(refKey(frame.ref), update)}
-                  onDisplay={(displaymode) =>
+                  onDisplay={(displaymode) => {
+                    setMode("stack");
                     setPanes((old) =>
                       old.map((p, i) =>
                         p && i === active ? { ...p, displaymode } : p,
                       ),
-                    )
-                  }
+                    );
+                  }}
                   onError={fail}
                 />
               ) : rightTab === "report" ? (
