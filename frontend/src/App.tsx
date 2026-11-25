@@ -1610,27 +1610,50 @@ export default function App() {
               <select
                 id="layout"
                 value={layout}
+                disabled={mode !== "stack"}
+                title={
+                  mode !== "stack"
+                    ? "2D 레이아웃 전용 (MPR/3D 해제 후 변경)"
+                    : "2D 뷰어 레이아웃"
+                }
                 onChange={(e) => changeLayout(e.target.value)}
               >
                 <option>1x1</option>
                 <option>1x2</option>
                 <option>2x2</option>
               </select>
-              <button disabled={!pane} onClick={() => void loadPrior()}>
+              <button
+                disabled={!pane || mode !== "stack"}
+                title={
+                  mode !== "stack"
+                    ? "2D 비교 전용 (MPR/3D 해제 후 사용)"
+                    : "같은 환자 과거 검사 비교"
+                }
+                onClick={() => void loadPrior()}
+              >
                 Prior
               </button>
             </div>
-            <small>레이아웃 / 비교</small>
+            <small>2D 레이아웃 / 비교</small>
           </div>
           <div className="ribbon-group">
             <div className="actions">
               {presets.map((p, i) => (
-                <button key={p[0]} disabled={!pane} onClick={() => preset(i)}>
+                <button
+                  key={p[0]}
+                  disabled={!pane || mode !== "stack"}
+                  title={
+                    mode !== "stack"
+                      ? "3D 프리셋은 3D 상단 툴바(CT-Bone/CT-Soft)에서 변경"
+                      : `${p[0]} 프리셋`
+                  }
+                  onClick={() => preset(i)}
+                >
                   {i + 1} {p[0]}
                 </button>
               ))}
             </div>
-            <small>CT 윈도우 프리셋</small>
+            <small>2D CT 윈도우 프리셋</small>
           </div>
           <div className="ribbon-group tools">
             <div className="actions">
@@ -1655,6 +1678,7 @@ export default function App() {
             <div className="actions">
               <button
                 disabled={!pane}
+                className={mode === "volume" ? "selected" : ""}
                 onClick={() => setMode(mode === "volume" ? "stack" : "volume")}
                 aria-pressed={mode === "volume"}
               >
@@ -1672,20 +1696,20 @@ export default function App() {
               </button>
               <button
                 title="실행 취소 (Ctrl+Z)"
-                disabled={!frame}
+                disabled={!frame || mode !== "stack"}
                 onClick={undoFrame}
               >
                 <Undo2 size={14} />
               </button>
               <button
                 title="다시 실행 (Ctrl+Y)"
-                disabled={!frame}
+                disabled={!frame || mode !== "stack"}
                 onClick={redoFrame}
               >
                 <Redo2 size={14} />
               </button>
               <button
-                disabled={!frame}
+                disabled={!frame || mode !== "stack"}
                 aria-pressed={Boolean(frame?.keyImage)}
                 className={frame?.keyImage ? "selected" : ""}
                 onClick={toggleKeyImage}
@@ -1695,7 +1719,10 @@ export default function App() {
               <button disabled={!pane} onClick={() => void openTagInspector()}>
                 <FileCode2 size={14} /> 태그
               </button>
-              <button disabled={!pane} onClick={applyHangingProtocol}>
+              <button
+                disabled={!pane || mode !== "stack"}
+                onClick={applyHangingProtocol}
+              >
                 <Sparkles size={14} /> Hanging
               </button>
               <button disabled={!pane} onClick={() => void takeSnapshot()}>
@@ -2034,7 +2061,7 @@ export default function App() {
               )}
               <div className="actions wrap">
                 <button
-                  disabled={!frame}
+                  disabled={!frame || mode !== "stack"}
                   onClick={() =>
                     frame &&
                     viewChange({
@@ -2046,7 +2073,7 @@ export default function App() {
                   <RotateCw size={14} /> 90°
                 </button>
                 <button
-                  disabled={!frame}
+                  disabled={!frame || mode !== "stack"}
                   onClick={() =>
                     frame &&
                     viewChange({ ...frame.view, flipH: !frame.view.flipH })
@@ -2055,7 +2082,7 @@ export default function App() {
                   좌우 반전
                 </button>
                 <button
-                  disabled={!frame}
+                  disabled={!frame || mode !== "stack"}
                   onClick={() =>
                     frame &&
                     viewChange({ ...frame.view, flipV: !frame.view.flipV })
@@ -2064,7 +2091,7 @@ export default function App() {
                   상하 반전
                 </button>
                 <button
-                  disabled={!frame}
+                  disabled={!frame || mode !== "stack"}
                   onClick={() =>
                     frame &&
                     viewChange({ ...frame.view, invert: !frame.view.invert })
