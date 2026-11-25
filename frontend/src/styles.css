@@ -371,7 +371,7 @@ tr:hover td {
   background: #2a1215;
 }
 .ribbon {
-  height: 54px;
+  min-height: 54px;
   display: flex;
   background: #0b0f17;
   border-bottom: 1px solid #18202c;
@@ -1322,14 +1322,22 @@ dialog > header button {
   }
   .menu-bar nav {
     order: 3;
-    overflow: auto;
+    position: relative;
+    flex-wrap: wrap;
     width: 100%;
+  }
+  .menu-item-wrap {
+    position: static;
+  }
+  .menu-dropdown {
+    min-width: min(210px, 100%);
+    max-width: 100%;
   }
   .infrastructure {
     font-size: 9px;
   }
   .ribbon {
-    height: 58px;
+    min-height: 58px;
   }
   .patient-banner {
     height: auto;
@@ -1398,7 +1406,7 @@ dialog > header button {
     display: none;
   }
   .ribbon {
-    height: 66px;
+    min-height: 66px;
   }
   .ribbon button {
     min-height: 35px;

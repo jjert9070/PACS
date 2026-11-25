@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import dicomParser from "dicom-parser";
-import { ApiClient, assertUpload, query, segment, seriesPath } from "./api";
+import { ApiClient, ApiError, assertUpload, query, segment, seriesPath } from "./api";
 import { Dialog } from "./Dialog";
 import type { DicomSource, Study } from "./types";
 import { readSource } from "./dicom";
@@ -376,12 +376,16 @@ export function Archive({
                     onClick={async () => {
                       setBusy(true);
                       setError("");
+                      setMessage("");
+                      let step = "환자 등록";
                       try {
                         await api.post("/patients", identity);
+                        step = "검사 연결";
                         await api.post("/studies", {
                           ...identity,
                           study_id: study,
                         });
+                        step = "원본 가져오기";
                         const result = await api.post<any>(
                           path +
                             "/" +
@@ -395,6 +399,7 @@ export function Archive({
                         );
                         if (result.completed) {
                           onImported();
+                          step = "WADO 원본 열기";
                           const original = await api.binary(
                             path + "/" + segment(uid) + "/raw",
                           );
@@ -431,7 +436,11 @@ export function Archive({
                           onOpen(source);
                         }
                       } catch (error) {
-                        setError((error as Error).message);
+                        setError(
+                          error instanceof ApiError && error.status === 409
+                            ? `${step} 단계에서 기존 기록과 충돌했습니다. 발급 주체, 환자 ID와 검사·영상 연결을 확인하세요.`
+                            : (error as Error).message,
+                        );
                       } finally {
                         setBusy(false);
                       }

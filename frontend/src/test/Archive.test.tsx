@@ -33,13 +33,15 @@ function client() {
   });
   return api;
 }
-async function archiveFlow(mismatch = false) {
+async function archiveFlow(mismatch = false, conflictOn?: string) {
   const calls: { path: string; init?: RequestInit }[] = [];
   const digest = "a".repeat(64),
     onOpen = vi.fn();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const path = String(input);
     calls.push({ path, init });
+    if (conflictOn && path.includes(conflictOn))
+      return json({ detail: "synthetic conflict" }, 409);
     if (path.endsWith("/dicomweb/status"))
       return json({ tcp: { ok: true }, service: { ok: true }, ready: true });
     if (path.endsWith("/raw"))
@@ -123,6 +125,17 @@ it("rejects a WADO hash different from the imported C original", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("해시가 다릅니다");
   expect(onOpen).not.toHaveBeenCalled();
 });
+it.each([
+  ["/api/v1/patients", "환자 등록"],
+  ["/api/v1/studies", "검사 연결"],
+  ["/import?", "원본 가져오기"],
+  ["/raw", "WADO 원본 열기"],
+])("identifies the archive step when %s returns 409", async (path, step) => {
+  const { onOpen } = await archiveFlow(false, path);
+  expect(await screen.findByRole("alert")).toHaveTextContent(`${step} 단계`);
+  expect(onOpen).not.toHaveBeenCalled();
+});
+
 it("never presents a failed pending queue query as zero holds", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     json({ detail: "unavailable" }, 503),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, seriesPath } from "./api";
+import { ApiClient, ApiError, seriesPath } from "./api";
 import {
   crosshairRatios,
   decodeVolume,
@@ -35,6 +35,12 @@ async function vtk() {
   return modules.map((m) => m.default) as any[];
 }
 const planeNames = ["Sagittal · LPS X", "Coronal · LPS Y", "Axial · LPS Z"];
+
+function volumeErrorMessage(error: Error) {
+  if (error instanceof ApiError && error.status === 422 && typeof error.payload === "string")
+    return error.payload;
+  return error.message;
+}
 export function VolumeView({
   source,
   api,
@@ -69,7 +75,8 @@ export function VolumeView({
     [fallbackPlane, setFallbackPlane] = useState("axial"),
     [fallbackIndex, setFallbackIndex] = useState(0),
     [fallbackMode, setFallbackMode] = useState("orthogonal"),
-    [fallbackInfo, setFallbackInfo] = useState<unknown>(null);
+    [fallbackInfo, setFallbackInfo] = useState<unknown>(null),
+    [fallbackError, setFallbackError] = useState("");
   const path = seriesPath(source.study.study_id, source.series.series_id),
     identity = {
       issuer: source.study.issuer,
@@ -105,7 +112,7 @@ export function VolumeView({
       })
       .catch((error) => {
         if (!cancelled) {
-          setFailed(error.message);
+          setFailed(volumeErrorMessage(error));
           setFallback(true);
         }
       })
@@ -352,6 +359,8 @@ export function VolumeView({
     if (!fallback) return;
     let cancelled = false;
     setPng("");
+    setFallbackInfo(null);
+    setFallbackError("");
     const body: any = {
       ...identity,
       mode: fallbackMode,
@@ -383,7 +392,7 @@ export function VolumeView({
         })
         .catch((error) => {
           if (!cancelled) {
-            setFailed(error.message);
+            setFallbackError(volumeErrorMessage(error));
             onError(error);
           }
         });
@@ -392,7 +401,7 @@ export function VolumeView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [fallback, fallbackPlane, fallbackIndex, fallbackMode, obliqueAngle, bundle]);
+  }, [fallback, fallbackPlane, fallbackIndex, fallbackMode, obliqueAngle, bundle, retry]);
   const bounds = bundle ? volumeBounds(bundle.vtk_image_data) : null;
   const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
   const planeEdges: [string, string, string, string][] = [
@@ -536,7 +545,17 @@ export function VolumeView({
         >
           Surface
         </button>
-        <button type="button" onClick={() => setFallback((n) => !n)}>
+        <button
+          type="button"
+          onClick={() => {
+            if (fallback && !bundle) {
+              setRetry((n) => n + 1);
+            } else {
+              setFailed("");
+              setFallback((n) => !n);
+            }
+          }}
+        >
           {fallback ? "WebGL 2 다시 시도" : "서버 2D / 사선 MPR"}
         </button>
         {renderMode === "points" && (
@@ -568,10 +587,9 @@ export function VolumeView({
       ) : fallback ? (
         <div className="fallback-volume">
           <p className="warning" role="alert">
-            {failed
-              ? `${failed} | 3D 볼륨과 MPR은 2장 이상의 연속 단면(CT/MR 시리즈)이 필요합니다. Orthanc 보관소에서 3D CT 팬텀 시리즈를 가져와 열어 보세요.`
-              : "WebGL 2 2D Fallback 모드 | 서버 2D 파생 MPR/사선 영상(/mpr-fallback)으로 안전 표시합니다."}
+            {failed ? `3D 볼륨: ${failed}` : "서버에서 생성한 2D MPR 단면을 표시합니다."}
           </p>
+          {fallbackError && <p className="warning" role="alert">2D MPR: {fallbackError}</p>}
           <div className="actions">
             <select
               aria-label="2D 파생 영상 종류"
@@ -633,16 +651,13 @@ export function VolumeView({
               src={png}
               onError={() => {
                 setPng("");
-                setFailed(
-                  "B의 파생 PNG를 읽지 못했습니다. 요청 조건을 확인하고 재시도하세요.",
-                );
+                setFallbackInfo(null);
+                setFallbackError("파생 PNG를 읽지 못했습니다. 단면을 다시 조회하세요.");
               }}
               alt={`${fallbackPlane} ${fallbackMode} 파생 영상, 단면 ${fallbackIndex}`}
             />
           ) : (
-            <p role="status">
-              파생 영상 요청 중 또는 실패 | 위 안내를 확인하세요.
-            </p>
+            !fallbackError && <p role="status">파생 영상을 요청하는 중입니다.</p>
           )}
         </div>
       ) : (
