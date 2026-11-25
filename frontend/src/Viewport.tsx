@@ -944,7 +944,7 @@ export function Viewport({
             stroke="#000000"
             strokeWidth={3}
           >
-            {d.degrees}°
+            {d.degrees}° (참고)
           </text>
         </g>
       );
@@ -1027,7 +1027,7 @@ export function Viewport({
             stroke="#000"
             strokeWidth={3}
           >
-            Cobb {d.degrees}°
+            Cobb {d.degrees}° (참고)
           </text>
         </g>
       );
@@ -1067,7 +1067,7 @@ export function Viewport({
             stroke="#000"
             strokeWidth={3}
           >
-            CTR {d.ratio.toFixed(2)} ({(d.ratio * 100).toFixed(1)}%)
+            CTR {d.ratio.toFixed(2)} ({(d.ratio * 100).toFixed(1)}% 참고)
           </text>
         </g>
       );
@@ -1411,6 +1411,19 @@ export function Viewport({
             <button type="submit">확인</button>
           </form>
         )}
+        {(view.flipH || view.flipV) && (
+          <div className="flip-safety-badge" role="status">
+            ⚠ FLIPPED ({view.flipH && view.flipV ? "좌우 및 상하 반전" : view.flipH ? "좌우 반전" : "상하 반전"})
+          </div>
+        )}
+        {Math.abs(ratio - 1) > 0.02 &&
+          (frame.drawings || []).some(
+            (d) => d.kind === "angle" || d.kind === "cobb" || d.kind === "ctr",
+          ) && (
+            <div className="anisotropic-safety-badge" role="status">
+              비등방성 픽셀 (행/열 간격 상이): 화면 각도와 CTR은 참고용
+            </div>
+          )}
         {scoutRatio !== null && scoutRatio !== undefined && (
           <div
             className="scout-line"

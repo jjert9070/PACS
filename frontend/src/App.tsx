@@ -1291,16 +1291,26 @@ export default function App() {
   ] as const;
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
-    pushHistory(frame);
-    updateFrame(refKey(frame.ref), (f) => ({
-      ...f,
-      annotations: [],
-      drawings: [],
-    }));
-    void syncOverlaysToCloud(frame.ref, [], Boolean(frame.keyImage));
-    setPanes((old) =>
-      old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
-    );
+    if (!frame.annotations.length && !(frame.drawings && frame.drawings.length))
+      return;
+    setGuard({
+      title: "현재 프레임 주석 전체 초기화",
+      message:
+        "현재 프레임에 작성한 측정과 화면 그림을 모두 삭제할까요? (삭제 후에도 Ctrl+Z로 되돌릴 수 있습니다.)",
+      discard: true,
+      run: () => {
+        pushHistory(frame);
+        updateFrame(refKey(frame.ref), (f) => ({
+          ...f,
+          annotations: [],
+          drawings: [],
+        }));
+        void syncOverlaysToCloud(frame.ref, [], Boolean(frame.keyImage));
+        setPanes((old) =>
+          old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
+        );
+      },
+    });
   };
   const menuGroups: Record<
     string,
@@ -1927,25 +1937,46 @@ export default function App() {
           )}
         </div>
       </header>
-      {(notice || storageWarning || busy) && (
-        <div className="notice" role={notice ? "alert" : "status"}>
-          <span>{busy || notice || storageWarning}</span>
-          {notice && retryOpen.current && (
-            <button onClick={() => retryOpen.current?.()}>
-              영상 조회 다시 시도
-            </button>
-          )}
-          <button
-            aria-label="안내 닫기"
-            onClick={() => {
-              setNotice("");
-              setStorageWarning("");
-            }}
+      {(notice || storageWarning || busy) && (() => {
+        const msg = busy || notice || storageWarning;
+        const severity =
+          busy
+            ? "info"
+            : /실패|오류|거절|차단|충돌|만료|다릅니다|초과|불일치|없습니다|권한/.test(msg)
+              ? "critical"
+              : storageWarning || /주의|제한|대기|미상|만 적용|먼저|보존/.test(msg)
+                ? "warning"
+                : "info";
+        return (
+          <div
+            className={`notice notice-${severity}`}
+            role={severity === "critical" ? "alert" : "status"}
           >
-            ×
-          </button>
-        </div>
-      )}
+            <span className="notice-tag">
+              {severity === "critical"
+                ? "위험/오류"
+                : severity === "warning"
+                  ? "주의"
+                  : "안내"}
+            </span>
+            <span>{msg}</span>
+            {notice && retryOpen.current && (
+              <button onClick={() => retryOpen.current?.()}>
+                영상 조회 다시 시도
+              </button>
+            )}
+            <button
+              aria-label="안내 닫기"
+              onClick={() => {
+                setNotice("");
+                setStorageWarning("");
+              }}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })()}
       {!study ? (
         <Worklist
           key={refresh}

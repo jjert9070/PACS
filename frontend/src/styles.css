@@ -1884,3 +1884,78 @@ dialog > header button {
   color: #94a3b8;
 }
 
+
+.flip-safety-badge {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  background: rgba(153, 27, 27, 0.92);
+  color: #fef2f2;
+  border: 1.5px solid #f87171;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.anisotropic-safety-badge {
+  position: absolute;
+  top: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  background: rgba(120, 53, 15, 0.92);
+  color: #fef3c7;
+  border: 1px solid #fbbf24;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.notice-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  margin-right: 8px;
+}
+
+.notice-critical {
+  background: #450a0a;
+  border-bottom: 2px solid #f87171;
+  color: #fee2e2;
+}
+
+.notice-critical .notice-tag {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.notice-warning {
+  background: #451a03;
+  border-bottom: 2px solid #fbbf24;
+  color: #fef3c7;
+}
+
+.notice-warning .notice-tag {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.notice-info {
+  background: #082f49;
+  border-bottom: 2px solid #38bdf8;
+  color: #e0f2fe;
+}
+
+.notice-info .notice-tag {
+  background: #0369a1;
+  color: #ffffff;
+}
