@@ -87,6 +87,9 @@ def volume_to_vtk_image_data(
             raise ValueError("볼륨 값이 int16 범위(-32768..32767)를 벗어납니다. float32를 사용하세요.")
         cast = np.rint(volume.voxels).astype(np_dtype, copy=False)
     else:
+        float32_max = float(np.finfo(np_dtype).max)
+        if vmin < -float32_max or vmax > float32_max:
+            raise ValueError("볼륨 값이 float32 범위를 벗어납니다. 3D 대신 서버 2D 단면을 사용하세요.")
         cast = volume.voxels.astype(np_dtype, copy=False)
 
     contiguous = np.ascontiguousarray(cast, dtype=np_dtype)
