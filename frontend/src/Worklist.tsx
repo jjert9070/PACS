@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiClient, query } from "./api";
 import type { Study } from "./types";
+import { Dialog } from "./Dialog";
+import { ReportTemplatePreview } from "./ReportPanel";
 
 export function Worklist({
   api,
@@ -15,6 +17,7 @@ export function Worklist({
   onArchive: () => void;
   onAdmin: (tab: string) => void;
 }) {
+  const [preview, setPreview] = useState(false);
   const [rows, setRows] = useState<Study[]>([]),
     [status, setStatus] = useState("loading"),
     [error, setError] = useState("");
@@ -107,6 +110,7 @@ export function Worklist({
         </div>
       </div>
       <nav className="tabs" aria-label="저장소 메뉴">
+        <button onClick={() => setPreview(true)}>보고서 양식 미리보기</button>
         <button className="selected">내 검사</button>
         <button onClick={onArchive}>Orthanc 보관소</button>
         <button onClick={() => onAdmin("holds")}>보류 / 해결 이력</button>
@@ -279,6 +283,14 @@ export function Worklist({
           다음 페이지
         </button>
       </footer>
+      {preview && (
+        <Dialog
+          title="검사 선택 전 보고서 미리보기"
+          onClose={() => setPreview(false)}
+        >
+          <ReportTemplatePreview />
+        </Dialog>
+      )}
     </main>
   );
 }

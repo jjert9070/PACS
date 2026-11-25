@@ -1,0 +1,588 @@
+2026-11-25 05:32:19.654 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+2026-11-25 05:32:20.054 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:20.156 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:20.156 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:20.156 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:20.226 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:21.562 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:21.562 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:23.241 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:23.241 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:23.476 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:23.476 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:24.718 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:24.718 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:25.541 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:25.541 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:26.109 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:26.110 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:26.765 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:26.765 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:27.418 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:27.418 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:28.271 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:28.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.078 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.078 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.577 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.577 Session state does not function when running a script without `streamlit run`
+2026-11-25 05:32:29.577 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.577 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.578 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.578 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.578 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.579 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.579 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.579 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.579 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.579 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.635 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:29.635 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:30.628 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:30.629 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.195 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.365 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.366 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.401 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.411 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.423 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.423 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.817 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.838 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.998 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:31.998 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:32.977 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:32.977 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:33.343 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:33.343 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:34.327 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:34.327 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:34.700 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:34.701 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:35.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:35.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:36.106 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:36.106 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:36.919 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:36.919 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:37.293 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:37.294 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:37.896 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:37.897 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:38.139 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:38.139 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:38.963 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:38.963 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=2.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+ValueError: test failure
+2026-11-25 05:32:39.457 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:39.458 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:40.286 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:40.286 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:40.802 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:40.802 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:41.620 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:41.620 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:41.875 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:41.875 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:42.706 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:42.706 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:42.964 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:42.965 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:43.800 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:43.801 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:44.110 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:44.110 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:44.945 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:44.946 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:45.336 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:45.337 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:45.769 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:45.770 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:47.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:47.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:48.061 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:48.061 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:48.724 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:48.724 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:49.632 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:49.632 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:50.531 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:50.532 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:51.257 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:51.257 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:52.163 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:52.163 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:53.046 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:53.047 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:53.737 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:53.737 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:54.645 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:54.646 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:55.528 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:55.528 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:56.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:56.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:57.037 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:57.037 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:57.919 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:57.919 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:58.649 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:58.650 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:59.456 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:59.457 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:59.627 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:32:59.627 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:00.356 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:00.357 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:01.159 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:01.159 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:01.649 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:01.649 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:02.087 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:02.088 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=403 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=operation_id_payload_mismatch
+case_save_failed case=ffffffffffffffffffffffffffffffff operation=dddddddddddddddddddddddddddddddd status=403 exception=FirebaseRequestError
+case_save_reason case=ffffffffffffffffffffffffffffffff reason=latest_read_failed status=404
+2026-11-25 05:33:04.450 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:04.450 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=403 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=version_read_failed status=403
+2026-11-25 05:33:05.307 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:05.307 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:05.564 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:06.117 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:06.134 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:06.258 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:06.711 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:06.711 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:07.076 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:07.392 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:07.392 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=dddddddddddddddddddddddddddddddd status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=stale_case_version base_version=1 latest_version=2
+2026-11-25 05:33:07.878 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.110 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.588 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.608 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.640 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.669 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.669 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.696 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.717 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.717 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.742 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.742 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.762 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.762 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.791 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.994 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.994 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.994 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:08.994 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.025 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.025 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.521 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.521 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.521 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.521 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.548 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.548 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.979 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.980 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.980 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:09.980 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.006 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.006 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.679 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.679 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.679 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.679 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.708 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.708 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.912 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.913 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.913 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.913 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.945 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:10.945 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:11.376 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:11.376 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.346 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.346 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.823 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.905 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.987 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:13.987 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=permission_denied type=FirebaseRequestError
+patient_study_request_failed code=permission_denied type=FirebaseRequestError
+2026-11-25 05:33:14.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:14.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:15.229 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:15.229 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:16.084 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:16.084 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=invalid_input type=ValueError
+2026-11-25 05:33:17.158 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:17.158 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:17.877 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:17.877 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:18.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:18.487 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:19.139 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:19.139 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:19.832 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:19.832 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:20.446 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:20.446 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\.venv\Lib\site-packages\pydicom\valuerep.py:440: UserWarning: Invalid value for VR UI: '1.02.3'. Please see <https://dicom.nema.org/medical/dicom/current/output/html/part05.html#table_6.2-1> for allowed values for each VR.
+  warn_and_log(msg)
+2026-11-25 05:33:21.767 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:21.773 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:22.227 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:22.233 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:28.317 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:28.700 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:29.355 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:29.866 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gamma processing failed: source_id=d4bbbca9c190 gamma=0.5
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 197, in _run
+    return gamma_correction(image, parameters["gamma"]), GAMMA_ALGORITHM_VERSION
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: test failure
+2026-11-25 05:33:30.619 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gamma processing failed: source_id=d4bbbca9c190 gamma=0.5
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:33:31.369 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:31.677 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:31.841 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:32.518 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:33.257 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:33.257 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:33.257 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=2.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 201, in _run
+    return gaussian_blur(image, parameters["radius"]), GAUSSIAN_ALGORITHM_VERSION
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: test failure
+2026-11-25 05:33:33.348 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:33.560 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:33.841 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.144 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.513 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.513 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.513 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.612 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.612 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.612 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:34.719 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:35.123 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:35.433 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:36.047 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=3.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 201, in _run
+    return gaussian_blur(image, parameters["radius"]), GAUSSIAN_ALGORITHM_VERSION
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: test failure
+2026-11-25 05:33:36.665 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:36.797 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:36.906 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:36.938 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:37.435 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=1.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:33:37.855 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=1.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:33:38.256 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=1.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:33:38.607 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:39.052 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=operation_id_payload_mismatch
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=operation_id_payload_mismatch
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=operation_id_payload_mismatch
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+2026-11-25 05:33:47.706 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:47.706 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=request_failed type=FirebaseRequestError
+patient_study_request_failed code=request_failed type=FirebaseRequestError
+patient_study_request_failed code=request_failed type=FirebaseRequestError
+2026-11-25 05:33:49.317 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:54.266 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:54.671 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\.venv\Lib\site-packages\pydicom\valuerep.py:440: UserWarning: Invalid value for VR DS: 'nan'. Please see <https://dicom.nema.org/medical/dicom/current/output/html/part05.html#table_6.2-1> for allowed values for each VR.
+  warn_and_log(msg)
+C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\.venv\Lib\site-packages\pydicom\valuerep.py:440: UserWarning: Invalid value for VR DS: 'inf'. Please see <https://dicom.nema.org/medical/dicom/current/output/html/part05.html#table_6.2-1> for allowed values for each VR.
+  warn_and_log(msg)
+2026-11-25 05:33:56.325 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:56.325 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:56.885 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:56.885 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:58.930 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:58.930 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=original_unavailable type=LocalStorageError
+2026-11-25 05:33:59.819 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:33:59.819 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:01.348 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:01.348 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:01.781 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:01.781 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:02.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:02.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:02.810 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:02.810 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.380 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.381 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.515 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.515 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.577 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.616 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:03.616 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:04.395 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:04.395 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:04.911 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:04.911 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:05.383 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:05.383 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.024 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.024 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.393 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.504 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.504 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=invalid_input type=ValueError
+patient_study_request_failed code=conflict type=StudyDetailsConflict
+2026-11-25 05:34:06.781 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:06.781 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:07.534 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:07.535 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:08.314 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:08.314 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=request_failed type=FirebaseRequestError
+2026-11-25 05:34:08.795 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:08.795 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=conflict type=StudyDetailsConflict
+2026-11-25 05:34:09.379 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:09.379 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:09.800 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:09.800 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:10.924 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:10.924 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:11.585 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:11.585 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=permission_denied type=FirebaseRequestError
+2026-11-25 05:34:12.040 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:12.040 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:12.641 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:12.735 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:12.735 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.127 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.127 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.492 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.605 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.606 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.878 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:13.878 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=original_unavailable type=FileNotFoundError
+2026-11-25 05:34:14.370 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:14.370 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:14.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:14.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=permission_denied type=FirebaseRequestError
+2026-11-25 05:34:15.231 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:15.232 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:15.840 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:15.840 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+patient_study_request_failed code=request_failed type=FirebaseRequestError
+2026-11-25 05:34:16.031 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:16.031 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:16.499 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:16.499 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:16.653 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:16.653 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:17.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:17.077 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:17.762 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:17.763 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:18.513 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:18.513 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:19.172 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:19.172 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:19.908 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:19.908 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:20.488 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:20.489 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:21.671 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.491 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.491 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.533 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.648 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.648 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.685 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.762 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.763 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.801 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.877 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.878 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.913 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.988 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:22.988 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:23.025 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:23.025 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+case_save_failed case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa operation=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb status=409 exception=FirebaseRequestError
+case_save_reason case=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa reason=previous_save_confirmed_no_duplicate
+2026-11-25 05:34:37.547 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:37.792 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=1.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 201, in _run
+    return gaussian_blur(image, parameters["radius"]), GAUSSIAN_ALGORITHM_VERSION
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+ValueError: failure
+2026-11-25 05:34:38.122 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:38.234 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:38.760 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:39.272 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:39.650 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Gaussian processing failed: source_id=d4bbbca9c190 radius=1.0
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:34:40.635 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:40.999 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:41.558 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Threshold processing failed: source_id=d4bbbca9c190 threshold=100
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 210, in process_gaussian
+    result, version = _run(image, request)
+                      ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 199, in _run
+    return threshold_segmentation(image, parameters["threshold"]), THRESHOLD_ALGORITHM_VERSION
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\uv-tool\python\cpython-3.12-windows-x86_64-none\Lib\unittest\mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: test failure
+2026-11-25 05:34:42.246 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+Threshold processing failed: source_id=d4bbbca9c190 threshold=100
+Traceback (most recent call last):
+  File "C:\Users\no1st\Documents\Codex\2026-11-16\https-github-com-jjert9070-pacs-https\work\PACS-web\gaussian_ui.py", line 212, in process_gaussian
+    raise ValueError("Invalid processing result")
+ValueError: Invalid processing result
+2026-11-25 05:34:42.970 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:43.862 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:44.520 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.020 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.210 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.247 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.247 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.247 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.247 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.247 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.325 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.416 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-11-25 05:34:45.500 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+----------------------------------------------------------------------
+Ran 647 tests in 145.900s
+
+OK

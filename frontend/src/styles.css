@@ -584,10 +584,59 @@ tr:hover td {
   grid-template-rows: 1fr 1fr;
 }
 .viewport-slot {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
   background: #000;
+}
+.viewport-slot > .viewport,
+.viewport-slot > .source-result-grid,
+.viewport-slot > .empty-viewport {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.pane-source-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 6px;
+  background: #0f1622;
+  border-bottom: 1px solid #243044;
+  flex-shrink: 0;
+}
+.pane-source-picker > strong {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.pane-source-picker select {
+  min-width: 0;
+  flex: 1 1 110px;
+  width: 110px;
+  min-height: 28px;
+  padding: 3px;
+  font-size: 10px;
+}
+.pane-source-picker button {
+  min-height: 28px;
+  padding: 3px 6px;
+}
+.source-thumbnail {
+  display: flex;
+  width: 40px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  font-size: 8px;
+}
+.source-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .viewport {
   width: 100%;
@@ -1884,7 +1933,6 @@ dialog > header button {
   color: #94a3b8;
 }
 
-
 .flip-safety-badge {
   position: absolute;
   top: 8px;
@@ -2096,3 +2144,42 @@ dialog > header button {
 .menu-bar {
   padding: 3px 10px;
 }
+.report-conflict-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.report-conflict-columns section {
+  min-width: 0;
+}
+.report-conflict-columns pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .report-conflict-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.frame-control progress {
+  width: 64px;
+  max-width: 15%;
+  height: 5px;
+  accent-color: #38bdf8;
+}
+
+.instance-card.mapped-first {
+  border-left: 2px solid #38bdf8;
+}
+.instance-card.mapped-second {
+  border-right: 2px solid #a855f7;
+}
+.frame-control > button {
+  min-height: 24px;
+  padding: 1px 6px;
+  flex-shrink: 0;
+}
+
+.series-title.mapped-first { border-left: 2px solid #38bdf8; }
+.series-title.mapped-second { border-right: 2px solid #a855f7; }

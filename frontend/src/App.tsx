@@ -77,7 +77,8 @@ import {
   samePatient,
   splitNote,
 } from "./model";
-import { ReportPanel } from "./ReportPanel";
+import { ReportPanel, ReportTemplatePreview } from "./ReportPanel";
+import { PaneSourcePicker, SourceThumbnail } from "./SourcePicker";
 import { Administration, Archive, Register } from "./StorageDialogs";
 import type {
   Annotation,
@@ -124,6 +125,7 @@ type SeriesData = {
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null),
+    [logoutOwner, setLogoutOwner] = useState<string | null>(null),
     [notice, setNotice] = useState(""),
     [health, setHealth] = useState("확인 중"),
     [orthanc, setOrthanc] = useState("로그인 후 확인");
@@ -174,6 +176,7 @@ export default function App() {
     retryOpen = useRef<null | (() => void)>(null);
   const apiRef = useRef<ApiClient | null>(null);
   const contextAttempts = useRef(new Set<string>());
+  const profileRequest = useRef(0);
   const overlayLoaded = useRef(new Set<string>());
   const [overlaySyncState, setOverlaySyncState] = useState<
     "" | "syncing" | "synced" | "local"
@@ -484,6 +487,7 @@ export default function App() {
     return () => clearInterval(interval);
   }, [cine, active, pane?.source.hash]);
   function clearWorkspace() {
+    profileRequest.current++;
     contextAttempts.current.clear();
     retryOpen.current = null;
     persistDrafts();
@@ -504,24 +508,17 @@ export default function App() {
   }
   function logout() {
     const owner = state.current.session;
-    const run = () => {
-      clearWorkspace();
-      api.setSession(null);
-      setSession(null);
-      setDialog("");
-      setGuard(null);
-      if (owner) store.current.clearOwner(__PACS_PROJECT_ID__, owner.uid);
-      setNotice("로그아웃했습니다. 토큰과 이 계정의 기기 초안을 삭제했습니다.");
-    };
-    if (dirty)
-      setGuard({
-        title: "미저장 변경을 폐기하고 로그아웃",
-        message:
-          "이 계정의 미저장 보고서·주석과 기기 초안을 폐기하고 즉시 로그아웃합니다. 저장된 서버 기록은 유지됩니다.",
-        run,
-        discard: true,
-      });
-    else run();
+    const hadDrafts = state.current.panes.some(paneDirty);
+    api.setSession(null);
+    clearWorkspace();
+    state.current.session = null;
+    setSession(null);
+    setDialog("");
+    setGuard(null);
+    setOpenMenu("");
+    if (owner && hadDrafts) setLogoutOwner(owner.uid);
+    else if (owner) store.current.clearOwner(__PACS_PROJECT_ID__, owner.uid);
+    setNotice("로그아웃했습니다.");
   }
   async function loadStudy(selected: Study, preferred?: DicomSource) {
     clearWorkspace();
@@ -712,16 +709,26 @@ export default function App() {
       index,
     );
   }
-  async function measure(geometry: Geometry, isProfile: boolean) {
-    if (!frame) return;
-    const key = refKey(frame.ref),
-      ref = structuredClone(frame.ref);
+  async function measure(
+    geometry: Geometry,
+    isProfile: boolean,
+    selectedRef = frame?.ref,
+  ) {
+    if (!frame || !selectedRef) return;
+    const key = refKey(selectedRef),
+      ref = structuredClone(selectedRef),
+      serial = isProfile ? ++profileRequest.current : 0;
+    if (isProfile) {
+      setProfile(null);
+      setProfileRef(key);
+    }
     try {
       const result = await api.post<any>(
         isProfile ? "/measurements/line-profile" : "/measurements/evaluate",
         { source_ref: ref, geometry },
       );
       if (isProfile) {
+        if (serial !== profileRequest.current) return;
         if (
           !state.current.panes.some(
             (p) =>
@@ -839,7 +846,7 @@ export default function App() {
         updateFrame(k, (f) => ({
           ...f,
           drawings:
-            (f.drawings && f.drawings.length > 0)
+            f.drawings && f.drawings.length > 0
               ? f.drawings
               : Array.isArray(res.drawings)
                 ? res.drawings
@@ -1122,6 +1129,15 @@ export default function App() {
       setBusy("");
     }
   }
+  function requestExport() {
+    if (!pane || !frame) return;
+    setGuard({
+      title: "비식별 사본 반출 전 확인",
+      message:
+        "비식별 처리 후에도 영상 픽셀 안에 이름 등 식별 정보가 남을 수 있습니다. 반출 전에 영상 전체를 확인하세요. 원본 파일은 유지됩니다.",
+      run: () => void exportDicom(),
+    });
+  }
   async function loadPrior() {
     if (!pane) return;
     setPrior(null);
@@ -1364,7 +1380,7 @@ export default function App() {
       {
         label: "비식별 DICOM 사본 반출",
         disabled: !pane,
-        run: () => void exportDicom(),
+        run: requestExport,
       },
       {
         label: "측정값 CSV 내보내기",
@@ -1574,6 +1590,10 @@ export default function App() {
       {
         label: "판독 보고서 패널 열기",
         run: () => {
+          if (!frame) {
+            setDialog("report-template");
+            return;
+          }
           setRightVisible(true);
           setRightTab("report");
         },
@@ -1645,6 +1665,29 @@ export default function App() {
           }}
         />
         {dialog === "help" && <Help onClose={() => setDialog("")} />}
+        {logoutOwner && (
+          <Dialog
+            title="로그아웃 후 초안 보관"
+            onClose={() => setLogoutOwner(null)}
+          >
+            <p>
+              로그아웃하여 영상과 인증 정보를 지웠습니다. 저장하지 않은 내용은
+              현재 기기에 남아 있습니다.
+            </p>
+            <button onClick={() => setLogoutOwner(null)}>
+              초안 보존 후 로그인 화면으로
+            </button>
+            <button
+              className="danger"
+              onClick={() => {
+                store.current.clearOwner(__PACS_PROJECT_ID__, logoutOwner);
+                setLogoutOwner(null);
+              }}
+            >
+              초안 폐기 후 로그아웃
+            </button>
+          </Dialog>
+        )}
       </>
     );
   return (
@@ -2013,7 +2056,8 @@ export default function App() {
               setRightVisible(!focusOn);
             }}
           >
-            <Maximize size={14} /> {!leftVisible && !rightVisible ? "패널 열기" : "집중 보기"}
+            <Maximize size={14} />{" "}
+            {!leftVisible && !rightVisible ? "패널 열기" : "집중 보기"}
           </button>
           <button
             type="button"
@@ -2067,41 +2111,43 @@ export default function App() {
         const severity =
           busy
             ? "info"
-            : /실패|오류|거절|차단|충돌|만료|다릅니다|초과|불일치|없습니다|권한/.test(msg)
+            : /실패|오류|거절|차단|충돌|만료|다릅니다|초과|불일치|없습니다|권한/.test(
+                  msg,
+                )
               ? "critical"
               : storageWarning || /주의|제한|대기|미상|만 적용|먼저|보존/.test(msg)
                 ? "warning"
                 : "info";
-        return (
-          <div
-            className={`notice notice-${severity}`}
-            role={severity === "critical" ? "alert" : "status"}
-          >
-            <span className="notice-tag">
-              {severity === "critical"
-                ? "위험/오류"
-                : severity === "warning"
-                  ? "주의"
-                  : "안내"}
-            </span>
-            <span>{msg}</span>
-            {notice && retryOpen.current && (
-              <button onClick={() => retryOpen.current?.()}>
-                영상 조회 다시 시도
-              </button>
-            )}
-            <button
-              aria-label="안내 닫기"
-              onClick={() => {
-                setNotice("");
-                setStorageWarning("");
-              }}
+          return (
+            <div
+              className={`notice notice-${severity}`}
+              role={severity === "critical" ? "alert" : "status"}
             >
-              ×
-            </button>
-          </div>
-        );
-      })()}
+              <span className="notice-tag">
+                {severity === "critical"
+                  ? "위험/오류"
+                  : severity === "warning"
+                    ? "주의"
+                    : "안내"}
+              </span>
+              <span>{msg}</span>
+              {notice && retryOpen.current && (
+                <button onClick={() => retryOpen.current?.()}>
+                  영상 조회 다시 시도
+                </button>
+              )}
+              <button
+                aria-label="안내 닫기"
+                onClick={() => {
+                  setNotice("");
+                  setStorageWarning("");
+                }}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })()}
       {!study ? (
         <Worklist
           key={refresh}
@@ -2122,291 +2168,331 @@ export default function App() {
         >
           <h1 className="sr-only">영상 워크스테이션</h1>
           {leftVisible && (
-          <aside className="series-panel" aria-label="시리즈 목록">
-            <div className="panel-heading">
-              <h2>현재 검사</h2>
-              <button
-                aria-label="시리즈 새로고침"
-                onClick={() =>
-                  protect(
-                    "현재 검사를 새로고침할까요?",
-                    () => void loadStudy(study),
+            <aside className="series-panel" aria-label="시리즈 목록">
+              <div className="panel-heading">
+                <h2>현재 검사</h2>
+                <button
+                  aria-label="시리즈 새로고침"
+                  onClick={() =>
+                    protect(
+                      "현재 검사를 새로고침할까요?",
+                      () => void loadStudy(study),
+                    )
+                  }
+                >
+                  ↻
+                </button>
+              </div>
+              <details>
+                <summary>검사 식별 정보</summary>
+                <code>{study.study_id}</code>
+              </details>
+              <label>
+                불러온 시리즈의 영상 종류
+                <select
+                  value={filterModality}
+                  onChange={(e) => setFilterModality(e.target.value)}
+                >
+                  <option value="">전체</option>
+                  {[
+                    ...new Set(
+                      series.map((s) => s.series.modality).filter(Boolean),
+                    ),
+                  ].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+              <p className="hint">현재 조회한 검사 범위</p>
+              {seriesStatus === "loading" ? (
+                <p role="status">시리즈 조회 중…</p>
+              ) : seriesStatus === "failed" ? (
+                <p className="error">
+                  시리즈 조회 실패 · 위 안내에서 원인을 확인하세요.
+                </p>
+              ) : !series.length ? (
+                <p>검사에 시리즈가 없습니다.</p>
+              ) : (
+                series
+                  .filter(
+                    (item) =>
+                      !filterModality ||
+                      item.series.modality === filterModality,
                   )
-                }
-              >
-                ↻
-              </button>
-            </div>
-            <details>
-              <summary>검사 식별 정보</summary>
-              <code>{study.study_id}</code>
-            </details>
-            <label>
-              불러온 시리즈의 영상 종류
-              <select
-                value={filterModality}
-                onChange={(e) => setFilterModality(e.target.value)}
-              >
-                <option value="">전체</option>
-                {[
-                  ...new Set(
-                    series.map((s) => s.series.modality).filter(Boolean),
-                  ),
-                ].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            <p className="hint">현재 조회한 검사 범위</p>
-            {seriesStatus === "loading" ? (
-              <p role="status">시리즈 조회 중…</p>
-            ) : seriesStatus === "failed" ? (
-              <p className="error">
-                시리즈 조회 실패 · 위 안내에서 원인을 확인하세요.
-              </p>
-            ) : !series.length ? (
-              <p>검사에 시리즈가 없습니다.</p>
-            ) : (
-              series
-                .filter(
-                  (item) =>
-                    !filterModality || item.series.modality === filterModality,
-                )
-                .map((item) => (
-                  <section className="series-card" key={item.series.series_id}>
-                    <button
-                      className="series-title"
-                      onClick={() => void loadInstances(item.series, study)}
+                  .map((item) => (
+                    <section
+                      className="series-card"
+                      key={item.series.series_id}
                     >
-                      <span className="modality-icon">
-                        {item.series.modality || "DCM"}
-                      </span>
-                      <strong>
-                        {item.series.body_region || "부위 미상"}
-                        <small>…{item.series.series_id.slice(-10)}</small>
-                      </strong>
-                      <ChevronDown size={14} />
-                    </button>
-                    {item.busy && <p role="status">영상 목록 조회 중…</p>}
-                    {item.error && (
-                      <p className="warning">
-                        {item.error}{" "}
-                        <button
-                          onClick={() => void loadInstances(item.series, study)}
-                        >
-                          재시도
-                        </button>
-                      </p>
-                    )}
-                    {item.instances.map((instance, index) => (
                       <button
-                        className={`instance-card ${pane?.source.instance.sop_uid === instance.sop_uid ? "selected" : ""}`}
-                        draggable
-                        key={instance.sop_uid}
-                        onDragStart={(e) =>
+                        className={`series-title ${panes[0]?.source.series.series_id === item.series.series_id ? "mapped-first" : ""} ${panes[1]?.source.series.series_id === item.series.series_id ? "mapped-second" : ""}`}
+                        draggable={item.instances.length > 0}
+                        onDragStart={(e) => {
+                          if (!item.instances[0]) return;
                           e.dataTransfer.setData(
                             "application/x-pacs-instance",
-                            JSON.stringify({ series: item.series, instance }),
-                          )
-                        }
-                        onClick={() => chooseInstance(item.series, instance)}
+                            JSON.stringify({ series: item.series, instance: item.instances[0] }),
+                          );
+                        }}
+                        onDoubleClick={() => {
+                          if (item.instances[0]) chooseInstance(item.series, item.instances[0]);
+                        }}
+                        onClick={() => void loadInstances(item.series, study)}
                       >
-                        <span className="thumbnail">
-                          <ScanLine size={26} />
-                          <small>{index + 1}</small>
+                        <span className="modality-icon">
+                          {item.series.modality || "DCM"}
                         </span>
-                        <span>
-                          {instance.modality || item.series.modality || "DICOM"}
-                          <small>…{instance.sop_uid.slice(-8)}</small>
-                          <small>{instance.frame_count || 1} 프레임</small>
-                        </span>
+                        <strong>
+                          {item.series.body_region || "부위 미상"}
+                          <small>…{item.series.series_id.slice(-10)}</small>
+                        </strong>
+                        <ChevronDown size={14} />
                       </button>
-                    ))}
-                    {item.next && (
-                      <button
-                        className="full"
-                        disabled={item.busy}
-                        onClick={() =>
-                          void loadInstances(
-                            item.series,
-                            study,
-                            false,
-                            studyEpoch.current,
-                            item.next,
-                          )
-                        }
-                      >
-                        다음 영상 페이지
-                      </button>
-                    )}
-                  </section>
-                ))
-            )}
-            <button className="full" onClick={() => setDialog("archive")}>
-              Orthanc 보관소
-            </button>
-            <button className="full" onClick={() => setDialog("register")}>
-              원본 / 검사 등록
-            </button>
-            <button
-              className="full"
-              disabled={!pane}
-              onClick={() => void loadPrior()}
-            >
-              같은 환자 다른 검사
-            </button>
-            <details>
-              <summary>보기 조작</summary>
-              {frame && (
-                <div className="coordinate-grid">
-                  <label>
-                    확대 배율
-                    <input
-                      type="number"
-                      min="0.1"
-                      max="10"
-                      step="0.1"
-                      value={frame.view.zoom}
-                      onChange={(e) => {
-                        const n = e.target.valueAsNumber;
-                        if (n >= 0.1 && n <= 10)
-                          viewChange({ ...frame.view, zoom: n });
-                      }}
-                    />
-                  </label>
-                  {([0, 1] as const).map((axis) => (
-                    <label key={axis}>
-                      {axis === 0 ? "가로 이동 (px)" : "세로 이동 (px)"}
+                      {item.busy && <p role="status">영상 목록 조회 중…</p>}
+                      {item.error && (
+                        <p className="warning">
+                          {item.error}{" "}
+                          <button
+                            onClick={() =>
+                              void loadInstances(item.series, study)
+                            }
+                          >
+                            재시도
+                          </button>
+                        </p>
+                      )}
+                      {item.instances.map((instance, index) => (
+                        <button
+                          className={`instance-card ${pane?.source.instance.sop_uid === instance.sop_uid ? "selected" : ""} ${panes[0]?.source.instance.sop_uid === instance.sop_uid ? "mapped-first" : ""} ${panes[1]?.source.instance.sop_uid === instance.sop_uid ? "mapped-second" : ""}`}
+                          draggable
+                          key={instance.sop_uid}
+                          onDragStart={(e) =>
+                            e.dataTransfer.setData(
+                              "application/x-pacs-instance",
+                              JSON.stringify({ series: item.series, instance }),
+                            )
+                          }
+                          onClick={() => chooseInstance(item.series, instance)}
+                        >
+                          <span className="thumbnail">
+                            <SourceThumbnail
+                              api={api}
+                              study={study}
+                              series={item.series}
+                              instance={instance}
+                            />
+                            <small>{index + 1}</small>
+                          </span>
+                          <span>
+                            {instance.modality ||
+                              item.series.modality ||
+                              "DICOM"}
+                            <small>…{instance.sop_uid.slice(-8)}</small>
+                            <small>{instance.frame_count || 1} 프레임</small>
+                            <small>
+                              {panes
+                                .map((p, i) =>
+                                  p &&
+                                  p.source.study.study_id === study.study_id &&
+                                  p.source.series.series_id ===
+                                    item.series.series_id &&
+                                  p.source.instance.sop_uid === instance.sop_uid
+                                    ? `창 ${i + 1}`
+                                    : "",
+                                )
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </small>
+                          </span>
+                        </button>
+                      ))}
+                      {item.next && (
+                        <button
+                          className="full"
+                          disabled={item.busy}
+                          onClick={() =>
+                            void loadInstances(
+                              item.series,
+                              study,
+                              false,
+                              studyEpoch.current,
+                              item.next,
+                            )
+                          }
+                        >
+                          다음 영상 페이지
+                        </button>
+                      )}
+                    </section>
+                  ))
+              )}
+              <button className="full" onClick={() => setDialog("archive")}>
+                Orthanc 보관소
+              </button>
+              <button className="full" onClick={() => setDialog("register")}>
+                원본 / 검사 등록
+              </button>
+              <button
+                className="full"
+                disabled={!pane}
+                onClick={() => void loadPrior()}
+              >
+                같은 환자 다른 검사
+              </button>
+              <details>
+                <summary>보기 조작</summary>
+                {frame && (
+                  <div className="coordinate-grid">
+                    <label>
+                      확대 배율
                       <input
                         type="number"
-                        step="10"
-                        value={frame.view.pan[axis]}
+                        min="0.1"
+                        max="10"
+                        step="0.1"
+                        value={frame.view.zoom}
+                        onChange={(e) => {
+                          const n = e.target.valueAsNumber;
+                          if (n >= 0.1 && n <= 10)
+                            viewChange({ ...frame.view, zoom: n });
+                        }}
+                      />
+                    </label>
+                    {([0, 1] as const).map((axis) => (
+                      <label key={axis}>
+                        {axis === 0 ? "가로 이동 (px)" : "세로 이동 (px)"}
+                        <input
+                          type="number"
+                          step="10"
+                          value={frame.view.pan[axis]}
+                          onChange={(e) => {
+                            const n = e.target.valueAsNumber;
+                            if (Number.isFinite(n))
+                              viewChange({
+                                ...frame.view,
+                                pan:
+                                  axis === 0
+                                    ? [n, frame.view.pan[1]]
+                                    : [frame.view.pan[0], n],
+                              });
+                          }}
+                        />
+                      </label>
+                    ))}
+                    <label>
+                      Window Center
+                      <input
+                        type="number"
+                        step="1"
+                        disabled={mode !== "stack"}
+                        value={
+                          frame.view.center ??
+                          frame.context?.window_center ??
+                          40
+                        }
                         onChange={(e) => {
                           const n = e.target.valueAsNumber;
                           if (Number.isFinite(n))
                             viewChange({
                               ...frame.view,
-                              pan:
-                                axis === 0
-                                  ? [n, frame.view.pan[1]]
-                                  : [frame.view.pan[0], n],
+                              center: n,
+                              width:
+                                frame.view.width ??
+                                frame.context?.window_width ??
+                                400,
                             });
                         }}
                       />
                     </label>
-                  ))}
-                  <label>
-                    Window Center
-                    <input
-                      type="number"
-                      step="1"
-                      disabled={mode !== "stack"}
-                      value={
-                        frame.view.center ?? frame.context?.window_center ?? 40
-                      }
-                      onChange={(e) => {
-                        const n = e.target.valueAsNumber;
-                        if (Number.isFinite(n))
-                          viewChange({
-                            ...frame.view,
-                            center: n,
-                            width:
-                              frame.view.width ??
-                              frame.context?.window_width ??
-                              400,
-                          });
-                      }}
-                    />
-                  </label>
-                  <label>
-                    Window Width
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      disabled={mode !== "stack"}
-                      value={
-                        frame.view.width ?? frame.context?.window_width ?? 400
-                      }
-                      onChange={(e) => {
-                        const n = e.target.valueAsNumber;
-                        if (n >= 1)
-                          viewChange({
-                            ...frame.view,
-                            width: n,
-                            center:
-                              frame.view.center ??
-                              frame.context?.window_center ??
-                              40,
-                          });
-                      }}
-                    />
-                  </label>
+                    <label>
+                      Window Width
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        disabled={mode !== "stack"}
+                        value={
+                          frame.view.width ?? frame.context?.window_width ?? 400
+                        }
+                        onChange={(e) => {
+                          const n = e.target.valueAsNumber;
+                          if (n >= 1)
+                            viewChange({
+                              ...frame.view,
+                              width: n,
+                              center:
+                                frame.view.center ??
+                                frame.context?.window_center ??
+                                40,
+                            });
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+                <div className="actions wrap">
+                  <button
+                    disabled={!frame || mode !== "stack"}
+                    onClick={() =>
+                      frame &&
+                      viewChange({
+                        ...frame.view,
+                        turns: (frame.view.turns + 1) % 4,
+                      })
+                    }
+                  >
+                    <RotateCw size={14} /> 90°
+                  </button>
+                  <button
+                    disabled={!frame || mode !== "stack"}
+                    onClick={() =>
+                      frame &&
+                      viewChange({ ...frame.view, flipH: !frame.view.flipH })
+                    }
+                  >
+                    좌우 반전
+                  </button>
+                  <button
+                    disabled={!frame || mode !== "stack"}
+                    onClick={() =>
+                      frame &&
+                      viewChange({ ...frame.view, flipV: !frame.view.flipV })
+                    }
+                  >
+                    상하 반전
+                  </button>
+                  <button
+                    disabled={!frame || mode !== "stack"}
+                    onClick={() =>
+                      frame &&
+                      viewChange({ ...frame.view, invert: !frame.view.invert })
+                    }
+                  >
+                    명암 반전
+                  </button>
+                  <button onClick={() => setOverlays((n) => !n)}>
+                    {overlays ? "오버레이 숨기기" : "오버레이 표시"}
+                  </button>
+                  <button
+                    disabled={
+                      !panes[0] ||
+                      !panes[1] ||
+                      panes[0]?.source.hash !== panes[1]?.source.hash
+                    }
+                    aria-pressed={linked}
+                    onClick={() => setLinked((n) => !n)}
+                  >
+                    동일 원본 프레임 동기화
+                  </button>
                 </div>
-              )}
-              <div className="actions wrap">
-                <button
-                  disabled={!frame || mode !== "stack"}
-                  onClick={() =>
-                    frame &&
-                    viewChange({
-                      ...frame.view,
-                      turns: (frame.view.turns + 1) % 4,
-                    })
-                  }
-                >
-                  <RotateCw size={14} /> 90°
-                </button>
-                <button
-                  disabled={!frame || mode !== "stack"}
-                  onClick={() =>
-                    frame &&
-                    viewChange({ ...frame.view, flipH: !frame.view.flipH })
-                  }
-                >
-                  좌우 반전
-                </button>
-                <button
-                  disabled={!frame || mode !== "stack"}
-                  onClick={() =>
-                    frame &&
-                    viewChange({ ...frame.view, flipV: !frame.view.flipV })
-                  }
-                >
-                  상하 반전
-                </button>
-                <button
-                  disabled={!frame || mode !== "stack"}
-                  onClick={() =>
-                    frame &&
-                    viewChange({ ...frame.view, invert: !frame.view.invert })
-                  }
-                >
-                  명암 반전
-                </button>
-                <button onClick={() => setOverlays((n) => !n)}>
-                  {overlays ? "오버레이 숨기기" : "오버레이 표시"}
-                </button>
-                <button
-                  disabled={
-                    !panes[0] ||
-                    !panes[1] ||
-                    panes[0]?.source.hash !== panes[1]?.source.hash
-                  }
-                  aria-pressed={linked}
-                  onClick={() => setLinked((n) => !n)}
-                >
-                  동일 원본 프레임 동기화
-                </button>
-              </div>
-              <p className="hint">
-                서로 다른 원본의 물리 위치 대응은 검증되지 않아 동기화하지
-                않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서 사용할
-                수 있습니다. 자유 회전, 각도기, 펜, 원/타원, 메모, 스냅샷 도구를
-                상단 리본에서 바로 사용할 수 있습니다.
-              </p>
-            </details>
-          </aside>
+                <p className="hint">
+                  서로 다른 원본의 물리 위치 대응은 검증되지 않아 동기화하지
+                  않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서
+                  사용할 수 있습니다. 자유 회전, 각도기, 펜, 원/타원, 메모,
+                  스냅샷 도구를 상단 리본에서 바로 사용할 수 있습니다.
+                </p>
+              </details>
+            </aside>
           )}
           <section
             ref={stageRef}
@@ -2436,7 +2522,8 @@ export default function App() {
                       className={frame?.keyImage ? "selected" : ""}
                       onClick={toggleKeyImage}
                     >
-                      <Star size={12} /> {frame?.keyImage ? "Key 지정됨" : "Key"}
+                      <Star size={12} />{" "}
+                      {frame?.keyImage ? "Key 지정됨" : "Key"}
                     </button>
                   </div>
                 )}
@@ -2486,6 +2573,27 @@ export default function App() {
                       }
                     }}
                   >
+                    <PaneSourcePicker
+                      api={api}
+                      study={panes[index]?.source.study || study}
+                      source={panes[index]?.source}
+                      index={index}
+                      onOpen={(selectedSeries, instance) => {
+                        const selectedStudy =
+                          panes[index]?.source.study || study;
+                        protect(
+                          `영상 ${index + 1}의 원본을 바꿀까요?`,
+                          () =>
+                            void openImage(
+                              selectedStudy,
+                              selectedSeries,
+                              instance,
+                              index,
+                            ),
+                          index,
+                        );
+                      }}
+                    />
                     {panes[index] ? (
                       <Viewport
                         pane={panes[index]!}
@@ -2498,6 +2606,7 @@ export default function App() {
                           count > 1 &&
                           index !== active &&
                           pane &&
+                          panes[index]?.source.hash === pane.source.hash &&
                           pane.source.frameCount > 1
                             ? pane.frame / (pane.source.frameCount - 1)
                             : null
@@ -2679,6 +2788,12 @@ export default function App() {
                             setMode("stack");
                             if (pane && pane.frame !== frameIndex)
                               frameChange(active, frameIndex);
+                            if (a.kind === "line")
+                              void measure(
+                                { kind: "line", points: a.points },
+                                true,
+                                a.source_ref,
+                              );
                             viewChange({ ...frame.view, zoom: 1, pan: [0, 0] });
                             setPanes((old) =>
                               old.map((p, i) =>
@@ -2750,7 +2865,11 @@ export default function App() {
                                 setPanes((old) =>
                                   old.map((p, i) =>
                                     p && i === active
-                                      ? { ...p, frame: frameIndex, selected: d.id }
+                                      ? {
+                                          ...p,
+                                          frame: frameIndex,
+                                          selected: d.id,
+                                        }
                                       : p,
                                   ),
                                 );
@@ -2887,7 +3006,7 @@ export default function App() {
                   >
                     역할 변경
                   </button>
-                  <button className="full" onClick={() => void exportDicom()}>
+                  <button className="full" onClick={requestExport}>
                     비식별 사본 반출
                   </button>
                   <details>
@@ -2913,6 +3032,14 @@ export default function App() {
             protect("등록한 검사를 열까요?", () => void loadStudy(selected));
           }}
         />
+      )}
+      {dialog === "report-template" && (
+        <Dialog
+          title="검사 선택 전 보고서 미리보기"
+          onClose={() => setDialog("")}
+        >
+          <ReportTemplatePreview />
+        </Dialog>
       )}
       {dialog === "archive" && (
         <Archive

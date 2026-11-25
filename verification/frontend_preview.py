@@ -24,9 +24,23 @@ import numpy as np
 
 def main():
     import uvicorn
+    from starlette.responses import JSONResponse
     fixture = FastApiBackendTests()
     fixture.setUp()
     fixture.app.title = "LOCAL SYNTHETIC QA ONLY — not Firebase/JCloud"
+    faults = {"path": "", "status": 0}
+
+    @fixture.app.post('/__qa/control')
+    def configure_fault(body: dict):
+        # Local-only verification entry point, never part of api/main.py.
+        faults.update(path=str(body.get('path', '')), status=int(body.get('status', 0)))
+        return dict(faults)
+
+    @fixture.app.middleware('http')
+    async def simulate_boundary(request, call_next):
+        if faults['status'] and faults['path'] and request.url.path.startswith(faults['path']):
+            return JSONResponse({'detail': 'LOCAL SYNTHETIC QA HTTP boundary'}, status_code=faults['status'])
+        return await call_next(request)
 
     def list_request(request, **_kwargs):
         url = urlparse(request.full_url)
@@ -79,8 +93,21 @@ def main():
         ds.StudyDescription = "LOCAL QA CT - 55 slices"
         ds.StudyDate = "20261124"
 
-    for item in series(count=55, rows=128, columns=160, orientation=AXIAL, markers={}, change=phantom)[0]:
+    originals=series(count=55, rows=128, columns=160, orientation=AXIAL, markers={}, change=phantom)[0]
+    samples=Path('.local-data/a-checklist-qa')
+    samples.mkdir(parents=True,exist_ok=True)
+    (samples/'synthetic-first.dcm').write_bytes(originals[0].original_bytes)
+    for item in originals:
         upload(item.original_bytes, item.file_name)
+
+    extra=dcmread(BytesIO(originals[0].original_bytes))
+    extra.SeriesInstanceUID='2.25.7771'
+    extra.SOPInstanceUID='2.25.7772'
+    extra.file_meta.MediaStorageSOPInstanceUID=extra.SOPInstanceUID
+    extra.SeriesDescription='LOCAL QA alternate series'
+    other=BytesIO()
+    dcmwrite(other,extra,enforce_file_format=True)
+    upload(other.getvalue(),'synthetic-second-series.dcm')
 
     raw, _ = multiframe(frames=4)
     ds = dcmread(BytesIO(raw))
@@ -93,6 +120,8 @@ def main():
     stream = BytesIO()
     dcmwrite(stream, ds, enforce_file_format=True)
     upload(stream.getvalue(), "synthetic-multiframe.dcm")
+    (samples/'synthetic-multiframe.dcm').write_bytes(stream.getvalue())
+    (samples/'manifest.json').write_text(json.dumps({'synthetic':True,'study':str(extra.StudyInstanceUID),'series':str(extra.SeriesInstanceUID),'patient_id':str(extra.PatientID),'issuer':str(extra.IssuerOfPatientID),'multiframe_study':str(ds.StudyInstanceUID)},ensure_ascii=False,indent=2),encoding='utf-8')
     # A study with no series, to verify the empty state separately from failures.
     fixture.client.post("/api/v1/studies", headers=fixture.auth, json={"study_id": "2.25.9999", "issuer": str(base.IssuerOfPatientID), "patient_id": str(base.PatientID)})
     try:

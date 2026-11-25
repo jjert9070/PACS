@@ -21,6 +21,7 @@ export function Register({
       series_id: "",
     }),
     [file, setFile] = useState<File | null>(null),
+    [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [complete, setComplete] = useState(false);
@@ -28,6 +29,7 @@ export function Register({
     setMessage("");
     setComplete(false);
     setFile(null);
+    setRejectedFile(false);
     if (!next) return;
     try {
       assertUpload(next);
@@ -44,6 +46,7 @@ export function Register({
       });
       setFile(next);
     } catch (error) {
+      setRejectedFile(true);
       setMessage((error as Error).message);
     }
   }
@@ -133,7 +136,7 @@ export function Register({
           기존 검사와 다른 환자를 연결하면 서버가 거절합니다. 동일 이름으로
           환자를 합치지 않습니다.
         </p>
-        <button className="primary" disabled={busy}>
+        <button className="primary" disabled={busy || rejectedFile}>
           {busy ? "등록 중…" : "검사 및 선택한 원본 등록"}
         </button>
         {message && (

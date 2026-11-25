@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, seriesPath } from "./api";
+import { ApiClient, collectPages, query, seriesPath } from "./api";
 import {
   crosshairRatios,
   decodeVolume,
@@ -10,7 +10,7 @@ import {
   type VolumePreset,
 } from "./volume";
 import { captureElementSnapshot } from "./snapshot";
-import type { DicomSource, FrameDraft, VtkBundle } from "./types";
+import type { DicomSource, FrameDraft, VtkBundle, Instance } from "./types";
 
 async function vtk() {
   await Promise.all([
@@ -66,6 +66,10 @@ export function VolumeView({
     [showCrop, setShowCrop] = useState(false),
     [obliqueAngle, setObliqueAngle] = useState(15);
   const [png, setPng] = useState(""),
+    [loadInfo, setLoadInfo] = useState({ listed: 0, total: 0, loaded: 0 }),
+    [fallbackStatus, setFallbackStatus] = useState(""),
+    [fallbackError, setFallbackError] = useState(""),
+    [sliceRetry, setSliceRetry] = useState(0),
     [fallbackPlane, setFallbackPlane] = useState("axial"),
     [fallbackIndex, setFallbackIndex] = useState(0),
     [fallbackMode, setFallbackMode] = useState("orthogonal"),
@@ -77,24 +81,57 @@ export function VolumeView({
     };
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setBundle(null);
+    setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
     setFailed("");
-    api
-      .post<VtkBundle>(path + "/vtk-bundle", {
-        ...identity,
-        dtype: "float32",
-        include_scalars: true,
-        ...(requestThreshold === undefined
-          ? {}
-          : { threshold: requestThreshold }),
-      })
+    (async () => {
+      let listed = 0;
+      const originals = await collectPages<Instance>(async (token) => {
+        const page = await api.get<{
+          instances: Instance[];
+          next_page_token?: string;
+        }>(
+          path + "/instances" + query({ page_token: token }),
+          true,
+          controller.signal,
+        );
+        listed += page.instances.length;
+        if (!cancelled) setLoadInfo({ listed, total: 0, loaded: 0 });
+        return { items: page.instances, next: page.next_page_token || "" };
+      });
+      if (cancelled) return null;
+      setLoadInfo({
+        listed,
+        total: originals.reduce((sum, row) => sum + row.frame_count, 0),
+        loaded: 0,
+      });
+      return api.post<VtkBundle>(
+        path + "/vtk-bundle",
+        {
+          ...identity,
+          dtype: "float32",
+          include_scalars: true,
+          ...(requestThreshold === undefined
+            ? {}
+            : { threshold: requestThreshold }),
+        },
+        true,
+        controller.signal,
+      );
+    })()
       .then((result) => {
-        if (!cancelled) {
+        if (!cancelled && result) {
           decodeVolume(result.vtk_image_data);
           if (result.series_uid !== source.series.series_id)
             throw new Error("볼륨 시리즈 식별 정보가 다릅니다.");
           setBundle(result);
+          setLoadInfo((info) => ({
+            ...info,
+            total: result.slice_count,
+            loaded: result.slice_count,
+          }));
           setIndices(
             volumeBounds(result.vtk_image_data).map(
               ([lo, hi]) => (lo + hi) / 2,
@@ -114,6 +151,7 @@ export function VolumeView({
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [source.hash, retry, requestThreshold]);
   useEffect(() => {
@@ -351,7 +389,10 @@ export function VolumeView({
   useEffect(() => {
     if (!fallback) return;
     let cancelled = false;
+    const controller = new AbortController();
     setPng("");
+    setFallbackStatus("loading");
+    setFallbackError("");
     const body: any = {
       ...identity,
       mode: fallbackMode,
@@ -374,25 +415,38 @@ export function VolumeView({
     }
     const timer = setTimeout(() => {
       api
-        .post<any>(path + "/mpr-fallback", body)
+        .post<any>(path + "/mpr-fallback", body, true, controller.signal)
         .then((result) => {
           if (!cancelled) {
+            if (typeof result.png_b64 !== "string" || !result.png_b64)
+              throw new Error("서버가 단면 영상을 반환하지 않았습니다.");
             setPng("data:image/png;base64," + result.png_b64);
             setFallbackInfo(result.derivation);
+            setFallbackStatus("ready");
           }
         })
         .catch((error) => {
           if (!cancelled) {
-            setFailed(error.message);
+            setFallbackError(error.message);
+            setFallbackStatus("failed");
             onError(error);
           }
         });
     }, 150);
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [fallback, fallbackPlane, fallbackIndex, fallbackMode, obliqueAngle, bundle]);
+  }, [
+    fallback,
+    fallbackPlane,
+    fallbackIndex,
+    fallbackMode,
+    obliqueAngle,
+    bundle,
+    sliceRetry,
+  ]);
   const bounds = bundle ? volumeBounds(bundle.vtk_image_data) : null;
   const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
   const planeEdges: [string, string, string, string][] = [
@@ -414,6 +468,9 @@ export function VolumeView({
       <div className="volume-toolbar">
         <strong>MPR / 3D</strong>
         <span className="badge">Derived LPS (B 검증 좌표)</span>
+        <span className="badge" role="status">
+          로드됨 {loadInfo.loaded}/{loadInfo.total || "확인 중"}
+        </span>
         <button
           type="button"
           className={showCrosshairs ? "preset-pill active" : "preset-pill"}
@@ -563,13 +620,17 @@ export function VolumeView({
       </div>
       {loading ? (
         <div className="empty" role="status">
-          시리즈 전체 페이지와 볼륨을 준비하는 중…
+          <p>원본 목록 {loadInfo.listed}건 확인 · 볼륨 수신 중</p>
+          <p>
+            로드됨 {loadInfo.loaded} / {loadInfo.total || "확인 중"}
+          </p>
+          <progress aria-label="볼륨 로딩" />
         </div>
       ) : fallback ? (
         <div className="fallback-volume">
           <p className="warning" role="alert">
             {failed
-              ? `${failed} | 3D 볼륨과 MPR은 2장 이상의 연속 단면(CT/MR 시리즈)이 필요합니다. Orthanc 보관소에서 3D CT 팬텀 시리즈를 가져와 열어 보세요.`
+              ? `${failed} · 원본 시리즈 조건과 서버 연결 상태를 확인하세요.`
               : "WebGL 2 2D Fallback 모드 | 서버 2D 파생 MPR/사선 영상(/mpr-fallback)으로 안전 표시합니다."}
           </p>
           <div className="actions">
@@ -627,22 +688,32 @@ export function VolumeView({
             <button type="button" onClick={() => setRetry((n) => n + 1)}>
               볼륨 다시 조회
             </button>
+            <button
+              type="button"
+              disabled={fallbackStatus === "loading"}
+              onClick={() => setSliceRetry((n) => n + 1)}
+            >
+              단면 다시 요청
+            </button>
           </div>
           {png ? (
             <img
               src={png}
               onError={() => {
                 setPng("");
-                setFailed(
-                  "B의 파생 PNG를 읽지 못했습니다. 요청 조건을 확인하고 재시도하세요.",
+                setFallbackStatus("failed");
+                setFallbackError(
+                  "파생 영상을 읽지 못했습니다. 단면을 다시 요청하세요.",
                 );
               }}
               alt={`${fallbackPlane} ${fallbackMode} 파생 영상, 단면 ${fallbackIndex}`}
             />
-          ) : (
-            <p role="status">
-              파생 영상 요청 중 또는 실패 | 위 안내를 확인하세요.
+          ) : fallbackStatus === "failed" ? (
+            <p className="error" role="alert">
+              단면 조회 실패 · {fallbackError}
             </p>
+          ) : (
+            <p role="status">파생 영상 요청 중…</p>
           )}
         </div>
       ) : (

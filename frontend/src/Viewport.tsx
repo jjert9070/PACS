@@ -127,6 +127,7 @@ export function Viewport({
     [paint, setPaint] = useState(0);
   const [fallbackReason, setFallbackReason] = useState("");
   const [loadingStage, setLoadingStage] = useState("DICOM 디코딩 중…");
+  const [loadedFrames, setLoadedFrames] = useState<Set<number>>(new Set());
   const [displayedFrame, setDisplayedFrame] = useState<number | null>(null),
     [calibration, setCalibration] = useState<{ key: string; data: any } | null>(
       null,
@@ -183,6 +184,7 @@ export function Viewport({
     let imageIds: string[] = [];
     let observer: ResizeObserver | undefined;
     setStatus("loading");
+    setLoadedFrames(new Set());
     gesture.current = null;
     (async () => {
       try {
@@ -246,6 +248,7 @@ export function Viewport({
           bump,
         );
         setDisplayedFrame(current.current.pane.frame);
+        setLoadedFrames((old) => new Set(old).add(current.current.pane.frame));
         setStatus("ready");
         vp.render();
       } catch (error) {
@@ -373,6 +376,7 @@ export function Viewport({
           });
           vp.render();
           setDisplayedFrame(pane.frame);
+          setLoadedFrames((old) => new Set(old).add(pane.frame));
           bump();
         } catch {
           if (!cancelled) setStatus("fallback");
@@ -491,29 +495,23 @@ export function Viewport({
             pt[0] < a.bounds[2] &&
             pt[1] >= a.bounds[1] &&
             pt[1] < a.bounds[3]
-          : a.points.some(
-              (p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 8,
-            ),
+          : a.points.some((p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 8),
       );
     if (hit) return hit.annotation_id;
-    const drawingHit = [...(frame.drawings || [])]
-      .reverse()
-      .find((d) => {
-        if (d.kind === "ellipse") {
-          return (
-            pt[0] >= d.bounds[0] &&
-            pt[0] < d.bounds[2] &&
-            pt[1] >= d.bounds[1] &&
-            pt[1] < d.bounds[3]
-          );
-        }
-        if (d.kind === "note") {
-          return Math.hypot(d.point[0] - pt[0], d.point[1] - pt[1]) < 14;
-        }
-        return d.points.some(
-          (p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 10,
+    const drawingHit = [...(frame.drawings || [])].reverse().find((d) => {
+      if (d.kind === "ellipse") {
+        return (
+          pt[0] >= d.bounds[0] &&
+          pt[0] < d.bounds[2] &&
+          pt[1] >= d.bounds[1] &&
+          pt[1] < d.bounds[3]
         );
-      });
+      }
+      if (d.kind === "note") {
+        return Math.hypot(d.point[0] - pt[0], d.point[1] - pt[1]) < 14;
+      }
+      return d.points.some((p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 10);
+    });
     return drawingHit ? drawingHit.id : null;
   };
   const updateLoupe = (clientX: number, clientY: number) => {
@@ -732,7 +730,7 @@ export function Viewport({
           180) /
         Math.PI;
       const delta = curAngle - (g.startAngle ?? curAngle);
-      const nextAngle = (((g.view.angle ?? 0) + delta) % 360 + 360) % 360;
+      const nextAngle = ((((g.view.angle ?? 0) + delta) % 360) + 360) % 360;
       onView({ ...g.view, angle: Math.round(nextAngle * 10) / 10 });
     } else if (g.tool === "window")
       onView({
@@ -1343,6 +1341,10 @@ export function Viewport({
                 : fallback.key === fallbackKey) && (
                 <image
                   href={processed ? processedUrl : fallback.url}
+                  onLoad={() => {
+                    if (!processed)
+                      setLoadedFrames((old) => new Set(old).add(pane.frame));
+                  }}
                   onError={() => {
                     if (processed) setProcessedFailed(true);
                     else setStatus("failed");
@@ -1508,9 +1510,30 @@ export function Viewport({
         )}
       </div>
       <div className="frame-control">
+        <button
+          type="button"
+          aria-label={`${pane.id} 이전 프레임`}
+          disabled={pane.frame === 0}
+          onClick={() => onFrame(pane.frame - 1)}
+        >‹</button>
+        <button
+          type="button"
+          aria-label={`${pane.id} 다음 프레임`}
+          disabled={pane.frame + 1 >= pane.source.frameCount}
+          onClick={() => onFrame(pane.frame + 1)}
+        >›</button>
         <span>
           프레임 {pane.frame + 1}/{pane.source.frameCount}
+          {!processed &&
+            ` · 로드됨 ${loadedFrames.size}/${pane.source.frameCount}`}
         </span>
+        {!processed && (
+          <progress
+            aria-label={`${pane.id} 원본 프레임 로딩`}
+            max={pane.source.frameCount}
+            value={loadedFrames.size}
+          />
+        )}
         <input
           aria-label={`${pane.id} 프레임 선택`}
           type="range"
@@ -1520,7 +1543,7 @@ export function Viewport({
           disabled={pane.source.frameCount === 1}
           onChange={(e) => onFrame(Number(e.target.value))}
         />
-        {status === "fallback" && (
+        {status === "fallback" && !processed && (
           <details>
             <summary>GPU 대체 사유</summary>
             <p>{fallbackReason}</p>
