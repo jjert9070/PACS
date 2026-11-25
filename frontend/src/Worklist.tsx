@@ -92,7 +92,7 @@ export function Worklist({
     }
   }
   return (
-    <main id="main-content" className="worklist">
+    <main id="main-content" tabIndex={-1} className="worklist">
       <div className="page-heading">
         <div>
           <span className="eyebrow">CLINICAL WORKLIST</span>
@@ -214,11 +214,11 @@ export function Worklist({
             <caption className="sr-only">환자와 검사 목록</caption>
             <thead>
               <tr>
-                <th>환자 ID / 발급 주체</th>
-                <th>검사 식별 정보</th>
-                <th>촬영일 / 영상 종류</th>
-                <th>상태</th>
-                <th>열기</th>
+                <th scope="col">환자 ID / 발급 주체</th>
+                <th scope="col">검사 식별 정보</th>
+                <th scope="col">촬영일 / 영상 종류</th>
+                <th scope="col">상태</th>
+                <th scope="col">열기</th>
               </tr>
             </thead>
             <tbody>

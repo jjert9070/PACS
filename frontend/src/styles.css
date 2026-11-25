@@ -61,12 +61,17 @@ button[aria-pressed="true"] {
   color: #7dd3fc;
 }
 .primary {
-  background: #0284c7;
+  background: #0369a1;
   color: white;
-  border-color: #0ea5e9;
+  border-color: #38bdf8;
 }
 .primary:hover:not(:disabled) {
-  background: #0369a1;
+  background: #075985;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
 }
 .danger {
   background: #2a1215;
@@ -1771,7 +1776,7 @@ dialog > header button {
   padding: 3px 8px;
   font-size: 11px;
   border-radius: 4px;
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
   border: none;
   cursor: pointer;

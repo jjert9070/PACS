@@ -1612,12 +1612,66 @@ export default function App() {
           >
             <ScanLine size={18} /> PACS <span>CLINICAL</span>
           </a>
-          <nav aria-label="메뉴" role="menubar">
-            {Object.keys(menuGroups).map((label) => (
+          <nav
+            aria-label="메뉴"
+            role="menubar"
+            onKeyDown={(e) => {
+              const bar = e.currentTarget;
+              const triggers = Array.from(
+                bar.querySelectorAll<HTMLButtonElement>(
+                  ":scope > .menu-item-wrap > button[role='menuitem']",
+                ),
+              );
+              const activeEl = document.activeElement as HTMLElement | null;
+              const topIdx = triggers.indexOf(activeEl as HTMLButtonElement);
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                const curIdx =
+                  topIdx >= 0
+                    ? topIdx
+                    : Object.keys(menuGroups).indexOf(openMenu);
+                if (curIdx >= 0 && triggers.length > 0) {
+                  e.preventDefault();
+                  const next =
+                    (curIdx + (e.key === "ArrowRight" ? 1 : -1) + triggers.length) %
+                    triggers.length;
+                  triggers[next].focus();
+                  if (openMenu) setOpenMenu(Object.keys(menuGroups)[next]);
+                }
+              } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                const dropdown = bar.querySelector<HTMLElement>(".menu-dropdown");
+                if (topIdx >= 0 && !openMenu && e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setOpenMenu(Object.keys(menuGroups)[topIdx]);
+                  return;
+                }
+                if (dropdown) {
+                  const items = Array.from(
+                    dropdown.querySelectorAll<HTMLButtonElement>(
+                      "button[role='menuitem']:not(:disabled)",
+                    ),
+                  );
+                  if (items.length > 0) {
+                    e.preventDefault();
+                    const idx = items.indexOf(activeEl as HTMLButtonElement);
+                    const next =
+                      idx < 0
+                        ? e.key === "ArrowDown"
+                          ? 0
+                          : items.length - 1
+                        : (idx + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
+                          items.length;
+                    items[next].focus();
+                  }
+                }
+              }
+            }}
+          >
+            {Object.keys(menuGroups).map((label, idx) => (
               <div className="menu-item-wrap" key={label}>
                 <button
                   type="button"
                   role="menuitem"
+                  tabIndex={idx === 0 || openMenu === label ? 0 : -1}
                   aria-haspopup="menu"
                   aria-expanded={openMenu === label}
                   className={openMenu === label ? "open" : ""}
@@ -1907,6 +1961,7 @@ export default function App() {
       ) : (
         <main
           id="main-content"
+          tabIndex={-1}
           className={`workstation ${rightVisible ? "" : "right-hidden"}`}
         >
           <h1 className="sr-only">영상 워크스테이션</h1>
@@ -2308,32 +2363,40 @@ export default function App() {
           </section>
           {rightVisible && (
             <aside className="reading-panel" aria-label="판독 패널">
-              <nav className="tabs" aria-label="판독 기능">
+              <div className="tabs" role="tablist" aria-label="판독 기능">
                 <button
+                  role="tab"
+                  aria-selected={rightTab === "measure"}
                   className={rightTab === "measure" ? "selected" : ""}
                   onClick={() => setRightTab("measure")}
                 >
                   측정 추적
                 </button>
                 <button
+                  role="tab"
+                  aria-selected={rightTab === "report"}
                   className={rightTab === "report" ? "selected" : ""}
                   onClick={() => setRightTab("report")}
                 >
                   판독 보고서
                 </button>
                 <button
+                  role="tab"
+                  aria-selected={rightTab === "audit"}
                   className={rightTab === "audit" ? "selected" : ""}
                   onClick={() => setRightTab("audit")}
                 >
                   감사 / 반출
                 </button>
                 <button
+                  role="tab"
+                  aria-selected={rightTab === "processing"}
                   className={rightTab === "processing" ? "selected" : ""}
                   onClick={() => setRightTab("processing")}
                 >
                   검토 / 처리
                 </button>
-              </nav>
+              </div>
               {!frame ? (
                 <p className="empty">영상을 열어 주세요.</p>
               ) : rightTab === "processing" ? (
@@ -2816,6 +2879,9 @@ function Login({
     [paused, setPaused] = useState(false);
   return (
     <main className="login-page">
+      <a href="#login" className="skip-link">
+        로그인 양식으로 건너뛰기
+      </a>
       <img
         className="login-background"
         src="/login-mri.jpg"
@@ -2848,7 +2914,7 @@ function Login({
           교육용 PACS · 임상 진단용으로 검증되지 않았습니다.
         </p>
       </section>
-      <section className="login-card" id="login">
+      <section className="login-card" id="login" tabIndex={-1}>
         <span className="eyebrow">SECURE ACCESS</span>
         <h2>워크스테이션 로그인</h2>
         <p>팀 Firebase 계정으로 로그인하세요.</p>
