@@ -1,6 +1,6 @@
 # A 체크리스트 후속 검증 — 2026-11-25
 
-기준: `intergrationBCv3@859afbd`. 제출 브랜치: `feature/A-checklist-followup`.
+기준: `intergrationBCv3@f34b29b` (초기 Chrome 검수는 `859afbd`, 이후 B/C의 float32 범위 검사 수정 포함). 제출 브랜치: `feature/A-checklist-followup`.
 Issue #48의 기존 완료 34개를 유지하고 아래 14개를 구현·검증했다. 이 기록은 배포나 병합 완료를 뜻하지 않는다.
 
 ## 이번 변경
@@ -38,7 +38,7 @@ Issue #48의 기존 완료 34개를 유지하고 아래 14개를 구현·검증�
 
 - 프론트엔드: **87/87**, 14개 시험 파일 통과. [시험 로그](frontend-tests.log)
 - TypeScript 및 production build 통과. VTK/Cornerstone 번들 크기 경고는 남는다. [빌드 로그](build.log)
-- 전체 Python: **647/647**, 실패·오류·건너뜀 0. [회귀 로그](python-regression.log)
+- 전체 Python: **648/648**, 실패·오류·건너뜀 0. [회귀 로그](python-regression.log)
 - `npm audit --audit-level=moderate`: 취약점 0. [로그](audit.log)
 - Chrome: 로컬 React + 실제 B/C/FastAPI, **합성 DICOM + 모의 인증/Firestore** 사용. 실 Firebase/JCloud E2E와 구분한다. `verification/frontend_preview.py`는 127.0.0.1 전용이며 production API에 포함되지 않는다.
 - 실제 C 저장 Rev 1 및 저장 기록 재열기, 초안 보존 로그아웃 확인. 캡처에는 실 환자 정보가 없다.
