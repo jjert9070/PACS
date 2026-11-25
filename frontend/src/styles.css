@@ -409,7 +409,7 @@ tr:hover td {
   gap: 3px;
 }
 .patient-banner {
-  height: 36px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 18px;
@@ -2183,3 +2183,5 @@ dialog > header button {
 
 .series-title.mapped-first { border-left: 2px solid #38bdf8; }
 .series-title.mapped-second { border-right: 2px solid #a855f7; }
+
+.instance-card .pane-mapping { white-space: normal; overflow-wrap: anywhere; }

@@ -346,7 +346,7 @@ export default function App() {
       const f = p.frames[p.frame];
       if (f.context) continue;
       const key = refKey(f.ref),
-        requestKey = key + ":" + p.generation;
+        requestKey = key + ":" + p.id + ":" + p.generation;
       if (contextAttempts.current.has(requestKey)) continue;
       contextAttempts.current.add(requestKey);
       const src = p.source;
@@ -2289,7 +2289,7 @@ export default function App() {
                               "DICOM"}
                             <small>…{instance.sop_uid.slice(-8)}</small>
                             <small>{instance.frame_count || 1} 프레임</small>
-                            <small>
+                            <small className="pane-mapping">
                               {panes
                                 .map((p, i) =>
                                   p &&

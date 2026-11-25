@@ -454,6 +454,7 @@ it("maps a dragged source to the target pane and synchronizes only matching sour
     ),
   );
   expect(card).toHaveClass("mapped-first", "mapped-second");
+  await waitFor(() => expect(screen.getByRole("button", { name: "보고서 저장" })).toBeEnabled());
   expect(within(card as HTMLElement).getByText("창 1 · 창 2")).toBeVisible();
   await user.click(screen.getByText("보기 조작"));
   const linked = screen.getByRole("button", {

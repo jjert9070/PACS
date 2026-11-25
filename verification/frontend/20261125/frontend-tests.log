@@ -6,5 +6,5 @@ npm notice run vitest run
 
  Test Files  14 passed (14)
       Tests  87 passed (87)
-   Start at  14:27:34
-   Duration  14.12s (environment 45%, tests 37%, setup 12%, transform 3%, import 3%)
+   Start at  14:38:33
+   Duration  16.87s (environment 46%, tests 27%, setup 17%, transform 6%, import 5%)
