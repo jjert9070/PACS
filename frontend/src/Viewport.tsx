@@ -1,8 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiClient, query, seriesPath } from "./api";
-import { geometryFor, pointInImage } from "./model";
+import { computeAngleDegrees, geometryFor, id, pointInImage } from "./model";
 import { orientationLabels } from "./orientation";
-import type { Annotation, Geometry, Pane, Point, Tool, View } from "./types";
+import type {
+  Annotation,
+  DrawingOverlay,
+  Geometry,
+  Pane,
+  Point,
+  Tool,
+  View,
+} from "./types";
 
 let initialization: Promise<any> | null = null;
 let library: any = null;
@@ -42,6 +50,7 @@ export function Viewport({
   onFrame,
   onView,
   onGeometry,
+  onDrawing,
   onSelect,
   onError,
 }: {
@@ -54,6 +63,7 @@ export function Viewport({
   onFrame: (frame: number) => void;
   onView: (view: View) => void;
   onGeometry: (geometry: Geometry, profile: boolean) => void;
+  onDrawing?: (drawing: DrawingOverlay) => void;
   onSelect: (id: string) => void;
   onError: (text: string) => void;
 }) {
@@ -61,13 +71,37 @@ export function Viewport({
     wrapper = useRef<HTMLDivElement>(null);
   const viewport = useRef<any>(null),
     runtime = useRef<any>(null);
-  const current = useRef({ pane, tool, onGeometry, onView, onFrame, onSelect });
-  current.current = { pane, tool, onGeometry, onView, onFrame, onSelect };
+  const current = useRef({
+    pane,
+    tool,
+    onGeometry,
+    onDrawing,
+    onView,
+    onFrame,
+    onSelect,
+  });
+  current.current = {
+    pane,
+    tool,
+    onGeometry,
+    onDrawing,
+    onView,
+    onFrame,
+    onSelect,
+  };
   const [status, setStatus] = useState<
     "loading" | "ready" | "fallback" | "failed"
   >("loading");
   const [fallback, setFallback] = useState({ key: "", url: "" }),
     [draw, setDraw] = useState<{ a: Point; b: Point } | null>(null),
+    [penDraft, setPenDraft] = useState<Point[] | null>(null),
+    [angleDraft, setAngleDraft] = useState<Point[]>([]),
+    [angleHover, setAngleHover] = useState<Point | null>(null),
+    [noteDraft, setNoteDraft] = useState<{
+      point: Point;
+      screen: Point;
+      text: string;
+    } | null>(null),
     [paint, setPaint] = useState(0);
   const [fallbackReason, setFallbackReason] = useState("");
   const [loadingStage, setLoadingStage] = useState("DICOM 디코딩 중…");
@@ -85,9 +119,13 @@ export function Viewport({
     ref: string;
     button: number;
     tool: Tool;
+    startAngle?: number;
+    penPoints?: Point[];
   } | null>(null);
   const frame = pane.frames[pane.frame],
     view = frame.view;
+  const rotationDeg =
+    (((view.turns * 90 + (view.angle ?? 0)) % 360) + 360) % 360;
   const processed = pane.displaymode === "processed";
   const processedUrl =
     processed && frame.evaluation?.result_png_base64
@@ -235,8 +273,19 @@ export function Viewport({
   useLayoutEffect(() => {
     gesture.current = null;
     setDraw(null);
+    setPenDraft(null);
+    setAngleDraft([]);
+    setAngleHover(null);
+    setNoteDraft(null);
     setDisplayedFrame(null);
   }, [frameKey]);
+  useEffect(() => {
+    if (tool !== "angle") {
+      setAngleDraft([]);
+      setAngleHover(null);
+    }
+    if (tool !== "note") setNoteDraft(null);
+  }, [tool]);
   useEffect(() => {
     setCalibration(null);
     if (frame.context)
@@ -245,10 +294,11 @@ export function Viewport({
   useEffect(() => {
     if (
       gesture.current &&
-      !["pan", "zoom", "window"].includes(gesture.current.tool)
+      !["pan", "zoom", "window", "rotate"].includes(gesture.current.tool)
     ) {
       gesture.current = null;
       setDraw(null);
+      setPenDraft(null);
     }
     if (status !== "ready" || !viewport.current) return;
     const vp = viewport.current;
@@ -263,7 +313,7 @@ export function Viewport({
             await vp.setImageIdIndex(pane.frame);
           if (cancelled || serial !== renderSerial.current) return;
           vp.setViewPresentation({
-            rotation: view.turns * 90,
+            rotation: rotationDeg,
             flipHorizontal: view.flipH,
             flipVertical: view.flipV,
             zoom: view.zoom,
@@ -388,6 +438,7 @@ export function Viewport({
     }
   };
   function pointerDown(event: React.PointerEvent) {
+    if ((event.target as HTMLElement)?.closest(".inline-note-box")) return;
     onActive();
     if (!active || status === "loading" || status === "failed") return;
     if (processed && (!processedUrl || processedFailed)) return;
@@ -399,6 +450,49 @@ export function Viewport({
     if (!point) return;
     const effective =
       event.button === 2 ? "window" : event.button === 1 ? "pan" : tool;
+    if (effective === "note") {
+      const box = wrapper.current?.getBoundingClientRect();
+      const sx = box ? event.clientX - box.left : 20;
+      const sy = box ? event.clientY - box.top : 20;
+      setNoteDraft({ point, screen: [sx, sy], text: "" });
+      event.preventDefault();
+      return;
+    }
+    if (effective === "angle") {
+      if (angleDraft.length === 0) {
+        setAngleDraft([point]);
+        setAngleHover(point);
+      } else if (angleDraft.length === 1) {
+        setAngleDraft([angleDraft[0], point]);
+        setAngleHover(point);
+      } else {
+        const [p1, vertex] = angleDraft;
+        const degrees = computeAngleDegrees(p1, vertex, point);
+        current.current.onDrawing?.({
+          id: id(),
+          kind: "angle",
+          points: [p1, vertex, point],
+          degrees,
+          color: "#34d399",
+          label: `각도 ${degrees}°`,
+        });
+        setAngleDraft([]);
+        setAngleHover(null);
+      }
+      event.preventDefault();
+      return;
+    }
+    let startAngle: number | undefined;
+    if (effective === "rotate" && wrapper.current) {
+      const box = wrapper.current.getBoundingClientRect();
+      startAngle =
+        (Math.atan2(
+          event.clientY - (box.top + box.height / 2),
+          event.clientX - (box.left + box.width / 2),
+        ) *
+          180) /
+        Math.PI;
+    }
     gesture.current = {
       start: point,
       client: [event.clientX, event.clientY],
@@ -407,11 +501,19 @@ export function Viewport({
       ref: JSON.stringify(frame.ref),
       button: event.button,
       tool: effective,
+      startAngle,
+      penPoints: effective === "pen" ? [point] : undefined,
     };
+    if (effective === "pen") setPenDraft([point]);
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
   function pointerMove(event: React.PointerEvent) {
+    if (tool === "angle" && angleDraft.length > 0) {
+      const hover = original(event);
+      if (hover) setAngleHover(hover);
+      return;
+    }
     const g = gesture.current;
     if (!g) return;
     const x = event.clientX - g.client[0],
@@ -423,7 +525,19 @@ export function Viewport({
         ...g.view,
         zoom: Math.max(0.1, Math.min(10, g.view.zoom * Math.exp(-y / 200))),
       });
-    else if (g.tool === "window")
+    else if (g.tool === "rotate" && wrapper.current) {
+      const box = wrapper.current.getBoundingClientRect();
+      const curAngle =
+        (Math.atan2(
+          event.clientY - (box.top + box.height / 2),
+          event.clientX - (box.left + box.width / 2),
+        ) *
+          180) /
+        Math.PI;
+      const delta = curAngle - (g.startAngle ?? curAngle);
+      const nextAngle = (((g.view.angle ?? 0) + delta) % 360 + 360) % 360;
+      onView({ ...g.view, angle: Math.round(nextAngle * 10) / 10 });
+    } else if (g.tool === "window")
       onView({
         ...g.view,
         center:
@@ -436,7 +550,16 @@ export function Viewport({
             x * 3,
         ),
       });
-    else {
+    else if (g.tool === "pen") {
+      const point = original(event);
+      if (point && g.penPoints) {
+        const last = g.penPoints[g.penPoints.length - 1];
+        if (Math.hypot(point[0] - last[0], point[1] - last[1]) >= 2) {
+          g.penPoints.push(point);
+          setPenDraft([...g.penPoints]);
+        }
+      }
+    } else {
       const point = original(event);
       if (point) setDraw({ a: g.start, b: point });
     }
@@ -445,8 +568,9 @@ export function Viewport({
     const g = gesture.current;
     gesture.current = null;
     setDraw(null);
+    setPenDraft(null);
     if (!g) return;
-    if (["pan", "zoom", "window"].includes(g.tool)) return;
+    if (["pan", "zoom", "window", "rotate"].includes(g.tool)) return;
     const now = current.current.pane;
     if (
       g.revision !== now.viewRevision ||
@@ -469,6 +593,28 @@ export function Viewport({
       } catch (error) {
         onError((error as Error).message);
       }
+    } else if (g.tool === "pen" && g.penPoints && g.penPoints.length >= 2) {
+      current.current.onDrawing?.({
+        id: id(),
+        kind: "pen",
+        points: g.penPoints,
+        color: "#22d3ee",
+        label: "펜 그리기",
+      });
+    } else if (g.tool === "ellipse") {
+      const x0 = Math.min(g.start[0], point[0]);
+      const y0 = Math.min(g.start[1], point[1]);
+      const x1 = Math.max(g.start[0], point[0]) + 1;
+      const y1 = Math.max(g.start[1], point[1]) + 1;
+      if (x1 - x0 >= 2 && y1 - y0 >= 2) {
+        current.current.onDrawing?.({
+          id: id(),
+          kind: "ellipse",
+          bounds: [x0, y0, x1, y1],
+          color: "#a855f7",
+          label: "원/타원",
+        });
+      }
     } else if (g.tool === "select") {
       const hit = [...frame.annotations]
         .reverse()
@@ -482,7 +628,29 @@ export function Viewport({
                 (p) => Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < 8,
               ),
         );
-      if (hit) onSelect(hit.annotation_id);
+      if (hit) {
+        onSelect(hit.annotation_id);
+        return;
+      }
+      const drawingHit = [...(frame.drawings || [])]
+        .reverse()
+        .find((d) => {
+          if (d.kind === "ellipse") {
+            return (
+              g.start[0] >= d.bounds[0] &&
+              g.start[0] < d.bounds[2] &&
+              g.start[1] >= d.bounds[1] &&
+              g.start[1] < d.bounds[3]
+            );
+          }
+          if (d.kind === "note") {
+            return Math.hypot(d.point[0] - g.start[0], d.point[1] - g.start[1]) < 14;
+          }
+          return d.points.some(
+            (p) => Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) < 10,
+          );
+        });
+      if (drawingHit) onSelect(drawingHit.id);
     }
   }
   const renderAnnotation = (
@@ -538,6 +706,175 @@ export function Viewport({
       />
     );
   };
+  const renderDrawing = (d: DrawingOverlay, key: string) => {
+    const selected = d.id === pane.selected;
+    const color = selected ? "#38bdf8" : d.color;
+    const convert =
+      status === "ready" && !processed ? canvasPoint : (p: Point) => p;
+    if (d.kind === "pen") {
+      const pts = d.points.map(convert);
+      return (
+        <polyline
+          key={key}
+          points={pts.map((p) => p.join(",")).join(" ")}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      );
+    }
+    if (d.kind === "ellipse") {
+      const [x0, y0, x1, y1] = d.bounds;
+      const c = convert([(x0 + x1) / 2, (y0 + y1) / 2]);
+      const pRight = convert([x1, (y0 + y1) / 2]);
+      const pBottom = convert([(x0 + x1) / 2, y1]);
+      const rx = Math.max(1, Math.hypot(pRight[0] - c[0], pRight[1] - c[1]));
+      const ry = Math.max(1, Math.hypot(pBottom[0] - c[0], pBottom[1] - c[1]));
+      return (
+        <ellipse
+          key={key}
+          cx={c[0]}
+          cy={c[1]}
+          rx={rx}
+          ry={ry}
+          fill="none"
+          stroke={color}
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
+      );
+    }
+    if (d.kind === "angle") {
+      const [p1, vertex, p2] = d.points.map(convert);
+      return (
+        <g key={key}>
+          <polyline
+            points={`${p1[0]},${p1[1]} ${vertex[0]},${vertex[1]} ${p2[0]},${p2[1]}`}
+            fill="none"
+            stroke={color}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <circle cx={vertex[0]} cy={vertex[1]} r={3.5} fill={color} />
+          <text
+            x={vertex[0] + 8}
+            y={vertex[1] - 8}
+            fill={color}
+            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000000"
+            strokeWidth={3}
+          >
+            {d.degrees}°
+          </text>
+        </g>
+      );
+    }
+    const p = convert(d.point);
+    return (
+      <g key={key}>
+        <circle cx={p[0]} cy={p[1]} r={4} fill={color} stroke="#000" strokeWidth={1.5} />
+        <text
+          x={p[0] + 8}
+          y={p[1] + 4}
+          fill={color}
+          fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+          fontWeight="600"
+          paintOrder="stroke"
+          stroke="#000000"
+          strokeWidth={3}
+        >
+          {d.text}
+        </text>
+      </g>
+    );
+  };
+  const renderLiveDrafts = () => {
+    const convert =
+      status === "ready" && !processed ? canvasPoint : (p: Point) => p;
+    return (
+      <>
+        {draw &&
+          (tool === "ellipse"
+            ? renderDrawing(
+                {
+                  id: "draft-ellipse",
+                  kind: "ellipse",
+                  bounds: [
+                    Math.min(draw.a[0], draw.b[0]),
+                    Math.min(draw.a[1], draw.b[1]),
+                    Math.max(draw.a[0], draw.b[0]) + 1,
+                    Math.max(draw.a[1], draw.b[1]) + 1,
+                  ],
+                  color: "#a855f7",
+                  label: "",
+                },
+                "draft-ellipse",
+              )
+            : renderAnnotation(
+                {
+                  kind: tool === "rectangle" ? "rectangle" : "line",
+                  points: [draw.a, draw.b],
+                  bounds: [
+                    Math.min(draw.a[0], draw.b[0]),
+                    Math.min(draw.a[1], draw.b[1]),
+                    Math.max(draw.a[0], draw.b[0]) + 1,
+                    Math.max(draw.a[1], draw.b[1]) + 1,
+                  ],
+                },
+                "draft",
+              ))}
+        {penDraft &&
+          penDraft.length >= 2 &&
+          renderDrawing(
+            {
+              id: "draft-pen",
+              kind: "pen",
+              points: penDraft,
+              color: "#22d3ee",
+              label: "",
+            },
+            "draft-pen",
+          )}
+        {angleDraft.length > 0 && angleHover && (
+          <g key="draft-angle">
+            {angleDraft.length === 1 ? (
+              <line
+                x1={convert(angleDraft[0])[0]}
+                y1={convert(angleDraft[0])[1]}
+                x2={convert(angleHover)[0]}
+                y2={convert(angleHover)[1]}
+                stroke="#34d399"
+                strokeWidth={2}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : (
+              renderDrawing(
+                {
+                  id: "draft-angle-preview",
+                  kind: "angle",
+                  points: [angleDraft[0], angleDraft[1], angleHover],
+                  degrees: computeAngleDegrees(
+                    angleDraft[0],
+                    angleDraft[1],
+                    angleHover,
+                  ),
+                  color: "#34d399",
+                  label: "",
+                },
+                "draft-angle-preview",
+              )
+            )}
+          </g>
+        )}
+      </>
+    );
+  };
   const w = pane.source.columns,
     h = pane.source.rows;
   const verified =
@@ -553,10 +890,10 @@ export function Viewport({
         wrapper.current.clientHeight / (h * ratio),
       )
     : 1;
-  const fallbackTransform = `translate(${w / 2 + view.pan[0] / fallbackScale} ${(h * ratio) / 2 + view.pan[1] / fallbackScale}) scale(${view.zoom * (view.flipH ? -1 : 1)} ${view.zoom * (view.flipV ? -1 : 1)}) rotate(${view.turns * 90}) scale(1 ${ratio}) translate(${-w / 2} ${-h / 2})`;
+  const fallbackTransform = `translate(${w / 2 + view.pan[0] / fallbackScale} ${(h * ratio) / 2 + view.pan[1] / fallbackScale}) scale(${view.zoom * (view.flipH ? -1 : 1)} ${view.zoom * (view.flipV ? -1 : 1)}) rotate(${rotationDeg}) scale(1 ${ratio}) translate(${-w / 2} ${-h / 2})`;
   const project = (point: Point): Point => {
     if (status === "ready" && !processed) return canvasPoint(point);
-    const angle = (view.turns * Math.PI) / 2,
+    const angle = (rotationDeg * Math.PI) / 180,
       x = point[0] - w / 2,
       y = (point[1] - h / 2) * ratio;
     return [
@@ -679,42 +1016,52 @@ export function Viewport({
                 {frame.annotations.map((a) =>
                   renderAnnotation(a, a.annotation_id),
                 )}
+                {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
               </g>
-              {draw &&
-                renderAnnotation(
-                  {
-                    kind: tool === "rectangle" ? "rectangle" : "line",
-                    points: [draw.a, draw.b],
-                    bounds: [
-                      Math.min(draw.a[0], draw.b[0]),
-                      Math.min(draw.a[1], draw.b[1]),
-                      Math.max(draw.a[0], draw.b[0]) + 1,
-                      Math.max(draw.a[1], draw.b[1]) + 1,
-                    ],
-                  },
-                  "draft",
-                )}
+              {renderLiveDrafts()}
             </g>
           </svg>
         )}
         {status === "ready" && (
           <svg className="canvas-overlay">
             {frame.annotations.map((a) => renderAnnotation(a, a.annotation_id))}
-            {draw &&
-              renderAnnotation(
-                {
-                  kind: tool === "rectangle" ? "rectangle" : "line",
-                  points: [draw.a, draw.b],
-                  bounds: [
-                    Math.min(draw.a[0], draw.b[0]),
-                    Math.min(draw.a[1], draw.b[1]),
-                    Math.max(draw.a[0], draw.b[0]) + 1,
-                    Math.max(draw.a[1], draw.b[1]) + 1,
-                  ],
-                },
-                "draft",
-              )}
+            {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+            {renderLiveDrafts()}
           </svg>
+        )}
+        {noteDraft && (
+          <form
+            className="inline-note-box"
+            style={{ left: noteDraft.screen[0], top: noteDraft.screen[1] }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const text = noteDraft.text.trim();
+              if (text) {
+                current.current.onDrawing?.({
+                  id: id(),
+                  kind: "note",
+                  point: noteDraft.point,
+                  text,
+                  color: "#fde047",
+                });
+              }
+              setNoteDraft(null);
+            }}
+          >
+            <input
+              autoFocus
+              aria-label="주석 메모 입력"
+              placeholder="메모 입력 후 Enter"
+              value={noteDraft.text}
+              onChange={(e) =>
+                setNoteDraft({ ...noteDraft, text: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNoteDraft(null);
+              }}
+            />
+            <button type="submit">확인</button>
+          </form>
         )}
         {overlays && (
           <>
@@ -738,7 +1085,7 @@ export function Viewport({
             <div className="dicom-overlay bottom-left">
               Im {pane.frame + 1} / {pane.source.frameCount}
               <br />
-              {w} × {h} · 회전 {view.turns * 90}°{" "}
+              {w} × {h} · 회전 {Math.round(rotationDeg)}°{" "}
               {view.flipH ? "좌우 반전" : ""} {view.flipV ? "상하 반전" : ""}
               <br />
               {status === "fallback"

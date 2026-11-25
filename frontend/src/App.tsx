@@ -7,7 +7,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
+  Camera,
   ChevronDown,
+  Circle,
+  Compass,
   Contrast,
   FileText,
   Hand,
@@ -17,15 +20,18 @@ import {
   MousePointer2,
   MoveHorizontal,
   PanelRightClose,
+  PenTool,
   Play,
   RotateCw,
   Ruler,
   Save,
   ScanLine,
   Square,
+  Type,
   X,
   ZoomIn,
 } from "lucide-react";
+import { captureElementSnapshot } from "./snapshot";
 import {
   ApiClient,
   ApiError,
@@ -60,6 +66,7 @@ import { Administration, Archive, Register } from "./StorageDialogs";
 import type {
   Annotation,
   DicomSource,
+  DrawingOverlay,
   FrameDraft,
   Geometry,
   Instance,
@@ -130,6 +137,7 @@ export default function App() {
     [filterModality, setFilterModality] = useState(""),
     [storageWarning, setStorageWarning] = useState("");
   const store = useRef(new DraftStore()),
+    stageRef = useRef<HTMLElement>(null),
     state = useRef({ session, panes, active, study });
   state.current = { session, panes, active, study };
   const generations = useRef([0, 0, 0, 0]),
@@ -683,13 +691,37 @@ export default function App() {
       fail(error);
     }
   }
+  function addDrawing(drawing: DrawingOverlay) {
+    if (!frame) return;
+    updateFrame(refKey(frame.ref), (f) => ({
+      ...f,
+      drawings: [...(f.drawings || []), drawing],
+    }));
+  }
   function removeAnnotation() {
     if (!pane || !frame || !pane.selected) return;
     const selected = pane.selected;
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
       annotations: f.annotations.filter((a) => a.annotation_id !== selected),
+      drawings: (f.drawings || []).filter((d) => d.id !== selected),
     }));
+  }
+  async function takeSnapshot() {
+    if (!pane) return;
+    const target =
+      mode === "volume"
+        ? stageRef.current
+        : (stageRef.current?.querySelector<HTMLElement>(
+            `[data-testid="viewport-${pane.id}"]`,
+          ) ?? stageRef.current);
+    const suffix =
+      mode === "volume" ? "3d" : `f${pane.frame + 1}`;
+    const ok = await captureElementSnapshot(
+      target,
+      `pacs-snap-${pane.source.series.series_id.slice(-8)}-${suffix}.png`,
+    );
+    if (ok) setNotice("현재 화면 스냅샷(PNG)을 저장했습니다.");
   }
   async function saveReport() {
     if (!frame) return;
@@ -974,12 +1006,18 @@ export default function App() {
         w: "window",
         z: "zoom",
         p: "pan",
+        o: "rotate",
         l: "line",
         r: "rectangle",
+        e: "ellipse",
+        a: "angle",
+        f: "pen",
+        t: "note",
         h: "profile",
         v: "select",
       };
       if (tools[k]) setTool(tools[k]);
+      else if (k === "s" && pane) void takeSnapshot();
       else if (k === "0") reset();
       else if (k === "i" && frame)
         viewChange({ ...frame.view, invert: !frame.view.invert });
@@ -997,13 +1035,22 @@ export default function App() {
     ["window", "W/L", Contrast],
     ["zoom", "확대", ZoomIn],
     ["pan", "이동", Hand],
-    ["line", "길이", Ruler],
-    ["rectangle", "ROI", Square],
+    ["rotate", "회전", RotateCw],
+    ["line", "선/길이", Ruler],
+    ["rectangle", "사각형", Square],
+    ["ellipse", "원/타원", Circle],
+    ["angle", "각도기", Compass],
+    ["pen", "펜", PenTool],
+    ["note", "메모", Type],
     ["profile", "프로파일", Activity],
   ] as const;
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
-    updateFrame(refKey(frame.ref), (f) => ({ ...f, annotations: [] }));
+    updateFrame(refKey(frame.ref), (f) => ({
+      ...f,
+      annotations: [],
+      drawings: [],
+    }));
     setPanes((old) =>
       old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
     );
@@ -1064,16 +1111,30 @@ export default function App() {
       { label: "W/L 조절 (W)", disabled: !pane, run: () => setTool("window") },
       { label: "확대 (Z)", disabled: !pane, run: () => setTool("zoom") },
       { label: "이동 (P)", disabled: !pane, run: () => setTool("pan") },
-      { label: "길이 계측 (L)", disabled: !pane, run: () => setTool("line") },
+      { label: "자유 회전 (O)", disabled: !pane, run: () => setTool("rotate") },
+      { label: "선/길이 계측 (L)", disabled: !pane, run: () => setTool("line") },
       {
-        label: "ROI 사각형 (R)",
+        label: "사각형 ROI (R)",
         disabled: !pane,
         run: () => setTool("rectangle"),
       },
       {
+        label: "원/타원 그리기 (E)",
+        disabled: !pane,
+        run: () => setTool("ellipse"),
+      },
+      { label: "각도기 (A)", disabled: !pane, run: () => setTool("angle") },
+      { label: "펜 그리기 (F)", disabled: !pane, run: () => setTool("pen") },
+      { label: "직접 메모 (T)", disabled: !pane, run: () => setTool("note") },
+      {
         label: "선 HU 프로파일 (H)",
         disabled: !pane,
         run: () => setTool("profile"),
+      },
+      {
+        label: "현재 화면 스냅샷 PNG (S)",
+        disabled: !pane,
+        run: () => void takeSnapshot(),
       },
     ],
     "MPR/3D": [
@@ -1322,6 +1383,9 @@ export default function App() {
               >
                 <Play size={14} />
                 {cine ? "정지" : "Cine"}
+              </button>
+              <button disabled={!pane} onClick={() => void takeSnapshot()}>
+                <Camera size={14} /> 스냅샷
               </button>
               <button disabled={!pane} onClick={reset}>
                 0 초기화
@@ -1712,16 +1776,22 @@ export default function App() {
               <p className="hint">
                 서로 다른 원본의 물리 위치 대응은 검증되지 않아 동기화하지
                 않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서 사용할
-                수 있습니다. 각도·타원 도구는 제공하지 않습니다.
+                수 있습니다. 자유 회전, 각도기, 펜, 원/타원, 메모, 스냅샷 도구를
+                상단 리본에서 바로 사용할 수 있습니다.
               </p>
             </details>
           </aside>
-          <section className="viewer-stage" aria-label="영상 작업 공간">
+          <section
+            ref={stageRef}
+            className="viewer-stage"
+            aria-label="영상 작업 공간"
+          >
             {mode === "volume" && pane ? (
               <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
                 <VolumeView
                   key={pane.source.hash}
                   source={pane.source}
+                  frames={pane.frames}
                   api={api}
                   onError={fail}
                 />
@@ -1777,6 +1847,9 @@ export default function App() {
                         }}
                         onGeometry={(geometry, profile) => {
                           if (index === active) void measure(geometry, profile);
+                        }}
+                        onDrawing={(drawing) => {
+                          if (index === active) addDrawing(drawing);
                         }}
                         onSelect={(selected) =>
                           setPanes((old) =>
@@ -1975,12 +2048,59 @@ export default function App() {
                       </article>
                     ));
                   })()}
+                  {(() => {
+                    const allDrawings = Object.values(pane!.frames).flatMap(
+                      (f) =>
+                        (f.drawings || []).map((d) => ({
+                          drawing: d,
+                          frameIndex: f.ref.frame_index,
+                        })),
+                    );
+                    if (allDrawings.length === 0) return null;
+                    return (
+                      <div className="drawing-records">
+                        {allDrawings.map(({ drawing: d, frameIndex }) => (
+                          <article
+                            className={`record ${pane?.selected === d.id && pane.frame === frameIndex ? "selected" : ""}`}
+                            key={`draw-${frameIndex}-${d.id}`}
+                          >
+                            <button
+                              className="full"
+                              onClick={() => {
+                                setMode("stack");
+                                if (pane && pane.frame !== frameIndex)
+                                  frameChange(active, frameIndex);
+                                setPanes((old) =>
+                                  old.map((p, i) =>
+                                    p && i === active
+                                      ? { ...p, frame: frameIndex, selected: d.id }
+                                      : p,
+                                  ),
+                                );
+                              }}
+                            >
+                              [Im {frameIndex + 1}]{" "}
+                              {d.kind === "note"
+                                ? `메모: ${d.text}`
+                                : d.kind === "angle"
+                                  ? `각도기 ${d.degrees}°`
+                                  : d.label}{" "}
+                              (화면 주석)
+                            </button>
+                          </article>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <div className="actions">
                     <button disabled={!pane?.selected} onClick={removeAnnotation}>
                       선택한 주석 삭제
                     </button>
                     <button
-                      disabled={!frame.annotations.length}
+                      disabled={
+                        !frame.annotations.length &&
+                        !(frame.drawings && frame.drawings.length)
+                      }
                       onClick={clearAllFrameAnnotations}
                     >
                       현재 프레임 전체 초기화

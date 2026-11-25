@@ -23,12 +23,24 @@ export const defaultView = (): View => ({
   zoom: 1,
   pan: [0, 0],
   turns: 0,
+  angle: 0,
   flipH: false,
   flipV: false,
   invert: false,
   center: null,
   width: null,
 });
+export function computeAngleDegrees(a: Point, vertex: Point, b: Point): number {
+  const v1x = a[0] - vertex[0];
+  const v1y = a[1] - vertex[1];
+  const v2x = b[0] - vertex[0];
+  const v2y = b[1] - vertex[1];
+  const m1 = Math.hypot(v1x, v1y);
+  const m2 = Math.hypot(v2x, v2y);
+  if (m1 === 0 || m2 === 0) return 0;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
+  return Math.round(((Math.acos(cos) * 180) / Math.PI) * 10) / 10;
+}
 export function samePatient(a: SourceRef, b: SourceRef) {
   return ["owner_uid", "project_id", "patient_issuer", "patient_id"].every(
     (key) => a[key as keyof SourceRef] === b[key as keyof SourceRef],
@@ -194,6 +206,7 @@ export function newFrame(ref: SourceRef): FrameDraft {
   return {
     ref,
     annotations: [],
+    drawings: [],
     reviewId: id(),
     version: null,
     revision: 0,
@@ -358,6 +371,7 @@ export class DraftStore {
       baseline: report.baseline,
       pending: report.pending,
       annotations: annotations ?? old?.annotations,
+      drawings: reviewFrame?.drawings ?? old?.drawings ?? [],
       annotationBaseline: annotationBaseline ?? old?.annotationBaseline,
       review: reviewFrame
         ? {
@@ -479,6 +493,7 @@ export class DraftStore {
         ...frame,
         ...reviewPatch,
         annotations,
+        drawings: Array.isArray(data.drawings) ? data.drawings : [],
         baseline:
           typeof data.annotationBaseline === "string"
             ? data.annotationBaseline

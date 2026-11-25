@@ -51,10 +51,41 @@ export type Annotation = Geometry & {
   calibration: Record<string, unknown>;
   measurement: Measurement;
 };
+export type DrawingOverlay =
+  | {
+      id: string;
+      kind: "pen";
+      points: Point[];
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "ellipse";
+      bounds: [number, number, number, number];
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "angle";
+      points: [Point, Point, Point];
+      degrees: number;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "note";
+      point: Point;
+      text: string;
+      color: string;
+    };
 export type View = {
   zoom: number;
   pan: Point;
   turns: number;
+  angle?: number;
   flipH: boolean;
   flipV: boolean;
   invert: boolean;
@@ -121,6 +152,7 @@ export type SaveResult<T> = {
 export type FrameDraft = {
   ref: SourceRef;
   annotations: Annotation[];
+  drawings?: DrawingOverlay[];
   reviewId: string;
   version: string | null;
   revision: number;
@@ -208,8 +240,13 @@ export type Tool =
   | "window"
   | "zoom"
   | "pan"
+  | "rotate"
   | "line"
   | "rectangle"
+  | "ellipse"
+  | "angle"
+  | "pen"
+  | "note"
   | "profile"
   | "crosshair";
 export type VtkImagePayload = {

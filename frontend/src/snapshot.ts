@@ -1,0 +1,124 @@
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("스냅샷 이미지 합성 실패"));
+    img.src = src;
+  });
+}
+
+export async function captureElementSnapshot(
+  container: HTMLElement | null,
+  filename: string,
+): Promise<boolean> {
+  if (!container) return false;
+  const rect = container.getBoundingClientRect();
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const out = document.createElement("canvas");
+  out.width = Math.round(width * dpr);
+  out.height = Math.round(height * dpr);
+  const ctx = out.getContext("2d");
+  if (!ctx) return false;
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, width, height);
+
+  // 1) Draw all visible WebGL / 2D canvases (Cornerstone3D or VTK.js 2x2 cells)
+  const canvases = Array.from(container.querySelectorAll("canvas"));
+  for (const canvas of canvases) {
+    const style = window.getComputedStyle(canvas);
+    if (style.visibility === "hidden" || style.display === "none") continue;
+    const cRect = canvas.getBoundingClientRect();
+    if (cRect.width <= 0 || cRect.height <= 0) continue;
+    try {
+      ctx.drawImage(
+        canvas,
+        cRect.left - rect.left,
+        cRect.top - rect.top,
+        cRect.width,
+        cRect.height,
+      );
+    } catch {
+      /* Ignore WebGL canvases without preserved drawing buffer */
+    }
+  }
+
+  // 2) Draw fallback <img> elements if present
+  const imgs = Array.from(container.querySelectorAll("img"));
+  for (const img of imgs) {
+    if (!img.complete || img.naturalWidth === 0) continue;
+    const iRect = img.getBoundingClientRect();
+    if (iRect.width <= 0 || iRect.height <= 0) continue;
+    try {
+      ctx.drawImage(
+        img,
+        iRect.left - rect.left,
+        iRect.top - rect.top,
+        iRect.width,
+        iRect.height,
+      );
+    } catch {
+      /* Ignore tainted images */
+    }
+  }
+
+  // 3) Draw SVG annotation/drawing overlays (including fallback SVG <image>)
+  const svgs = Array.from(container.querySelectorAll("svg.canvas-overlay"));
+  const serializer = new XMLSerializer();
+  for (const svg of svgs) {
+    const sRect = svg.getBoundingClientRect();
+    if (sRect.width <= 0 || sRect.height <= 0) continue;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(Math.round(sRect.width)));
+    clone.setAttribute("height", String(Math.round(sRect.height)));
+    const xml = serializer.serializeToString(clone);
+    const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const svgImg = await loadImage(url);
+      ctx.drawImage(
+        svgImg,
+        sRect.left - rect.left,
+        sRect.top - rect.top,
+        sRect.width,
+        sRect.height,
+      );
+    } catch {
+      /* Skip SVG if serialization fails */
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // 4) Draw 4-corner DICOM overlay text and MPR labels
+  const labels = Array.from(
+    container.querySelectorAll<HTMLElement>(".dicom-overlay, .mpr-label"),
+  );
+  ctx.font = "12px ui-monospace, SFMono-Regular, Consolas, monospace";
+  ctx.fillStyle = "#e2e8f0";
+  ctx.shadowColor = "rgba(0,0,0,0.85)";
+  ctx.shadowBlur = 3;
+  for (const el of labels) {
+    const eRect = el.getBoundingClientRect();
+    if (eRect.width <= 0 || eRect.height <= 0) continue;
+    const lines = (el.innerText || "").split("\n").filter(Boolean);
+    lines.forEach((line, idx) => {
+      ctx.fillText(
+        line,
+        eRect.left - rect.left + 4,
+        eRect.top - rect.top + 14 + idx * 15,
+      );
+    });
+  }
+
+  const dataUrl = out.toDataURL("image/png");
+  const link = document.createElement("a");
+  link.href = dataUrl;
+  link.download = filename;
+  link.click();
+  return true;
+}

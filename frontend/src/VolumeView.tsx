@@ -4,11 +4,13 @@ import {
   crosshairRatios,
   decodeVolume,
   obliqueNormalFromDegrees,
+  projectFrameOverlaysTo3D,
   volumeBounds,
   volumePresetTransfer,
   type VolumePreset,
 } from "./volume";
-import type { DicomSource, VtkBundle } from "./types";
+import { captureElementSnapshot } from "./snapshot";
+import type { DicomSource, FrameDraft, VtkBundle } from "./types";
 
 async function vtk() {
   await Promise.all([
@@ -35,12 +37,15 @@ const planeNames = ["Sagittal · LPS X", "Coronal · LPS Y", "Axial · LPS Z"];
 export function VolumeView({
   source,
   api,
+  frames,
   onError,
 }: {
   source: DicomSource;
   api: ApiClient;
+  frames?: Record<number, FrameDraft>;
   onError: (error: Error) => void;
 }) {
+  const rootRef = useRef<HTMLElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]);
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
@@ -54,6 +59,7 @@ export function VolumeView({
     [renderMode, setRenderMode] = useState("volume"),
     [volumePreset, setVolumePreset] = useState<VolumePreset>("ct_bone"),
     [showCrosshairs, setShowCrosshairs] = useState(true),
+    [show2DOverlays, setShow2DOverlays] = useState(true),
     [obliqueAngle, setObliqueAngle] = useState(15);
   const [png, setPng] = useState(""),
     [fallbackPlane, setFallbackPlane] = useState("axial"),
@@ -236,6 +242,46 @@ export function VolumeView({
               opacity.delete();
             });
           }
+          if (i === 3) {
+            views.current[3] = { renderer, rw };
+            if (show2DOverlays && frames) {
+              const projected = projectFrameOverlaysTo3D(p, frames);
+              if (projected.lineCoords.length > 0) {
+                const linePoly = PolyData.newInstance();
+                linePoly.getPoints().setData(projected.lineCoords, 3);
+                linePoly.getLines().setData(projected.lineCells);
+                const lineMapper = Mapper.newInstance();
+                lineMapper.setInputData(linePoly);
+                const lineActor = Actor.newInstance();
+                lineActor.setMapper(lineMapper);
+                lineActor.getProperty().setColor(0.13, 0.83, 0.93);
+                lineActor.getProperty().setLineWidth(3);
+                renderer.addActor(lineActor);
+                cleanups.push(() => {
+                  lineActor.delete();
+                  lineMapper.delete();
+                  linePoly.delete();
+                });
+              }
+              if (projected.pointCoords.length > 0) {
+                const ptPoly = PolyData.newInstance();
+                ptPoly.getPoints().setData(projected.pointCoords, 3);
+                ptPoly.getVerts().setData(projected.pointVerts);
+                const ptMapper = Mapper.newInstance();
+                ptMapper.setInputData(ptPoly);
+                const ptActor = Actor.newInstance();
+                ptActor.setMapper(ptMapper);
+                ptActor.getProperty().setColor(0.99, 0.88, 0.28);
+                ptActor.getProperty().setPointSize(8);
+                renderer.addActor(ptActor);
+                cleanups.push(() => {
+                  ptActor.delete();
+                  ptMapper.delete();
+                  ptPoly.delete();
+                });
+              }
+            }
+          }
           renderer.resetCamera();
           rw.resize();
           rw.getRenderWindow().render();
@@ -267,7 +313,7 @@ export function VolumeView({
         }
       });
     };
-  }, [bundle, fallback, renderMode, volumePreset]);
+  }, [bundle, fallback, renderMode, volumePreset, show2DOverlays, frames]);
   useEffect(() => {
     indices.forEach((value, index) => {
       const v = views.current[index];
@@ -335,7 +381,11 @@ export function VolumeView({
     [ratios[0], ratios[1]],
   ];
   return (
-    <section className="volume-view" aria-label="MPR 및 3D 파생 영상">
+    <section
+      ref={rootRef}
+      className="volume-view"
+      aria-label="MPR 및 3D 파생 영상"
+    >
       <div className="volume-toolbar">
         <strong>MPR / 3D</strong>
         <span className="badge">Derived LPS (B 검증 좌표)</span>
@@ -346,6 +396,39 @@ export function VolumeView({
           onClick={() => setShowCrosshairs((v) => !v)}
         >
           교차선 {showCrosshairs ? "ON" : "OFF"}
+        </button>
+        <button
+          type="button"
+          className={show2DOverlays ? "preset-pill active" : "preset-pill"}
+          aria-pressed={show2DOverlays}
+          onClick={() => setShow2DOverlays((v) => !v)}
+        >
+          2D 주석 3D 투영 {show2DOverlays ? "ON" : "OFF"}
+        </button>
+        <button
+          type="button"
+          className="preset-pill"
+          onClick={() => {
+            const v3 = views.current[3];
+            if (v3?.renderer && v3?.rw) {
+              v3.renderer.resetCamera();
+              v3.rw.getRenderWindow().render();
+            }
+          }}
+        >
+          3D 시점 초기화
+        </button>
+        <button
+          type="button"
+          className="preset-pill"
+          onClick={() =>
+            void captureElementSnapshot(
+              rootRef.current,
+              `pacs-3d-${source.series.series_id.slice(-8)}.png`,
+            )
+          }
+        >
+          스냅샷
         </button>
         <button
           type="button"

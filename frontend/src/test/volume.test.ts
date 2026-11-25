@@ -3,9 +3,12 @@ import {
   crosshairRatios,
   decodeVolume,
   obliqueNormalFromDegrees,
+  projectFrameOverlaysTo3D,
   volumePresetTransfer,
+  vtkIndexToWorld,
 } from "../volume";
-import type { VtkImagePayload } from "../types";
+import { computeAngleDegrees, newFrame } from "../model";
+import type { SourceRef, VtkImagePayload } from "../types";
 const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
 function payload(): VtkImagePayload {
   const buffer = new ArrayBuffer(32),
@@ -67,4 +70,49 @@ it("builds shaded CT-Bone and CT-Soft transfer functions and unit oblique normal
     [0, 10, 20],
   );
   expect(ratios).toEqual([0.5, 0.5, 0.5]);
+});
+
+it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coordinates", () => {
+  const p = payload();
+  expect(vtkIndexToWorld(p, 1, 1, 1)).toEqual([-9.2, -19.5, 12.5]);
+  const ref: SourceRef = {
+    schema: "pacs_source_ref_v1",
+    owner_uid: "u",
+    project_id: "p",
+    patient_issuer: "H",
+    patient_id: "P1",
+    study_id: "S1",
+    series_id: "SER1",
+    object_id: "SOP1",
+    source_id: "h",
+    file_format: "DICOM",
+    frame_index: 1,
+    width: 2,
+    height: 2,
+    coordinate_space: "exif_transposed_original_pixels_v1",
+  };
+  const f = newFrame(ref);
+  f.drawings = [
+    { id: "d1", kind: "note", point: [1, 1], text: "병변", color: "#fde047" },
+    {
+      id: "d2",
+      kind: "angle",
+      points: [
+        [1, 0],
+        [0, 0],
+        [0, 1],
+      ],
+      degrees: computeAngleDegrees([1, 0], [0, 0], [0, 1]),
+      color: "#34d399",
+      label: "각도 90°",
+    },
+  ];
+  expect(f.drawings[1].kind === "angle" && f.drawings[1].degrees).toBe(90);
+  const projected = projectFrameOverlaysTo3D(p, { 1: f });
+  expect(projected.overlayCount).toBe(2);
+  expect(projected.pointCoords.length).toBe(6);
+  expect(projected.pointCoords[0]).toBeCloseTo(-9.2, 5);
+  expect(projected.pointCoords[1]).toBeCloseTo(-19.5, 5);
+  expect(projected.pointCoords[2]).toBeCloseTo(12.5, 5);
+  expect(projected.lineCoords.length).toBe(9);
 });

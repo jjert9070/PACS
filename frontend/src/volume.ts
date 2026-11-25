@@ -1,4 +1,4 @@
-import type { VtkImagePayload } from "./types";
+import type { FrameDraft, VtkImagePayload } from "./types";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
 export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {
@@ -170,4 +170,136 @@ export function crosshairRatios(
     const raw = (indices[axis] - lo) / span;
     return Math.max(0.02, Math.min(0.98, raw));
   }) as [number, number, number];
+}
+
+// Exact match with Python vtk_handoff.vtk_index_to_world:
+// (i_vtk, j_vtk, k_vtk) = (col x, row y, slice k) -> DICOM LPS (X, Y, Z) mm
+export function vtkIndexToWorld(
+  data: VtkImagePayload,
+  i: number,
+  j: number,
+  k: number,
+): [number, number, number] {
+  const [ox, oy, oz] = data.origin;
+  const [sx, sy, sz] = data.spacing;
+  const d = data.direction;
+  return [
+    ox + d[0] * i * sx + d[3] * j * sy + d[6] * k * sz,
+    oy + d[1] * i * sx + d[4] * j * sy + d[7] * k * sz,
+    oz + d[2] * i * sx + d[5] * j * sy + d[8] * k * sz,
+  ];
+}
+
+export type Projected3DOverlays = {
+  pointCoords: Float32Array;
+  pointVerts: Uint32Array;
+  lineCoords: Float32Array;
+  lineCells: Uint32Array;
+  overlayCount: number;
+};
+
+export function projectFrameOverlaysTo3D(
+  payload: VtkImagePayload,
+  frames?: Record<number, FrameDraft>,
+): Projected3DOverlays {
+  const pointList: number[] = [];
+  const linePoints: number[] = [];
+  const lineCells: number[] = [];
+  let lineVertexOffset = 0;
+  let overlayCount = 0;
+
+  if (!frames) {
+    return {
+      pointCoords: new Float32Array(0),
+      pointVerts: new Uint32Array(0),
+      lineCoords: new Float32Array(0),
+      lineCells: new Uint32Array(0),
+      overlayCount: 0,
+    };
+  }
+
+  const maxK = Math.max(0, payload.dimensions[2] - 1);
+  const pushPolyline = (pts: [number, number][], k: number, closed = false) => {
+    if (pts.length < 2) return;
+    const count = closed ? pts.length + 1 : pts.length;
+    lineCells.push(count);
+    for (let idx = 0; idx < pts.length; idx++) {
+      const [wx, wy, wz] = vtkIndexToWorld(payload, pts[idx][0], pts[idx][1], k);
+      linePoints.push(wx, wy, wz);
+      lineCells.push(lineVertexOffset + idx);
+    }
+    if (closed) lineCells.push(lineVertexOffset);
+    lineVertexOffset += pts.length;
+  };
+  const pushMarker = (pt: [number, number], k: number) => {
+    const [wx, wy, wz] = vtkIndexToWorld(payload, pt[0], pt[1], k);
+    pointList.push(wx, wy, wz);
+  };
+
+  for (const [key, f] of Object.entries(frames)) {
+    const rawK = Number.isInteger(f.ref?.frame_index) ? f.ref.frame_index : Number(key);
+    if (!Number.isFinite(rawK)) continue;
+    const k = Math.max(0, Math.min(maxK, rawK));
+
+    for (const a of f.annotations || []) {
+      overlayCount++;
+      if (a.kind === "line") {
+        pushPolyline(a.points, k, false);
+        pushMarker(a.points[0], k);
+        pushMarker(a.points[1], k);
+      } else if (a.kind === "rectangle") {
+        const [x0, y0, x1, y1] = a.bounds;
+        pushPolyline(
+          [
+            [x0, y0],
+            [x1 - 1, y0],
+            [x1 - 1, y1 - 1],
+            [x0, y1 - 1],
+          ],
+          k,
+          true,
+        );
+      }
+    }
+
+    for (const d of f.drawings || []) {
+      overlayCount++;
+      if (d.kind === "pen" && d.points.length >= 2) {
+        pushPolyline(d.points, k, false);
+      } else if (d.kind === "angle") {
+        pushPolyline(d.points, k, false);
+        pushMarker(d.points[1], k);
+      } else if (d.kind === "note") {
+        pushMarker(d.point, k);
+      } else if (d.kind === "ellipse") {
+        const [x0, y0, x1, y1] = d.bounds;
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        const rx = Math.max(1, (x1 - x0) / 2);
+        const ry = Math.max(1, (y1 - y0) / 2);
+        const segs = 28;
+        const ring: [number, number][] = [];
+        for (let s = 0; s < segs; s++) {
+          const theta = (s / segs) * Math.PI * 2;
+          ring.push([cx + Math.cos(theta) * rx, cy + Math.sin(theta) * ry]);
+        }
+        pushPolyline(ring, k, true);
+      }
+    }
+  }
+
+  const pointCount = pointList.length / 3;
+  const pointVerts = new Uint32Array(pointCount * 2);
+  for (let i = 0; i < pointCount; i++) {
+    pointVerts[i * 2] = 1;
+    pointVerts[i * 2 + 1] = i;
+  }
+
+  return {
+    pointCoords: new Float32Array(pointList),
+    pointVerts,
+    lineCoords: new Float32Array(linePoints),
+    lineCells: new Uint32Array(lineCells),
+    overlayCount,
+  };
 }
