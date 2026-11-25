@@ -332,6 +332,18 @@ class BCThirdRoundIntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             surface_points_to_vtk_polydata({"points_mm": [[1, 2]]})
 
+    def test_vtk_handoff_rejects_dicom_values_outside_float32_range(self):
+        for slope in ("1e38", "-1e38"):
+            with self.subTest(slope=slope):
+                def set_rescale_slope(dataset, _index):
+                    dataset.RescaleSlope = slope
+
+                slices, _ = make_series(count=2, change=set_rescale_slope)
+                volume = build_volume(slices)
+                self.assertTrue(np.isfinite(volume.voxels).all())
+                with self.assertRaisesRegex(ValueError, "float32 범위"):
+                    volume_to_vtk_image_data(volume)
+
     def test_load_series_vtk_bundle_and_2d_fallback_from_c_storage(self):
         slices, _ = make_series(
             count=3, rows=6, columns=8, spacing=(0.5, 0.75),
