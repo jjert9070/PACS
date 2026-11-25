@@ -1,0 +1,12 @@
+{
+  "python_json": {
+    "http": 200,
+    "status": "saved",
+    "code": "ok"
+  },
+  "javascript_json": {
+    "http": 422,
+    "status": "rejected",
+    "code": "invalid_input"
+  }
+}

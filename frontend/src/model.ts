@@ -1,0 +1,506 @@
+import type {
+  Annotation,
+  DicomSource,
+  FrameDraft,
+  Geometry,
+  Pane,
+  Point,
+  ReportDraft,
+  ReportSnapshot,
+  ReportState,
+  SaveRequest,
+  SaveResult,
+  SourceRef,
+  View,
+  ReviewDraft,
+  ReviewSnapshot,
+  RoiEvaluation,
+  FrameContext,
+} from "./types";
+
+export const id = () => crypto.randomUUID().replaceAll("-", "");
+export const defaultView = (): View => ({
+  zoom: 1,
+  pan: [0, 0],
+  turns: 0,
+  flipH: false,
+  flipV: false,
+  invert: false,
+  center: null,
+  width: null,
+});
+export function samePatient(a: SourceRef, b: SourceRef) {
+  return ["owner_uid", "project_id", "patient_issuer", "patient_id"].every(
+    (key) => a[key as keyof SourceRef] === b[key as keyof SourceRef],
+  );
+}
+export function refKey(ref: SourceRef) {
+  return JSON.stringify([
+    ref.owner_uid,
+    ref.project_id,
+    ref.patient_issuer,
+    ref.patient_id,
+    ref.study_id,
+    ref.series_id,
+    ref.object_id,
+    ref.source_id,
+    ref.frame_index,
+  ]);
+}
+export function makeRef(
+  source: DicomSource,
+  owner: string,
+  project: string,
+  frame: number,
+): SourceRef {
+  if (!Number.isInteger(frame) || frame < 0 || frame >= source.frameCount)
+    throw new Error("지원 범위 밖 프레임입니다.");
+  return {
+    schema: "pacs_source_ref_v1",
+    owner_uid: owner,
+    project_id: project,
+    patient_issuer: source.study.issuer,
+    patient_id: source.study.patient_id,
+    study_id: source.study.study_id,
+    series_id: source.series.series_id,
+    object_id: source.instance.sop_uid,
+    source_id: source.hash,
+    file_format: "DICOM",
+    frame_index: frame,
+    width: source.columns,
+    height: source.rows,
+    coordinate_space: "exif_transposed_original_pixels_v1",
+  };
+}
+export function newReport(): ReportState {
+  const result: ReportState = {
+    findings: "",
+    impression: "",
+    reportId: id(),
+    version: null,
+    revision: 0,
+    baseline: "",
+    pending: null,
+    saved: null,
+    latest: null,
+  };
+  result.baseline = reportSignature(result);
+  return result;
+}
+export const reportSignature = (report: ReportState) =>
+  JSON.stringify([report.findings, report.impression]);
+export const reportDirty = (report: ReportState) =>
+  !!report.pending || reportSignature(report) !== report.baseline;
+export const annotationSignature = (items: Annotation[]) =>
+  JSON.stringify(items);
+export const frameDirty = (frame: FrameDraft) =>
+  annotationSignature(frame.annotations) !== frame.baseline ||
+  reportDirty(frame.report) ||
+  reviewDirty(frame);
+const normalizedProcessing = (value: any) =>
+  value
+    ? {
+        source_id: value.source_id,
+        algorithm_id: value.algorithm_id,
+        algorithm_version: value.algorithm_version,
+        parameters: value.parameters,
+        roi: value.roi,
+        statistics: value.statistics,
+        environment: value.environment,
+      }
+    : null;
+export const reviewSignature = (frame: FrameDraft) =>
+  JSON.stringify([
+    frame.evaluation?.roi ?? null,
+    frame.evaluation?.roi_statistics ?? null,
+    normalizedProcessing(frame.evaluation?.processing),
+  ]);
+export const reviewDirty = (frame: FrameDraft) =>
+  !!frame.pendingReview ||
+  reviewSignature(frame) !==
+    (frame.reviewBaseline ?? JSON.stringify([null, null, null]));
+export function assertFrameContext(expected: SourceRef, context: FrameContext) {
+  if (
+    !context?.source_ref ||
+    Object.keys(expected).some(
+      (key) =>
+        expected[key as keyof SourceRef] !==
+        context.source_ref[key as keyof SourceRef],
+    ) ||
+    context.frame_index !== expected.frame_index ||
+    context.calibration?.source_id !== expected.source_id
+  )
+    throw new Error(
+      "서버 프레임 문맥과 원본 참조가 다릅니다. 저장을 차단했습니다.",
+    );
+  return context;
+}
+export function reviewRequest(frame: FrameDraft): SaveRequest<ReviewDraft> {
+  if (!frame.context) throw new Error("원본 프레임 문맥을 먼저 확인하세요.");
+  assertFrameContext(frame.ref, frame.context);
+  if (
+    frame.evaluation &&
+    refKey(frame.evaluation.source_ref) !== refKey(frame.ref)
+  )
+    throw new Error("ROI 처리 결과의 원본이 다릅니다.");
+  return {
+    operation_id: id(),
+    expected_version: frame.version,
+    wire_display_mapping: frame.context.display_mapping_json,
+    draft: {
+      schema: "pacs_review_v1",
+      review_id: frame.reviewId,
+      source_ref: structuredClone(frame.context.source_ref),
+      annotations: structuredClone(frame.annotations),
+      roi: frame.evaluation?.roi ?? null,
+      roi_statistics: structuredClone(frame.evaluation?.roi_statistics ?? null),
+      processing: structuredClone(frame.evaluation?.processing ?? null),
+      display_mapping: structuredClone(frame.context.display_mapping),
+    },
+  };
+}
+export function acceptReview(
+  frame: FrameDraft,
+  result: SaveResult<ReviewSnapshot>,
+  request: SaveRequest<ReviewDraft>,
+): FrameDraft {
+  if (!["saved", "reused"].includes(result.status) || !result.snapshot)
+    return frame;
+  const saved = result.snapshot;
+  if (
+    saved.review_id !== request.draft.review_id ||
+    refKey(saved.source_ref) !== refKey(request.draft.source_ref) ||
+    result.operation_id !== request.operation_id
+  )
+    throw new Error("검토 저장 응답과 원래 요청이 다릅니다.");
+  if (saved.revision < frame.revision) return frame;
+  return {
+    ...frame,
+    version: saved.version_token,
+    revision: saved.revision,
+    baseline: annotationSignature(request.draft.annotations),
+    reviewBaseline: JSON.stringify([
+      request.draft.roi,
+      request.draft.roi_statistics,
+      normalizedProcessing(request.draft.processing),
+    ]),
+    pendingReview: null,
+    reviewSaved: saved,
+  };
+}
+export const paneDirty = (pane: Pane | null) =>
+  !!pane && Object.values(pane.frames).some(frameDirty);
+export function newFrame(ref: SourceRef): FrameDraft {
+  return {
+    ref,
+    annotations: [],
+    reviewId: id(),
+    version: null,
+    revision: 0,
+    baseline: "[]",
+    report: newReport(),
+    view: defaultView(),
+    context: null,
+    evaluation: null,
+    pendingReview: null,
+    reviewBaseline: JSON.stringify([null, null, null]),
+  };
+}
+export function frameFor(
+  pane: Pane,
+  frame: number,
+  owner: string,
+  project: string,
+): FrameDraft {
+  return (
+    pane.frames[frame] ?? newFrame(makeRef(pane.source, owner, project, frame))
+  );
+}
+export function reportRequest(frame: FrameDraft): SaveRequest<ReportDraft> {
+  const report = frame.report;
+  const note = `소견\n${report.findings}\n\n결론\n${report.impression}`;
+  if (note.length > 8000)
+    throw new Error("소견과 결론을 합쳐 8,000자 이하로 작성하세요.");
+  const linked =
+    !!frame.version &&
+    frame.revision > 0 &&
+    !reviewDirty(frame) &&
+    annotationSignature(frame.annotations) === frame.baseline;
+  return {
+    operation_id: id(),
+    expected_version: report.version,
+    draft: {
+      schema: "pacs_report_v1",
+      report_id: report.reportId,
+      study_id: frame.ref.study_id,
+      author_uid: frame.ref.owner_uid,
+      source_ref: structuredClone(frame.ref),
+      note,
+      annotations: structuredClone(frame.annotations),
+      source_review_id: linked ? frame.reviewId : null,
+      source_review_revision: linked ? frame.revision : null,
+    },
+  };
+}
+export function acceptReport(
+  report: ReportState,
+  result: SaveResult<ReportSnapshot>,
+  request: SaveRequest<ReportDraft>,
+): ReportState {
+  if (!["saved", "reused"].includes(result.status) || !result.snapshot)
+    return report;
+  const saved = result.snapshot;
+  if (
+    saved.report_id !== request.draft.report_id ||
+    refKey(saved.source_ref) !== refKey(request.draft.source_ref) ||
+    result.operation_id !== request.operation_id
+  )
+    throw new Error("저장 응답과 원래 요청이 다릅니다.");
+  if (saved.revision < report.revision) return { ...report, pending: null };
+  const [findings, impression] = splitNote(request.draft.note);
+  return {
+    ...report,
+    version: saved.version_token,
+    revision: saved.revision,
+    baseline: JSON.stringify([findings, impression]),
+    pending: null,
+    saved,
+  };
+}
+export function splitNote(note: string): [string, string] {
+  if (!note.startsWith("소견\n") || !note.includes("\n\n결론\n"))
+    return [note, ""];
+  const at = note.indexOf("\n\n결론\n");
+  return [note.slice(3, at), note.slice(at + 5)];
+}
+export function pointInImage(
+  point: Point,
+  width: number,
+  height: number,
+): boolean {
+  return (
+    Number.isInteger(point[0]) &&
+    Number.isInteger(point[1]) &&
+    point[0] >= 0 &&
+    point[1] >= 0 &&
+    point[0] < width &&
+    point[1] < height
+  );
+}
+export function geometryFor(
+  kind: "line" | "rectangle" | "profile",
+  start: Point,
+  end: Point,
+  ref: SourceRef,
+): Geometry {
+  if (
+    !pointInImage(start, ref.width, ref.height) ||
+    !pointInImage(end, ref.width, ref.height)
+  )
+    throw new Error("영상 바깥의 조작은 취소했습니다.");
+  if (kind !== "rectangle") {
+    if (start[0] === end[0] && start[1] === end[1])
+      throw new Error("선의 두 점이 같습니다.");
+    return { kind: "line", points: [start, end] };
+  }
+  return {
+    kind: "rectangle",
+    bounds: [
+      Math.min(start[0], end[0]),
+      Math.min(start[1], end[1]),
+      Math.max(start[0], end[0]) + 1,
+      Math.max(start[1], end[1]) + 1,
+    ],
+  };
+}
+export function formatMeasurement(annotation: Annotation): string {
+  const m = annotation.measurement;
+  const units: Record<string, string> = {
+    px: "px",
+    px2: "px²",
+    mm: "mm",
+    mm2: "mm²",
+  };
+  const pixel = `${Number(m.pixel_value.toPrecision(6))} ${units[m.pixel_unit] || m.pixel_unit}`;
+  return m.physical_value === null
+    ? `${pixel} · 실제 단위 미확인 (${m.calibration_reason})`
+    : `${Number(m.physical_value.toPrecision(6))} ${units[m.physical_unit || ""] || m.physical_unit} · ${pixel}`;
+}
+export class DraftStore {
+  constructor(
+    private storage: Pick<
+      Storage,
+      "getItem" | "setItem" | "removeItem" | "key" | "length"
+    > = localStorage,
+  ) {}
+  key(ref: SourceRef) {
+    return "pacs.report." + refKey(ref);
+  }
+  save(
+    ref: SourceRef,
+    report: ReportState,
+    annotations?: Annotation[],
+    annotationBaseline?: string,
+    reviewFrame?: FrameDraft,
+  ) {
+    let old: any = null;
+    try {
+      old = JSON.parse(this.storage.getItem(this.key(ref)) || "null");
+    } catch {
+      /* Replace corrupt data. */
+    }
+    const data = {
+      findings: report.findings,
+      impression: report.impression,
+      reportId: report.reportId,
+      version: report.version,
+      revision: report.revision,
+      baseline: report.baseline,
+      pending: report.pending,
+      annotations: annotations ?? old?.annotations,
+      annotationBaseline: annotationBaseline ?? old?.annotationBaseline,
+      review: reviewFrame
+        ? {
+            reviewId: reviewFrame.reviewId,
+            version: reviewFrame.version,
+            revision: reviewFrame.revision,
+            pendingReview: reviewFrame.pendingReview,
+            reviewBaseline: reviewFrame.reviewBaseline,
+            evaluation: reviewFrame.evaluation
+              ? { ...reviewFrame.evaluation, result_png_base64: null }
+              : null,
+          }
+        : old?.review,
+    };
+    try {
+      this.storage.setItem(this.key(ref), JSON.stringify(data));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  load(ref: SourceRef): Partial<ReportState> | null {
+    try {
+      const parsed = JSON.parse(this.storage.getItem(this.key(ref)) || "null");
+      if (
+        !parsed ||
+        typeof parsed.findings !== "string" ||
+        typeof parsed.impression !== "string" ||
+        !/^[a-f0-9]{32}$/.test(parsed.reportId) ||
+        typeof parsed.baseline !== "string" ||
+        !Number.isInteger(parsed.revision) ||
+        parsed.revision < 0 ||
+        !(parsed.version === null || typeof parsed.version === "string")
+      )
+        return null;
+      const pending = parsed.pending;
+      if (
+        pending &&
+        (!/^[a-f0-9]{32}$/.test(pending.operation_id) ||
+          pending.draft?.schema !== "pacs_report_v1" ||
+          JSON.stringify(pending.draft.source_ref) !== JSON.stringify(ref) ||
+          pending.draft.author_uid !== ref.owner_uid ||
+          pending.draft.report_id !== parsed.reportId ||
+          typeof pending.draft.note !== "string" ||
+          pending.draft.note.length > 8000 ||
+          !Array.isArray(pending.draft.annotations))
+      )
+        return null;
+      return {
+        findings: parsed.findings,
+        impression: parsed.impression,
+        reportId: parsed.reportId,
+        version: parsed.version,
+        revision: parsed.revision,
+        baseline: parsed.baseline,
+        pending: pending || null,
+      };
+    } catch {
+      return null;
+    }
+  }
+  restoreFrame(frame: FrameDraft): FrameDraft {
+    const report = this.load(frame.ref);
+    if (!report) return frame;
+    try {
+      const data = JSON.parse(
+        this.storage.getItem(this.key(frame.ref)) || "null",
+      );
+      const annotations = data.annotations;
+      if (!Array.isArray(annotations))
+        return { ...frame, report: { ...frame.report, ...report } };
+      const valid = annotations.every(
+        (a: any) =>
+          a.schema === "pacs_annotation_v1" &&
+          /^[a-f0-9]{32}$/.test(a.annotation_id) &&
+          typeof a.label === "string" &&
+          JSON.stringify(a.source_ref) === JSON.stringify(frame.ref) &&
+          Number.isFinite(a.measurement?.pixel_value) &&
+          typeof a.measurement.pixel_unit === "string" &&
+          (a.measurement.physical_value === null ||
+            Number.isFinite(a.measurement.physical_value)) &&
+          a.calibration &&
+          (a.kind === "line"
+            ? Array.isArray(a.points) &&
+              a.points.length === 2 &&
+              a.points.every(
+                (p: any) =>
+                  Array.isArray(p) &&
+                  p.length === 2 &&
+                  pointInImage(p as Point, frame.ref.width, frame.ref.height),
+              )
+            : a.kind === "rectangle" &&
+              Array.isArray(a.bounds) &&
+              a.bounds.length === 4 &&
+              a.bounds.every(Number.isInteger) &&
+              a.bounds[0] >= 0 &&
+              a.bounds[1] >= 0 &&
+              a.bounds[0] < a.bounds[2] &&
+              a.bounds[1] < a.bounds[3] &&
+              a.bounds[2] <= frame.ref.width &&
+              a.bounds[3] <= frame.ref.height),
+      );
+      if (!valid) return { ...frame, report: { ...frame.report, ...report } };
+      const review = data.review;
+      const reviewPatch =
+        review &&
+        /^[a-f0-9]{32}$/.test(review.reviewId) &&
+        Number.isInteger(review.revision) &&
+        review.revision >= 0 &&
+        (!review.pendingReview ||
+          JSON.stringify(review.pendingReview.draft?.source_ref) ===
+            JSON.stringify(frame.ref)) &&
+        (!review.evaluation ||
+          JSON.stringify(review.evaluation.source_ref) ===
+            JSON.stringify(frame.ref))
+          ? review
+          : {};
+      return {
+        ...frame,
+        ...reviewPatch,
+        annotations,
+        baseline:
+          typeof data.annotationBaseline === "string"
+            ? data.annotationBaseline
+            : "[]",
+        report: { ...frame.report, ...report },
+      };
+    } catch {
+      return { ...frame, report: { ...frame.report, ...report } };
+    }
+  }
+  clearOwner(project: string, uid: string) {
+    const keys: string[] = [];
+    for (let i = 0; i < this.storage.length; i++) {
+      const key = this.storage.key(i);
+      if (!key?.startsWith("pacs.report.")) continue;
+      try {
+        const scope = JSON.parse(key.slice("pacs.report.".length));
+        if (scope[0] === uid && scope[1] === project) keys.push(key);
+      } catch {
+        /* unrelated data */
+      }
+    }
+    keys.forEach((key) => this.storage.removeItem(key));
+  }
+}
