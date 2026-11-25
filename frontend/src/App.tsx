@@ -1641,7 +1641,7 @@ export default function App() {
                   aria-pressed={tool === key}
                   className={tool === key ? "selected" : ""}
                   key={key}
-                  disabled={!pane || mode !== "stack"}
+                  disabled={!pane || mode === "volume"}
                   onClick={() => setTool(key)}
                 >
                   <Icon size={16} />
@@ -1659,6 +1659,14 @@ export default function App() {
                 aria-pressed={mode === "volume"}
               >
                 <LayoutGrid size={15} /> MPR/3D
+              </button>
+              <button
+                disabled={!pane}
+                onClick={() => setMode(mode === "split" ? "stack" : "split")}
+                aria-pressed={mode === "split"}
+                className={mode === "split" ? "selected" : ""}
+              >
+                <LayoutGrid size={15} /> 2D+3D
               </button>
               <button
                 disabled={
@@ -2110,6 +2118,47 @@ export default function App() {
                   onError={fail}
                 />
               </Suspense>
+            ) : mode === "split" && pane ? (
+              <div className="split-2d-3d">
+                <div className="split-2d-pane">
+                  <Viewport
+                    pane={pane}
+                    active={true}
+                    tool={tool}
+                    api={api}
+                    overlays={overlays}
+                    onActive={() => setCine(false)}
+                    onFrame={(n) => frameChange(active, n)}
+                    onView={(value) => viewChange(value)}
+                    onGeometry={(geometry, profile) => {
+                      void measure(geometry, profile);
+                    }}
+                    onDrawing={(drawing) => addDrawing(drawing)}
+                    onErase={(targetId) => eraseById(targetId)}
+                    onSelect={(selected) =>
+                      setPanes((old) =>
+                        old.map((p, i) =>
+                          i === active && p ? { ...p, selected } : p,
+                        ),
+                      )
+                    }
+                    onError={(text) => setNotice(text)}
+                  />
+                </div>
+                <div className="split-3d-pane">
+                  <Suspense
+                    fallback={<div className="empty">VTK.js 로드 중…</div>}
+                  >
+                    <VolumeView
+                      key={pane.source.hash}
+                      source={pane.source}
+                      frames={pane.frames}
+                      api={api}
+                      onError={fail}
+                    />
+                  </Suspense>
+                </div>
+              </div>
             ) : (
               <div className={`viewport-grid layout-${layout}`}>
                 {Array.from({ length: count }, (_, index) => (

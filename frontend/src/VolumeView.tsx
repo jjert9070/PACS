@@ -526,7 +526,9 @@ export function VolumeView({
       ) : fallback ? (
         <div className="fallback-volume">
           <p className="warning" role="alert">
-            {failed || "WebGL 2 2D Fallback 모드"} | 서버 2D 파생 MPR/사선 영상(/mpr-fallback)으로 안전 표시합니다.
+            {failed
+              ? `${failed} | 3D 볼륨과 MPR은 2장 이상의 연속 단면(CT/MR 시리즈)이 필요합니다. Orthanc 보관소에서 3D CT 팬텀 시리즈를 가져와 열어 보세요.`
+              : "WebGL 2 2D Fallback 모드 | 서버 2D 파생 MPR/사선 영상(/mpr-fallback)으로 안전 표시합니다."}
           </p>
           <div className="actions">
             <select
