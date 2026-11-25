@@ -18,6 +18,7 @@ into compact, JSON-ready payloads matching VTK.js WebGL2 conventions:
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from io import BytesIO
 import math
@@ -237,12 +238,18 @@ def load_series_volume(
         seen_tokens.add(next_token)
         token = next_token
 
-    slices = []
-    for inst in instances:
+    def _load_one(inst):
         raw = open_dicom_original(
             project_id, session, root, selected, series_uid, inst.metadata.sop_uid, storage_metadata,
         )
-        slices.append(read_dicom(inst.metadata.sop_uid + ".dcm", raw))
+        return read_dicom(inst.metadata.sop_uid + ".dcm", raw)
+
+    workers = min(12, max(1, len(instances)))
+    if workers == 1:
+        slices = [_load_one(inst) for inst in instances]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            slices = list(pool.map(_load_one, instances))
 
     return build_volume(slices), len(slices)
 
