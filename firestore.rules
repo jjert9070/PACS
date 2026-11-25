@@ -417,5 +417,26 @@ service cloud.firestore {
         && validRoleAssignment(request.resource.data);
       // Role assignments are admin-managed without self-escalation; no delete permission.
     }
+    match /users/{uid}/viewer_overlays/{overlayKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validOverlay(d) {
+        let fields = ['owner_uid', 'overlay_key', 'source_ref_json',
+                      'drawings_json', 'key_image', 'updated_at'];
+        return overlayKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.overlay_key == overlayKey
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.drawings_json is string && d.drawings_json.size() >= 2 && d.drawings_json.size() <= 60000
+          && d.key_image is bool
+          && d.updated_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validOverlay(request.resource.data);
+      allow update: if isOwner() && validOverlay(request.resource.data)
+        && request.resource.data.source_ref_json == resource.data.source_ref_json;
+      // No delete permission; updates can clear drawings_json to '[]' and key_image to false.
+    }
   }
 }

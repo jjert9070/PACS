@@ -150,3 +150,27 @@ class RoleChangeRequest(BaseModel):
     target_uid: str = Field(min_length=1, max_length=128)
     new_role: Literal["viewer", "reviewer", "admin"]
     reason: str = Field(min_length=1, max_length=256)
+
+
+class OverlayLoadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_ref: dict[str, Any]
+
+
+class OverlaySaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_ref: dict[str, Any]
+    drawings: list[dict[str, Any]] = Field(default_factory=list)
+    key_image: bool = False
+
+
+class ViewerOverlaySaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_ref: dict[str, Any]
+    drawings: list[dict[str, Any]] = Field(default_factory=list)
+    key_image: bool = False
+
+
+class ViewerOverlayLoadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_ref: dict[str, Any]

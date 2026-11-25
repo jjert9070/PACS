@@ -22,6 +22,8 @@ from api.schemas import (
     LoginRequest,
     MeasureEvaluateRequest,
     MprFallbackRequest,
+    OverlayLoadRequest,
+    OverlaySaveRequest,
     PatientCreateRequest,
     ReportListRequest,
     ReportLoadRequest,
@@ -34,6 +36,7 @@ from api.schemas import (
     StudyCreateRequest,
     VtkBundleRequest,
 )
+from viewer_overlay_store import load_viewer_overlays, save_viewer_overlays
 from audit_log import VALID_ROLES, change_user_role, get_user_role, list_role_assignments, query_audit_events
 from case_records import ProcessingRecord
 from dicom_input import DicomReadError, read_dicom, read_dicom_frame, storage_metadata, storage_metadata_multiframe
@@ -973,6 +976,38 @@ def create_app(
             return change_user_role(
                 cfg.local_storage_dir, session,
                 server_caller_role, body.target_uid, body.new_role, body.reason,
+            )
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from None
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    # --- Viewer Overlays (Firestore Sync) ---
+
+    @application.post("/api/v1/overlays/load")
+    def api_load_overlays(
+        body: OverlayLoadRequest,
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            return load_viewer_overlays(cfg.firebase_project_id, session, body.source_ref)
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from None
+        except Exception as error:
+            raise _http_from_error(error) from None
+
+    @application.post("/api/v1/overlays/save")
+    def api_save_overlays(
+        body: OverlaySaveRequest,
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            return save_viewer_overlays(
+                cfg.firebase_project_id,
+                session,
+                body.source_ref,
+                body.drawings,
+                key_image=body.key_image,
             )
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error)) from None

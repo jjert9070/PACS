@@ -173,6 +173,10 @@ export default function App() {
     retryOpen = useRef<null | (() => void)>(null);
   const apiRef = useRef<ApiClient | null>(null);
   const contextAttempts = useRef(new Set<string>());
+  const overlayLoaded = useRef(new Set<string>());
+  const [overlaySyncState, setOverlaySyncState] = useState<
+    "" | "syncing" | "synced" | "local"
+  >("");
   const [role, setRole] = useState("조회 중");
   if (!apiRef.current)
     apiRef.current = new ApiClient(() => {
@@ -211,8 +215,36 @@ export default function App() {
           store.current.save(f.ref, f.report, f.annotations, f.baseline, f);
   }
   useEffect(() => {
-    if (!session) clearViewerMemory();
+    if (!session) {
+      clearViewerMemory();
+      overlayLoaded.current.clear();
+      setOverlaySyncState("");
+    }
   }, [session]);
+  useEffect(() => {
+    if (!session || !frame) return;
+    const key = refKey(frame.ref);
+    if (overlayLoaded.current.has(key)) return;
+    overlayLoaded.current.add(key);
+    api
+      .post<any>("/overlays/load", { source_ref: frame.ref })
+      .then((res) => {
+        if (!res?.exists) return;
+        updateFrame(key, (f) => ({
+          ...f,
+          drawings:
+            (f.drawings?.length ?? 0) > 0
+              ? f.drawings
+              : Array.isArray(res.drawings)
+                ? res.drawings
+                : [],
+          keyImage: Boolean(f.keyImage || res.key_image),
+        }));
+      })
+      .catch(() => {
+        /* Ignore overlay load errors in offline/mock environments */
+      });
+  }, [session?.uid, pane?.source.hash, pane?.frame]);
   useEffect(() => {
     for (const p of panes)
       if (p)
@@ -749,6 +781,7 @@ export default function App() {
       annotations: prev.annotations,
       drawings: prev.drawings,
     }));
+    void syncOverlaysToCloud(frame.ref, prev.drawings, Boolean(frame.keyImage));
   }
   function redoFrame() {
     if (!frame) return;
@@ -768,23 +801,81 @@ export default function App() {
       annotations: next.annotations,
       drawings: next.drawings,
     }));
+    void syncOverlaysToCloud(frame.ref, next.drawings, Boolean(frame.keyImage));
   }
+  async function syncOverlaysToCloud(
+    targetRef: SourceRef,
+    drawings: DrawingOverlay[],
+    keyImage: boolean,
+  ) {
+    if (!state.current.session) return;
+    setOverlaySyncState("syncing");
+    try {
+      await api.post("/overlays/save", {
+        source_ref: targetRef,
+        drawings,
+        key_image: keyImage,
+      });
+      setOverlaySyncState("synced");
+    } catch {
+      setOverlaySyncState("local");
+    }
+  }
+  useEffect(() => {
+    if (!session || !frame) return;
+    const k = refKey(frame.ref);
+    if (overlayLoaded.current.has(k)) return;
+    overlayLoaded.current.add(k);
+    let cancelled = false;
+    api
+      .post<{
+        exists?: boolean;
+        drawings?: DrawingOverlay[];
+        key_image?: boolean;
+      }>("/overlays/load", { source_ref: frame.ref })
+      .then((res) => {
+        if (cancelled || !res?.exists) return;
+        updateFrame(k, (f) => ({
+          ...f,
+          drawings:
+            (f.drawings && f.drawings.length > 0)
+              ? f.drawings
+              : Array.isArray(res.drawings)
+                ? res.drawings
+                : [],
+          keyImage: Boolean(f.keyImage || res.key_image),
+        }));
+        setOverlaySyncState("synced");
+      })
+      .catch(() => {
+        /* Fallback to local DraftStore if offline or mock API */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, frame ? refKey(frame.ref) : ""]);
   function addDrawing(drawing: DrawingOverlay) {
     if (!frame) return;
     pushHistory(frame);
+    const nextDrawings = [...(frame.drawings || []), drawing];
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
-      drawings: [...(f.drawings || []), drawing],
+      drawings: nextDrawings,
     }));
+    void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
   }
   function eraseById(targetId: string) {
     if (!frame) return;
     pushHistory(frame);
+    const nextDrawings = (frame.drawings || []).filter(
+      (d) => d.id !== targetId,
+    );
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
       annotations: f.annotations.filter((a) => a.annotation_id !== targetId),
-      drawings: (f.drawings || []).filter((d) => d.id !== targetId),
+      drawings: nextDrawings,
     }));
+    void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
     setPanes((old) =>
       old.map((p, i) =>
         p && i === active && p.selected === targetId
@@ -801,9 +892,10 @@ export default function App() {
     if (!frame) return;
     const next = !frame.keyImage;
     updateFrame(refKey(frame.ref), (f) => ({ ...f, keyImage: next }));
+    void syncOverlaysToCloud(frame.ref, frame.drawings || [], next);
     setNotice(
       next
-        ? `프레임 ${frame.ref.frame_index + 1}을 Key Image로 즐겨찾기했습니다.`
+        ? `프레임 ${frame.ref.frame_index + 1}을 Key Image로 즐겨찾기했습니다 (Firestore 동기화).`
         : `프레임 ${frame.ref.frame_index + 1}의 Key Image 표시를 해제했습니다.`,
     );
   }
@@ -1200,6 +1292,7 @@ export default function App() {
       annotations: [],
       drawings: [],
     }));
+    void syncOverlaysToCloud(frame.ref, [], Boolean(frame.keyImage));
     setPanes((old) =>
       old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
     );
@@ -2371,6 +2464,24 @@ export default function App() {
                     </button>
                     <button
                       type="button"
+                      disabled={!frame}
+                      onClick={() =>
+                        frame &&
+                        void syncOverlaysToCloud(
+                          frame.ref,
+                          frame.drawings || [],
+                          Boolean(frame.keyImage),
+                        )
+                      }
+                    >
+                      {overlaySyncState === "syncing"
+                        ? "Firestore 동기화 중…"
+                        : overlaySyncState === "synced"
+                          ? "Firestore 동기화됨"
+                          : "Firestore 동기화"}
+                    </button>
+                    <button
+                      type="button"
                       disabled={!pane}
                       onClick={() => pane && exportMeasurementsCsv(pane)}
                     >
@@ -2384,6 +2495,9 @@ export default function App() {
                       <Download size={13} /> SR JSON
                     </button>
                   </div>
+                  {overlaySyncState && (
+                    <small className="hint">화면 주석 상태: {overlaySyncState}</small>
+                  )}
                   {profile && profileRef === refKey(frame.ref) && (
                     <Profile data={profile} />
                   )}
