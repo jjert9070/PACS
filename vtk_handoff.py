@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from io import BytesIO
 import math
 from pathlib import Path
@@ -209,6 +210,33 @@ def slice_to_2d_fallback(
     }
 
 
+def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> list:
+    from dicom_input import DicomInvalidValueError, read_dicom_frame
+
+    if frame_count > max_slices:
+        raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
+    frames = [read_dicom_frame(name, raw, k) for k in range(frame_count)]
+    base_geom = frames[0].plane_geometry or {}
+    pos = base_geom.get("image_position_patient")
+    ori = base_geom.get("image_orientation_patient")
+    dz = base_geom.get("spacing_between_slices") or base_geom.get("slice_thickness")
+    if pos is None or ori is None or not _is_finite_real(dz) or float(dz) <= 0:
+        raise DicomInvalidValueError(
+            "다중 프레임 볼륨 재구성에 필요한 위치/방향 또는 슬라이스 간격(SpacingBetweenSlices/SliceThickness)이 없습니다."
+        )
+    row_dir = np.asarray(ori[:3], dtype=np.float64)
+    col_dir = np.asarray(ori[3:], dtype=np.float64)
+    normal = np.cross(row_dir, col_dir)
+    base_pos = np.asarray(pos, dtype=np.float64)
+    step = float(dz)
+    expanded = []
+    for k, item in enumerate(frames):
+        geom = deepcopy(item.plane_geometry or {})
+        geom["image_position_patient"] = [float(v) for v in (base_pos + k * step * normal)]
+        expanded.append(replace(item, plane_geometry=geom))
+    return expanded
+
+
 def load_series_volume(
     project_id: str,
     session,
@@ -219,7 +247,7 @@ def load_series_volume(
     max_slices: int = MAX_SERIES_SLICES,
 ) -> tuple[Volume, int]:
     """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume."""
-    from dicom_input import read_dicom, storage_metadata
+    from dicom_input import read_dicom, storage_metadata, storage_metadata_multiframe
     from dicom_instance_store import list_series_instances, open_dicom_original
     from mpr_volume import build_volume
 
@@ -240,6 +268,25 @@ def load_series_volume(
             raise ValueError("시리즈 목록 페이지 토큰이 반복됐습니다.")
         seen_tokens.add(next_token)
         token = next_token
+
+    if len(instances) == 1 and getattr(instances[0].metadata, "frame_count", 1) >= 2:
+        inst = instances[0]
+        raw = open_dicom_original(
+            project_id,
+            session,
+            root,
+            selected,
+            series_uid,
+            inst.metadata.sop_uid,
+            storage_metadata_multiframe,
+        )
+        slices = _expand_multiframe_slices(
+            inst.metadata.sop_uid + ".dcm",
+            raw,
+            int(inst.metadata.frame_count),
+            max_slices,
+        )
+        return build_volume(slices), len(slices)
 
     def _load_one(inst):
         raw = open_dicom_original(
