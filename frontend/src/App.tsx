@@ -61,6 +61,7 @@ import {
   seriesPath,
 } from "./api";
 import { Dialog } from "./Dialog";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { readSource } from "./dicom";
 import {
   acceptReport,
@@ -2819,23 +2820,31 @@ export default function App() {
               </div>
             )}
             {mode === "volume" && pane ? (
-              <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
-                <VolumeView
-                  key={pane.source.hash}
-                  source={pane.source}
-                  frames={pane.frames}
-                  api={api}
-                  activeTool={tool}
-                  windowLevel={{
-                    center: frame?.view.center ?? null,
-                    width: frame?.view.width ?? null,
-                  }}
-                  lut={frame?.view.lut ?? "grayscale"}
-                  resetNonce={volumeResetNonce}
-                  onBackTo2D={() => setMode("stack")}
-                  onError={fail}
-                />
-              </Suspense>
+              <ErrorBoundary
+                title="3D / MPR 렌더링 안전 복구"
+                description="3D 볼륨 렌더링 중 메모리 또는 그래픽 오류가 발생했습니다. 2D 워크스테이션과 저장된 데이터는 안전하게 유지됩니다."
+                fallbackActionLabel="2D 뷰어로 복귀"
+                onFallbackAction={() => setMode("stack")}
+                resetKey={pane.source.hash}
+              >
+                <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
+                  <VolumeView
+                    key={pane.source.hash}
+                    source={pane.source}
+                    frames={pane.frames}
+                    api={api}
+                    activeTool={tool}
+                    windowLevel={{
+                      center: frame?.view.center ?? null,
+                      width: frame?.view.width ?? null,
+                    }}
+                    lut={frame?.view.lut ?? "grayscale"}
+                    resetNonce={volumeResetNonce}
+                    onBackTo2D={() => setMode("stack")}
+                    onError={fail}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             ) : (
               <div className={`viewport-grid layout-${layout}`}>
                 {Array.from({ length: count }, (_, index) => (

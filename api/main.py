@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
 from io import BytesIO
+import os
+import threading
+import time
 from typing import Callable
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from anonymize_export import export_anonymized_dicom
 from api.auth import verify_firebase_id_token
@@ -150,6 +155,47 @@ def create_app(
             "X-PACS-Source-SHA256",
         ],
     )
+
+    rate_write_limit = max(0, int(os.environ.get("PACS_RATE_LIMIT_WRITE_PER_MIN", "120")))
+    rate_read_limit = max(0, int(os.environ.get("PACS_RATE_LIMIT_READ_PER_MIN", "600")))
+    rate_buckets: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
+    rate_lock = threading.Lock()
+    rate_window_sec = 60.0
+    rate_max_keys = 2048
+
+    @application.middleware("http")
+    async def rate_limit_middleware(request: Request, call_next):
+        if request.method == "OPTIONS" or request.url.path == "/api/v1/health":
+            return await call_next(request)
+        bucket_kind = "read" if request.method in ("GET", "HEAD") else "write"
+        limit = rate_read_limit if bucket_kind == "read" else rate_write_limit
+        if limit <= 0:
+            return await call_next(request)
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = forwarded or (request.client.host if request.client else "unknown")
+        key = (client_ip, bucket_kind)
+        now = time.monotonic()
+        with rate_lock:
+            timestamps = rate_buckets.get(key)
+            if timestamps is None:
+                if len(rate_buckets) >= rate_max_keys:
+                    rate_buckets.popitem(last=False)
+                timestamps = deque()
+                rate_buckets[key] = timestamps
+            else:
+                rate_buckets.move_to_end(key)
+            cutoff = now - rate_window_sec
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+            if len(timestamps) >= limit:
+                retry_after = max(1, int(rate_window_sec - (now - timestamps[0])) + 1)
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "요청이 너무 빠르게 반복되고 있습니다. 잠시 후 다시 시도하세요."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+            timestamps.append(now)
+        return await call_next(request)
 
     def _require_dicomweb() -> DicomWebClient:
         if dicomweb_client_factory is not None:
