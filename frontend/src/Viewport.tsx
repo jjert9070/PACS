@@ -1850,9 +1850,10 @@ export function Viewport({
       const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
       const vh = typeof window !== "undefined" ? window.innerHeight : 768;
       const menuW = 252;
-      const menuH = Math.min(420, Math.max(180, vh - 16));
+      const maxH = Math.max(180, vh - 16);
+      const preferredH = Math.min(540, maxH);
       const clampedX = Math.max(8, Math.min(event.clientX, Math.max(8, vw - menuW - 8)));
-      const clampedY = Math.max(8, Math.min(event.clientY, Math.max(8, vh - menuH - 8)));
+      const clampedY = Math.max(8, Math.min(event.clientY, Math.max(8, vh - preferredH - 8)));
       if (g.rightClickHitId) onSelect(g.rightClickHitId);
       setContextMenu({
         x: clampedX,
@@ -4099,7 +4100,17 @@ export function Viewport({
               className="viewport-context-menu"
               role="menu"
               aria-label="뷰어 우클릭 빠른 도구 메뉴"
-              style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y }}
+              style={{
+                position: "fixed",
+                left: contextMenu.x,
+                top: contextMenu.y,
+                maxHeight: Math.max(
+                  180,
+                  (typeof window !== "undefined" ? window.innerHeight : 768) -
+                    contextMenu.y -
+                    8,
+                ),
+              }}
               onPointerDown={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}
             >

@@ -122,6 +122,8 @@ type Guard = {
   message: string;
   run: () => void;
   discard?: boolean;
+  confirmLabel?: string;
+  cancelLabel?: string;
 };
 type SeriesData = {
   series: Series;
@@ -1528,6 +1530,8 @@ export default function App() {
       message:
         "현재 프레임에 작성한 측정과 화면 그림을 모두 삭제할까요? (삭제 후에도 Ctrl+Z로 되돌릴 수 있습니다.)",
       discard: true,
+      confirmLabel: "주석 전체 초기화",
+      cancelLabel: "취소",
       run: () => {
         pushHistory(frame);
         updateFrame(refKey(frame.ref), (f) => ({
@@ -3594,7 +3598,7 @@ export default function App() {
           <p>{guard.message}</p>
           <div className="actions">
             <button autoFocus onClick={() => setGuard(null)}>
-              돌아가서 계속 편집
+              {guard.cancelLabel || "돌아가서 계속 편집"}
             </button>
             <button
               className={guard.discard ? "danger" : "primary"}
@@ -3604,7 +3608,8 @@ export default function App() {
                 action();
               }}
             >
-              {guard.discard ? "초안 폐기 후 로그아웃" : "확인 후 계속"}
+              {guard.confirmLabel ||
+                (guard.discard ? "초안 폐기 후 로그아웃" : "확인 후 계속")}
             </button>
           </div>
         </Dialog>

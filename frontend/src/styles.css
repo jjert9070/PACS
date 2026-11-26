@@ -2567,6 +2567,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .selected-object-hud {
   z-index: 18;
+  top: auto;
+  bottom: 10px;
   flex-wrap: wrap;
   justify-content: center;
   max-width: calc(100% - 16px);
@@ -2852,7 +2854,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .mpr-label {
-  max-width: 58%;
+  max-width: calc(100% - 122px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

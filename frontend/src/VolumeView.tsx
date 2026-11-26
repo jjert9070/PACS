@@ -82,6 +82,7 @@ export function VolumeView({
     clipPlanesRef = useRef<any[]>([]),
     vtkImageRef = useRef<any>(null),
     originalScalarsRef = useRef<Float32Array | null>(null),
+    scissorsPointsRef = useRef<Point[] | null>(null),
     mprDragRef = useRef<{
       pane: number;
       startX: number;
@@ -989,7 +990,6 @@ export function VolumeView({
               }}
               onWheel={(e) => {
                 if (i >= 3 || !bundle || !bounds) return;
-                e.preventDefault();
                 const step = Math.min(...bundle.vtk_image_data.spacing);
                 const nextVal = Math.max(
                   bounds[i][0],
@@ -1103,26 +1103,43 @@ export function VolumeView({
                   onPointerDown={(e) => {
                     if (e.button !== 0) return;
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setScissorsLasso([[e.clientX - rect.left, e.clientY - rect.top]]);
+                    const startPt: Point = [
+                      e.clientX - rect.left,
+                      e.clientY - rect.top,
+                    ];
+                    scissorsPointsRef.current = [startPt];
+                    setScissorsLasso([startPt]);
                     e.currentTarget.setPointerCapture(e.pointerId);
+                    e.preventDefault();
                     e.stopPropagation();
                   }}
                   onPointerMove={(e) => {
-                    if (!scissorsLasso) return;
+                    const pts = scissorsPointsRef.current;
+                    if (!pts) return;
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const pt: Point = [e.clientX - rect.left, e.clientY - rect.top];
-                    const last = scissorsLasso[scissorsLasso.length - 1];
-                    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 4) {
-                      setScissorsLasso([...scissorsLasso, pt]);
+                    const pt: Point = [
+                      e.clientX - rect.left,
+                      e.clientY - rect.top,
+                    ];
+                    const last = pts[pts.length - 1];
+                    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 3) {
+                      pts.push(pt);
+                      setScissorsLasso([...pts]);
                     }
                     e.stopPropagation();
                   }}
                   onPointerUp={(e) => {
-                    if (!scissorsLasso) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    apply3DScissorsLasso(scissorsLasso, rect.width, rect.height);
+                    const pts = scissorsPointsRef.current;
+                    scissorsPointsRef.current = null;
                     setScissorsLasso(null);
+                    if (!pts || pts.length < 3) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    apply3DScissorsLasso(pts, rect.width, rect.height);
                     e.stopPropagation();
+                  }}
+                  onPointerCancel={() => {
+                    scissorsPointsRef.current = null;
+                    setScissorsLasso(null);
                   }}
                 >
                   {scissorsLasso && scissorsLasso.length >= 2 && (
