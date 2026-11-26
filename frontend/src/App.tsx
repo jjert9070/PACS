@@ -803,6 +803,13 @@ export default function App() {
   }
   function chooseInstance(s: Series, i: Instance, index = active) {
     if (!study) return;
+    if (
+      mode === "volume" &&
+      panes[index]?.source.instance.sop_uid === i.sop_uid
+    ) {
+      setMode("stack");
+      return;
+    }
     protect(
       "영상을 교체할까요?",
       () => void openImage(study, s, i, index),
