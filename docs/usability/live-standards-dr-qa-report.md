@@ -48,7 +48,9 @@
 | **7~11. 국제표준 UI 및 WAI-ARIA 5건** | `8df9cc6` | 반전 배지가 `'A'` 방향 표지를 가림, 수동 보정/잠금 배지가 우상단 오버레이와 겹침, `주석 잠금 ON`에서도 `측정 추적` `×` 삭제 가능, `tablist` 화살표 키 미지원, 모달 `aria-modal="true"` 누락 | `styles.css`, `App.tsx`, `Dialog.tsx` 수정 (`accessibility.test.tsx` 포함 19/19 통과) 및 5/5 라이브 재검증 통과 |
 | **12. 가용성 및 DB 마비 취약점 보강** | `0130ce7` | 최상위 및 3D React `ErrorBoundary` 부재(예외 시 전체 버튼 소실 위험), FastAPI 요청 폭주 속도 제한 부재 | `ErrorBoundary.tsx` 추가(`ErrorBoundary.test.tsx` 통과), `api/main.py` 슬라이딩 윈도우 Rate Limiter 적용 및 125회 폭주 `429` 차단 실측 |
 | **13. JS 정수 vs Python 실수 보고서 저장 422 및 PDF 한글 깨짐** | `15a98e3`, `c64167a`, JCloud `fonts-nanum` | JS가 `27.0`/`1681.0`을 정수 `27`/`1681`로 직렬화해 Python `json.dumps` 문자열 비교에서 `422` 거부, `retryable: false` 시 재시도 버튼 잔존, JCloud Ubuntu 한글 폰트 부재로 PDF `소견`/`결론`이 `□□`로 깨짐 | `review_annotations.py` 수치 동등성 비교(`_json_equal`) 적용, `report_store.py` 상세 사유 반환, `App.tsx` 비재시도 보류 해제, JCloud `fonts-nanum` 설치 후 `200 OK` 저장 및 `pdfcraft` 한글 정상 렌더링 확인 |
-| **14. 비-DICOM 파일 첨부 시 무음 버튼 비활성화** | 후속 수정 (`StorageDialogs.tsx`) | `dicom-parser`가 `Error` 객체가 아닌 문자열 예외를 던져 `(error as Error).message`가 `undefined`가 되며 안내 문구 없이 등록 버튼만 비활성화됨 | `StorageDialogs.tsx`에서 문자열 예외를 안전하게 처리해 `"올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요."` 안내 문구 출력 |
+| **14. 비-DICOM 파일 첨부 시 무음 버튼 비활성화** | `a828aeb` (`StorageDialogs.tsx`) | `dicom-parser`가 `Error` 객체가 아닌 문자열 예외를 던져 `(error as Error).message`가 `undefined`가 되며 안내 문구 없이 등록 버튼만 비활성화됨 | `StorageDialogs.tsx`에서 문자열 예외를 안전하게 처리해 `"올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요."` 안내 문구 출력 및 라이브 재검증 통과 |
+| **15. 단일 다중 프레임 CBCT 3D/MPR 422 거부** | `75d3e39` (`vtk_handoff.py`) | `vtk_handoff.py`가 단일 프레임 시리즈만 읽어 30프레임 치과 CBCT(`DENTAL-30F-001`)의 `vtk-bundle`/`mpr-fallback`이 `422`로 실패함 | `_expand_multiframe_slices` 추가 후 30프레임 치과 CBCT `160x160x30` 2x2 MPR, 3D 볼륨, Thick-Slab MIP, 사선 교차선, 3D 가위, `서버 2D` 폴백 전부 `200 OK` 통과 |
+| **16. 3D 절단(Clipping) OFF/초기화 미해제 및 방향 큐브 겹침** | 후속 수정 (`VolumeView.tsx`, `styles.css`) | `3D 절단 OFF` 또는 `초기화` 시 클리핑 평면이 유지돼 3D 볼륨이 잘린 채 남고, `Crop X/Y/Z` 바가 `S A L` 방향 큐브와 겹침 | `resetClipPlanes()`를 `3D 절단 OFF`와 3D/상단 `초기화`에 연결, `.clip-controls` 우측 여백(`right: 74px`) 및 `.mpr-edge-marker.edge-t`(`top: 26px`) 조정 |
 
 ---
 

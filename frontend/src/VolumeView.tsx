@@ -571,11 +571,31 @@ export function VolumeView({
       }
     }
   }, [windowLevel?.center, windowLevel?.width, bundle]);
+  const resetClipPlanes = () => {
+    setClipRatio([1, 1, 1]);
+    if (bounds && clipPlanesRef.current.length === 3) {
+      const mid = [
+        (bounds[0][0] + bounds[0][1]) / 2,
+        (bounds[1][0] + bounds[1][1]) / 2,
+        (bounds[2][0] + bounds[2][1]) / 2,
+      ];
+      for (let axis = 0; axis < 3; axis++) {
+        const pl = clipPlanesRef.current[axis];
+        if (!pl) continue;
+        const origin = [...mid];
+        origin[axis] = bounds[axis][1];
+        pl.setOrigin(origin);
+      }
+      views.current[3]?.rw?.getRenderWindow()?.render();
+    }
+  };
   useEffect(() => {
     if (resetNonce === 0) return;
     setCrosshairAngle(0);
     setSlabMode("single");
     setSoloPane(null);
+    setShowCrop(false);
+    resetClipPlanes();
     for (let i = 0; i < 4; i++) {
       const v = views.current[i];
       if (v?.renderer && v?.rw) {
@@ -732,7 +752,10 @@ export function VolumeView({
           className={showCrop ? "preset-pill active" : "preset-pill"}
           aria-pressed={showCrop}
           disabled={renderMode !== "volume"}
-          onClick={() => setShowCrop((v) => !v)}
+          onClick={() => {
+            if (showCrop) resetClipPlanes();
+            setShowCrop((v) => !v);
+          }}
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
         </button>
@@ -1196,6 +1219,7 @@ export function VolumeView({
                       type="button"
                       aria-label="3D 시점 초기화"
                       onClick={() => {
+                        resetClipPlanes();
                         const v3 = views.current[3];
                         if (v3?.renderer && v3?.rw) {
                           v3.renderer.resetCamera();

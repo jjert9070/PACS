@@ -1884,7 +1884,7 @@ dialog > header button {
 .clip-controls {
   position: absolute;
   left: 8px;
-  right: 8px;
+  right: 74px;
   bottom: 8px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2860,7 +2860,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .mpr-edge-marker.edge-t {
-  top: 22px;
+  top: 26px;
 }
 
 .mpr-label {
