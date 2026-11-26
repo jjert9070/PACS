@@ -286,6 +286,25 @@ export function projectFrameOverlaysTo3D(
         if (d.points.length >= 3) pushPolyline(d.points, k, true);
       } else if (d.kind === "polyline") {
         if (d.points.length >= 2) pushPolyline(d.points, k, false);
+      } else if (d.kind === "stamp") {
+        pushMarker(d.point, k);
+      } else if (d.kind === "ref_line") {
+        pushPolyline(d.points, k, false);
+      } else if (d.kind === "circle3") {
+        const segs = 28;
+        const ring: [number, number][] = [];
+        for (let s = 0; s < segs; s++) {
+          const theta = (s / segs) * Math.PI * 2;
+          ring.push([
+            d.center[0] + Math.cos(theta) * d.radiusPx,
+            d.center[1] + Math.sin(theta) * d.radiusPx,
+          ]);
+        }
+        pushPolyline(ring, k, true);
+        pushMarker(d.center, k);
+      } else if (d.kind === "magic_wand") {
+        if (d.points.length >= 3) pushPolyline(d.points, k, true);
+        pushMarker(d.seed, k);
       } else if (d.kind === "ellipse") {
         const [x0, y0, x1, y1] = d.bounds;
         const cx = (x0 + x1) / 2;

@@ -166,7 +166,10 @@ export function buildMeasurementsCsv(pane: Pane): string {
                 ? d.longMm !== null && d.shortMm !== null
                   ? `${d.longMm} x ${d.shortMm} mm`
                   : `${d.longPx} x ${d.shortPx} px`
-                : d.kind === "polygon" || d.kind === "freehand_roi" || d.kind === "ellipse"
+                : d.kind === "polygon" ||
+                    d.kind === "freehand_roi" ||
+                    d.kind === "ellipse" ||
+                    d.kind === "magic_wand"
                   ? [
                       d.areaMm2 !== undefined && d.areaMm2 !== null
                         ? `${d.areaMm2} mm2`
@@ -183,7 +186,15 @@ export function buildMeasurementsCsv(pane: Pane): string {
                     ? d.lengthMm !== null
                       ? `${d.lengthMm} mm`
                       : `${d.lengthPx} px`
-                    : `${formatDrawingLabel(d)} (${d.color})`;
+                    : d.kind === "circle3"
+                      ? d.radiusMm !== null
+                        ? `R=${d.radiusMm} mm`
+                        : `R=${d.radiusPx} px`
+                      : d.kind === "ref_line"
+                        ? d.deltaMm !== null
+                          ? `${d.orientation} ${d.deltaMm} mm`
+                          : `${d.orientation} ${d.deltaPx} px`
+                        : `${formatDrawingLabel(d)} (${d.color})`;
       rows.push([
         im,
         "VIEWER_OVERLAY",

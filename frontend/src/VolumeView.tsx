@@ -10,7 +10,18 @@ import {
   type VolumePreset,
 } from "./volume";
 import { captureElementSnapshot } from "./snapshot";
-import type { DicomSource, FrameDraft, VtkBundle, Instance } from "./types";
+import {
+  computeThickSlabImage,
+  pointInPolygon2D,
+  type SlabMode,
+} from "./pacsAdvanced";
+import type {
+  DicomSource,
+  FrameDraft,
+  Instance,
+  Point,
+  VtkBundle,
+} from "./types";
 
 async function vtk() {
   await Promise.all([
@@ -58,10 +69,18 @@ export function VolumeView({
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
     clipPlanesRef = useRef<any[]>([]),
+    vtkImageRef = useRef<any>(null),
+    originalScalarsRef = useRef<Float32Array | null>(null),
     rightDownPos = useRef<[number, number] | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
+  const [slabMode, setSlabMode] = useState<SlabMode>("single"),
+    [slabThickness, setSlabThickness] = useState(5),
+    [crosshairAngle, setCrosshairAngle] = useState(0),
+    [scissorsActive, setScissorsActive] = useState(false),
+    [scissorsCutCount, setScissorsCutCount] = useState(0),
+    [scissorsLasso, setScissorsLasso] = useState<Point[] | null>(null);
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
     [loading, setLoading] = useState(true),
     [fallback, setFallback] = useState(false),
@@ -204,14 +223,20 @@ export function VolumeView({
         image.setSpacing(...p.spacing);
         image.setOrigin(...p.origin);
         image.setDirection(...p.direction);
+        const decoded = decodeVolume(p);
+        originalScalarsRef.current = new Float32Array(decoded);
+        vtkImageRef.current = image;
         image.getPointData().setScalars(
           ArrayType.newInstance({
             name: "B verified scalars",
-            values: decodeVolume(p),
+            values: new Float32Array(decoded),
             numberOfComponents: 1,
           }),
         );
-        cleanups.push(() => image.delete());
+        cleanups.push(() => {
+          vtkImageRef.current = null;
+          image.delete();
+        });
         for (let i = 0; i < 4; i++) {
           const element = hosts.current[i];
           if (!element) continue;
@@ -245,7 +270,7 @@ export function VolumeView({
               );
             const up = i === 2 ? [0, -1, 0] : [0, 0, 1];
             renderer.getActiveCamera().setViewUp(...up);
-            views.current[i] = { mapper, rw };
+            views.current[i] = { mapper, rw, renderer };
             cleanups.push(() => {
               actor.delete();
               mapper.delete();
@@ -472,6 +497,110 @@ export function VolumeView({
     sliceRetry,
   ]);
   const bounds = bundle ? volumeBounds(bundle.vtk_image_data) : null;
+  useEffect(() => {
+    const img = vtkImageRef.current;
+    const orig = originalScalarsRef.current;
+    if (!img || !orig || !bundle) return;
+    const p = bundle.vtk_image_data;
+    const scalars = img.getPointData()?.getScalars();
+    if (!scalars) return;
+    if (slabMode === "single" || slabThickness <= 1) {
+      if (scissorsCutCount === 0) {
+        scalars.setData(new Float32Array(orig), 1);
+        img.modified();
+        for (let i = 0; i < 3; i++) views.current[i]?.rw?.getRenderWindow().render();
+      }
+      return;
+    }
+    const curBounds = volumeBounds(p);
+    const zRatio =
+      (indices[2] - curBounds[2][0]) /
+      Math.max(1e-6, curBounds[2][1] - curBounds[2][0]);
+    const zIdx = Math.round(zRatio * (p.dimensions[2] - 1));
+    const projected = computeThickSlabImage(
+      orig,
+      p.dimensions,
+      2,
+      zIdx,
+      slabThickness,
+      slabMode,
+    );
+    scalars.setData(projected, 1);
+    img.modified();
+    for (let i = 0; i < 3; i++) views.current[i]?.rw?.getRenderWindow().render();
+  }, [slabMode, slabThickness, indices, bundle, scissorsCutCount]);
+  useEffect(() => {
+    const rad = (crosshairAngle * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const ups: [number, number, number][] = [
+      [0, s, c],
+      [s, 0, c],
+      [s, -c, 0],
+    ];
+    for (let i = 0; i < 3; i++) {
+      const v = views.current[i];
+      if (v?.renderer && v?.rw) {
+        v.renderer.getActiveCamera().setViewUp(...ups[i]);
+        v.rw.getRenderWindow().render();
+      }
+    }
+  }, [crosshairAngle]);
+  const apply3DScissorsLasso = (lassoPx: Point[], boxW: number, boxH: number) => {
+    const img = vtkImageRef.current;
+    const v3 = views.current[3];
+    if (!img || !v3?.renderer || !v3?.rw || !bundle || lassoPx.length < 3) return;
+    const p = bundle.vtk_image_data;
+    const scalarsObj = img.getPointData()?.getScalars();
+    const data: Float32Array | undefined = scalarsObj?.getData();
+    if (!data) return;
+    const [nx, ny, nz] = p.dimensions;
+    const [sx, sy, sz] = p.spacing;
+    const [ox, oy, oz] = p.origin;
+    const renderer = v3.renderer;
+    const bgVal = p.data_range[0];
+    const lassoNorm: Point[] = lassoPx.map(([x, y]) => [
+      x / Math.max(1, boxW),
+      1 - y / Math.max(1, boxH),
+    ]);
+    let cutVoxels = 0;
+    const strideZ = nx * ny;
+    for (let iz = 0; iz < nz; iz++) {
+      const wz = oz + iz * sz;
+      const zOff = iz * strideZ;
+      for (let iy = 0; iy < ny; iy++) {
+        const wy = oy + iy * sy;
+        const rowOff = zOff + iy * nx;
+        for (let ix = 0; ix < nx; ix++) {
+          const idx = rowOff + ix;
+          if (data[idx] <= bgVal) continue;
+          const wx = ox + ix * sx;
+          const nd = renderer.worldToNormalizedDisplay(wx, wy, wz, 1);
+          if (nd && pointInPolygon2D([nd[0], nd[1]], lassoNorm)) {
+            data[idx] = bgVal;
+            cutVoxels++;
+          }
+        }
+      }
+    }
+    if (cutVoxels > 0) {
+      scalarsObj.modified();
+      img.modified();
+      v3.rw.getRenderWindow().render();
+      setScissorsCutCount((c) => c + 1);
+    }
+  };
+  const reset3DScissors = () => {
+    const img = vtkImageRef.current;
+    const orig = originalScalarsRef.current;
+    if (!img || !orig) return;
+    const scalarsObj = img.getPointData()?.getScalars();
+    if (!scalarsObj) return;
+    scalarsObj.setData(new Float32Array(orig), 1);
+    img.modified();
+    for (let i = 0; i < 4; i++) views.current[i]?.rw?.getRenderWindow().render();
+    setScissorsCutCount(0);
+  };
   const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
   const planeEdges: [string, string, string, string][] = [
     ["S", "I", "A", "P"],
@@ -549,6 +678,63 @@ export function VolumeView({
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
         </button>
+        <button
+          type="button"
+          className={scissorsActive ? "preset-pill active" : "preset-pill"}
+          aria-pressed={scissorsActive}
+          disabled={renderMode !== "volume"}
+          onClick={() => setScissorsActive((v) => !v)}
+        >
+          3D 가위 {scissorsActive ? "ON" : "OFF"}
+        </button>
+        {scissorsCutCount > 0 && (
+          <button
+            type="button"
+            className="preset-pill"
+            onClick={() => reset3DScissors()}
+          >
+            가위 복원
+          </button>
+        )}
+        <select
+          aria-label="Thick-Slab MPR 투영 방식"
+          className="preset-pill"
+          value={slabMode}
+          onChange={(e) => setSlabMode(e.target.value as SlabMode)}
+        >
+          <option value="single">Slab: 단일 단면</option>
+          <option value="mip">Slab: MIP (최대투영)</option>
+          <option value="minip">Slab: MinIP (최소투영)</option>
+          <option value="aip">Slab: AIP (평균투영)</option>
+        </select>
+        {slabMode !== "single" && (
+          <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            두께 {slabThickness}
+            <input
+              aria-label="Thick-Slab 두께"
+              type="range"
+              min={3}
+              max={15}
+              step={2}
+              value={slabThickness}
+              onChange={(e) => setSlabThickness(Number(e.target.value))}
+              style={{ width: 64 }}
+            />
+          </label>
+        )}
+        <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          사선 교차 {crosshairAngle}°
+          <input
+            aria-label="Oblique 교차선 회전 각도"
+            type="range"
+            min={-45}
+            max={45}
+            step={5}
+            value={crosshairAngle}
+            onChange={(e) => setCrosshairAngle(Number(e.target.value))}
+            style={{ width: 64 }}
+          />
+        </label>
         <button
           type="button"
           className="preset-pill"
@@ -787,15 +973,65 @@ export function VolumeView({
                 <>
                   <div
                     className="mpr-crosshair-v"
-                    style={{ left: `${planeCross[i][0] * 100}%` }}
+                    style={{
+                      left: `${planeCross[i][0] * 100}%`,
+                      transform: crosshairAngle
+                        ? `rotate(${crosshairAngle}deg)`
+                        : undefined,
+                    }}
                     aria-hidden="true"
                   />
                   <div
                     className="mpr-crosshair-h"
-                    style={{ top: `${planeCross[i][1] * 100}%` }}
+                    style={{
+                      top: `${planeCross[i][1] * 100}%`,
+                      transform: crosshairAngle
+                        ? `rotate(${crosshairAngle}deg)`
+                        : undefined,
+                    }}
                     aria-hidden="true"
                   />
                 </>
+              )}
+              {i === 3 && renderMode === "volume" && scissorsActive && (
+                <svg
+                  className="scissors-overlay"
+                  aria-label="3D 볼륨 가위 자유곡선 영역"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setScissorsLasso([[e.clientX - rect.left, e.clientY - rect.top]]);
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                  }}
+                  onPointerMove={(e) => {
+                    if (!scissorsLasso) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pt: Point = [e.clientX - rect.left, e.clientY - rect.top];
+                    const last = scissorsLasso[scissorsLasso.length - 1];
+                    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 4) {
+                      setScissorsLasso([...scissorsLasso, pt]);
+                    }
+                    e.stopPropagation();
+                  }}
+                  onPointerUp={(e) => {
+                    if (!scissorsLasso) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    apply3DScissorsLasso(scissorsLasso, rect.width, rect.height);
+                    setScissorsLasso(null);
+                    e.stopPropagation();
+                  }}
+                >
+                  {scissorsLasso && scissorsLasso.length >= 2 && (
+                    <polygon
+                      points={scissorsLasso.map((p) => p.join(",")).join(" ")}
+                      fill="rgba(244, 63, 94, 0.22)"
+                      stroke="#f43f5e"
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                    />
+                  )}
+                </svg>
               )}
               {i < 3 && (
                 <>

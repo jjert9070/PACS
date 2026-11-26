@@ -16,8 +16,20 @@ import {
   pointInImage,
 } from "./model";
 import { orientationLabels } from "./orientation";
+import {
+  COLOR_LUT_PRESETS,
+  computeAutoWindowLevel,
+  computeBoxZoomView,
+  computeCircumcircle,
+  computeCursorAnchoredZoom,
+  computeRegionGrowRoi,
+  computeSegmentationMetrics,
+  nextStampLabel,
+  paintSegmentationBrush,
+} from "./pacsAdvanced";
 import type {
   Annotation,
+  ColorLut,
   DrawingOverlay,
   Geometry,
   Pane,
@@ -84,6 +96,16 @@ export function Viewport({
   focusMode,
   mouseProfile = "pacs",
   drawColor = "#f43f5e",
+  annotationsHidden = false,
+  annotationsLocked = false,
+  stampMode = "spine",
+  magicWandTolerance = 40,
+  manualSpacingMm = null,
+  segBrushRadius = 8,
+  segBrushErase = false,
+  segThresholdRange = null,
+  segMasks,
+  segVersion = 0,
   seriesOptions,
   onActive,
   onFrame,
@@ -99,6 +121,14 @@ export function Viewport({
   onToggleFocus,
   onMouseProfileChange,
   onDrawColorChange,
+  onToggleAnnotationsHidden,
+  onToggleAnnotationsLocked,
+  onStampModeChange,
+  onMagicWandToleranceChange,
+  onManualSpacingChange,
+  onSegBrushConfigChange,
+  onSegMaskPaint,
+  onSegClear,
   onOpenRoiTools,
   onSwitchSeries,
   onError,
@@ -112,6 +142,16 @@ export function Viewport({
   focusMode?: boolean;
   mouseProfile?: MouseProfile;
   drawColor?: string;
+  annotationsHidden?: boolean;
+  annotationsLocked?: boolean;
+  stampMode?: "spine" | "lesion";
+  magicWandTolerance?: number;
+  manualSpacingMm?: number | null;
+  segBrushRadius?: number;
+  segBrushErase?: boolean;
+  segThresholdRange?: [number, number] | null;
+  segMasks?: Record<number, Uint8Array>;
+  segVersion?: number;
   seriesOptions?: { id: string; label: string; active: boolean }[];
   onActive: () => void;
   onFrame: (frame: number) => void;
@@ -127,13 +167,26 @@ export function Viewport({
   onToggleFocus?: () => void;
   onMouseProfileChange?: (profile: MouseProfile) => void;
   onDrawColorChange?: (color: string) => void;
+  onToggleAnnotationsHidden?: () => void;
+  onToggleAnnotationsLocked?: () => void;
+  onStampModeChange?: (mode: "spine" | "lesion") => void;
+  onMagicWandToleranceChange?: (tol: number) => void;
+  onManualSpacingChange?: (mm: number | null) => void;
+  onSegBrushConfigChange?: (cfg: {
+    radius?: number;
+    erase?: boolean;
+    thresholdRange?: [number, number] | null;
+  }) => void;
+  onSegMaskPaint?: (frameIndex: number, mask: Uint8Array) => void;
+  onSegClear?: () => void;
   onOpenRoiTools?: () => void;
   onSwitchSeries?: (seriesId: string) => void;
   onError: (text: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null),
-    loupeCanvas = useRef<HTMLCanvasElement>(null);
+    loupeCanvas = useRef<HTMLCanvasElement>(null),
+    segCanvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<any>(null),
     runtime = useRef<any>(null);
   const current = useRef({
@@ -174,6 +227,15 @@ export function Viewport({
     [polyHover, setPolyHover] = useState<Point | null>(null),
     [angleDraft, setAngleDraft] = useState<Point[]>([]),
     [angleHover, setAngleHover] = useState<Point | null>(null),
+    [circle3Draft, setCircle3Draft] = useState<Point[]>([]),
+    [circle3Hover, setCircle3Hover] = useState<Point | null>(null),
+    [calibrateDraft, setCalibrateDraft] = useState<{
+      a: Point;
+      b: Point;
+      pxLen: number;
+      screen: Point;
+      mmText: string;
+    } | null>(null),
     [quadDraft, setQuadDraft] = useState<Point[]>([]),
     [quadHover, setQuadHover] = useState<Point | null>(null),
     [probe, setProbe] = useState<{
@@ -471,6 +533,9 @@ export function Viewport({
     setQuadHover(null);
     setPolyDraft([]);
     setPolyHover(null);
+    setCircle3Draft([]);
+    setCircle3Hover(null);
+    setCalibrateDraft(null);
     setFreehandDraft(null);
     setHandlePreview(null);
     setCalloutEditor(null);
@@ -482,6 +547,11 @@ export function Viewport({
       setAngleDraft([]);
       setAngleHover(null);
     }
+    if (tool !== "circle3") {
+      setCircle3Draft([]);
+      setCircle3Hover(null);
+    }
+    if (tool !== "calibrate") setCalibrateDraft(null);
     if (tool !== "cobb" && tool !== "ctr") {
       setQuadDraft([]);
       setQuadHover(null);
@@ -676,12 +746,16 @@ export function Viewport({
         return [col, row];
       }
     }
+    if (manualSpacingMm && Number.isFinite(manualSpacingMm) && manualSpacingMm > 0) {
+      return [manualSpacingMm, manualSpacingMm];
+    }
     return [null, null];
   };
-  const sampleRoiStats = (
-    bounds: [number, number, number, number],
-    insideTest: (x: number, y: number) => boolean,
-  ) => {
+  const getImageScalars = (): {
+    scalars: ArrayLike<number>;
+    width: number;
+    height: number;
+  } | null => {
     try {
       const vp = viewport.current;
       if (!vp || status !== "ready" || processed) return null;
@@ -689,21 +763,31 @@ export function Viewport({
       const scalars = imgData?.getPointData()?.getScalars()?.getData();
       const dims = imgData?.getDimensions?.();
       if (!scalars || !dims || dims.length < 2) return null;
-      return computeRoiStatsFromScalars(
-        scalars,
-        dims[0],
-        dims[1],
-        bounds,
-        insideTest,
-      );
+      return { scalars, width: dims[0], height: dims[1] };
     } catch {
       return null;
     }
   };
+  const sampleRoiStats = (
+    bounds: [number, number, number, number],
+    insideTest: (x: number, y: number) => boolean,
+  ) => {
+    const img = getImageScalars();
+    if (!img) return null;
+    return computeRoiStatsFromScalars(
+      img.scalars,
+      img.width,
+      img.height,
+      bounds,
+      insideTest,
+    );
+  };
   const drawingControlPoints = (d: DrawingOverlay): Point[] => {
     if (d.kind === "arrow") return [d.points[0], d.points[1]];
-    if (d.kind === "note") return [d.point];
-    if (d.kind === "probe") return [d.point];
+    if (d.kind === "note" || d.kind === "probe" || d.kind === "stamp")
+      return [d.point];
+    if (d.kind === "ref_line") return [d.points[0], d.points[1]];
+    if (d.kind === "circle3") return [d.points[0], d.points[1], d.points[2]];
     if (d.kind === "bidirectional")
       return [d.longAxis[0], d.longAxis[1], d.shortAxis[0], d.shortAxis[1]];
     if (d.kind === "angle") return [d.points[0], d.points[1], d.points[2]];
@@ -722,8 +806,44 @@ export function Viewport({
       pts[handleIndex] = nextPt;
       return { ...d, points: pts };
     }
-    if (d.kind === "note") {
+    if (d.kind === "note" || d.kind === "stamp") {
       return { ...d, point: nextPt };
+    }
+    if (d.kind === "ref_line") {
+      const pts: [Point, Point] = [d.points[0], d.points[1]];
+      if (d.orientation === "horizontal") {
+        pts[handleIndex] = [nextPt[0], pts[1 - handleIndex][1]];
+      } else {
+        pts[handleIndex] = [pts[1 - handleIndex][0], nextPt[1]];
+      }
+      const seg = computeSegmentLength(pts[0], pts[1], colMm, rowMm);
+      const label =
+        seg.mm !== null
+          ? `${d.orientation === "horizontal" ? "수평" : "수직"} 기준선 ${seg.mm} mm`
+          : `${d.orientation === "horizontal" ? "수평" : "수직"} 기준선 ${seg.px} px`;
+      return { ...d, points: pts, deltaPx: seg.px, deltaMm: seg.mm, label };
+    }
+    if (d.kind === "circle3") {
+      const pts: [Point, Point, Point] = [
+        d.points[0],
+        d.points[1],
+        d.points[2],
+      ];
+      pts[handleIndex] = nextPt;
+      const fit = computeCircumcircle(pts[0], pts[1], pts[2], colMm, rowMm);
+      if (!fit) return d;
+      const label =
+        fit.radiusMm !== null
+          ? `3점 원 R=${fit.radiusMm} mm (D=${Math.round(fit.radiusMm * 20) / 10} mm)`
+          : `3점 원 R=${fit.radiusPx} px`;
+      return {
+        ...d,
+        points: pts,
+        center: fit.center,
+        radiusPx: fit.radiusPx,
+        radiusMm: fit.radiusMm,
+        label,
+      };
     }
     if (d.kind === "probe") {
       const val = samplePixelValue(nextPt);
@@ -985,7 +1105,9 @@ export function Viewport({
         [(x0 + x1) / 2, (y0 + y1) / 2],
       ];
     }
-    if (d.kind === "note" || d.kind === "probe") return [d.point];
+    if (d.kind === "note" || d.kind === "probe" || d.kind === "stamp")
+      return [d.point];
+    if (d.kind === "circle3") return [d.center, ...d.points];
     if (d.kind === "bidirectional")
       return [d.longAxis[0], d.longAxis[1], d.shortAxis[0], d.shortAxis[1]];
     return d.points;
@@ -1054,11 +1176,18 @@ export function Viewport({
           pt[1] < d.bounds[3]
         );
       }
-      if (d.kind === "note" || d.kind === "probe") {
+      if (d.kind === "note" || d.kind === "probe" || d.kind === "stamp") {
         return Math.hypot(d.point[0] - pt[0], d.point[1] - pt[1]) < 16;
       }
-      if (d.kind === "arrow") {
+      if (d.kind === "arrow" || d.kind === "ref_line") {
         return distToSegment(pt, d.points[0], d.points[1]) < 10;
+      }
+      if (d.kind === "circle3") {
+        const distFromCenter = Math.hypot(
+          pt[0] - d.center[0],
+          pt[1] - d.center[1],
+        );
+        return Math.abs(distFromCenter - d.radiusPx) < 12 || distFromCenter < 12;
       }
       if (d.kind === "bidirectional") {
         return (
@@ -1066,7 +1195,11 @@ export function Viewport({
           distToSegment(pt, d.shortAxis[0], d.shortAxis[1]) < 10
         );
       }
-      if (d.kind === "polygon" || d.kind === "freehand_roi") {
+      if (
+        d.kind === "polygon" ||
+        d.kind === "freehand_roi" ||
+        d.kind === "magic_wand"
+      ) {
         if (d.points.length >= 3 && pointInPolygon(pt, d.points)) return true;
         for (let i = 0; i < d.points.length; i++) {
           if (
@@ -1178,8 +1311,134 @@ export function Viewport({
             ? "pan"
             : tool;
     if (effective === "eraser") {
+      if (annotationsLocked) {
+        onError("주석이 잠금 상태입니다. 잠금을 해제한 뒤 삭제하세요.");
+        event.preventDefault();
+        return;
+      }
       const hitId = findHitId(point);
       if (hitId) current.current.onErase?.(hitId);
+      event.preventDefault();
+      return;
+    }
+    if (effective === "stamp") {
+      const nextText = nextStampLabel(frame.drawings || [], stampMode);
+      const newId = id();
+      current.current.onDrawing?.({
+        id: newId,
+        kind: "stamp",
+        point,
+        text: nextText,
+        sequenceKind: stampMode,
+        color: drawColor,
+        label: `${stampMode === "spine" ? "척추" : "병변"} ${nextText}`,
+      });
+      onSelect(newId);
+      event.preventDefault();
+      return;
+    }
+    if (effective === "circle3") {
+      if (circle3Draft.length < 2) {
+        setCircle3Draft([...circle3Draft, point]);
+        setCircle3Hover(point);
+      } else {
+        const [p1, p2] = circle3Draft;
+        const [colMm, rowMm] = getVerifiedSpacing();
+        const fit = computeCircumcircle(p1, p2, point, colMm, rowMm);
+        if (fit) {
+          const newId = id();
+          const label =
+            fit.radiusMm !== null
+              ? `3점 원 R=${fit.radiusMm} mm (D=${Math.round(fit.radiusMm * 20) / 10} mm)`
+              : `3점 원 R=${fit.radiusPx} px`;
+          current.current.onDrawing?.({
+            id: newId,
+            kind: "circle3",
+            points: [p1, p2, point],
+            center: fit.center,
+            radiusPx: fit.radiusPx,
+            radiusMm: fit.radiusMm,
+            color: drawColor,
+            label,
+          });
+          onSelect(newId);
+        } else {
+          onError("세 점이 일직선상에 있어 원을 계산할 수 없습니다.");
+        }
+        setCircle3Draft([]);
+        setCircle3Hover(null);
+      }
+      event.preventDefault();
+      return;
+    }
+    if (effective === "magic_wand") {
+      const img = getImageScalars();
+      if (!img) {
+        onError("매직완드는 WebGL 원본 영상이 준비된 상태에서 사용할 수 있습니다.");
+        event.preventDefault();
+        return;
+      }
+      const [colMm, rowMm] = getVerifiedSpacing();
+      const res = computeRegionGrowRoi(
+        img.scalars,
+        img.width,
+        img.height,
+        point,
+        magicWandTolerance,
+        colMm,
+        rowMm,
+      );
+      if (!res) {
+        onError("시드 지점에서 유효한 유사 영역을 찾지 못했습니다.");
+      } else {
+        const newId = id();
+        const areaText =
+          res.areaMm2 !== null ? `${res.areaMm2} mm²` : `${res.areaPx} px²`;
+        current.current.onDrawing?.({
+          id: newId,
+          kind: "magic_wand",
+          seed: point,
+          tolerance: magicWandTolerance,
+          points: res.points,
+          areaPx: res.areaPx,
+          areaMm2: res.areaMm2,
+          stats: res.stats,
+          color: drawColor,
+          label: `매직완드 ROI ${areaText} (±${magicWandTolerance})`,
+        });
+        onSelect(newId);
+      }
+      event.preventDefault();
+      return;
+    }
+    if (effective === "seg_brush") {
+      const img = getImageScalars();
+      const existing = segMasks?.[pane.frame];
+      const nextMask = existing
+        ? new Uint8Array(existing)
+        : new Uint8Array(frame.ref.width * frame.ref.height);
+      const changed = paintSegmentationBrush(
+        nextMask,
+        frame.ref.width,
+        frame.ref.height,
+        point,
+        segBrushRadius,
+        segBrushErase,
+        img?.scalars ?? null,
+        segThresholdRange,
+      );
+      if (changed > 0) onSegMaskPaint?.(pane.frame, nextMask);
+      gesture.current = {
+        start: point,
+        client: [event.clientX, event.clientY],
+        view: structuredClone(view),
+        revision: pane.viewRevision,
+        ref: JSON.stringify(frame.ref),
+        button: event.button,
+        tool: "seg_brush",
+        moved: true,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
@@ -1248,7 +1507,12 @@ export function Viewport({
       event.preventDefault();
       return;
     }
-    if (effective === "select" && pane.selected && event.button === 0) {
+    if (
+      effective === "select" &&
+      pane.selected &&
+      event.button === 0 &&
+      !annotationsLocked
+    ) {
       const curSelectedDrawing = (frame.drawings || []).find(
         (d) => d.id === pane.selected,
       );
@@ -1404,12 +1668,38 @@ export function Viewport({
       if (hoverPt) setQuadHover(hoverPt);
       return;
     }
+    if (tool === "circle3" && circle3Draft.length > 0) {
+      if (hoverPt) setCircle3Hover(hoverPt);
+      return;
+    }
     if ((tool === "polygon" || tool === "polyline") && polyDraft.length > 0) {
       if (hoverPt) setPolyHover(hoverPt);
       return;
     }
     const g = gesture.current;
     if (!g) return;
+    if (g.tool === "seg_brush") {
+      const pt = original(event);
+      if (pt) {
+        const img = getImageScalars();
+        const existing = segMasks?.[pane.frame];
+        const nextMask = existing
+          ? new Uint8Array(existing)
+          : new Uint8Array(frame.ref.width * frame.ref.height);
+        const changed = paintSegmentationBrush(
+          nextMask,
+          frame.ref.width,
+          frame.ref.height,
+          pt,
+          segBrushRadius,
+          segBrushErase,
+          img?.scalars ?? null,
+          segThresholdRange,
+        );
+        if (changed > 0) onSegMaskPaint?.(pane.frame, nextMask);
+      }
+      return;
+    }
     if (g.dragHandle) {
       const pt = original(event);
       if (pt) {
@@ -1528,7 +1818,8 @@ export function Viewport({
       });
       return;
     }
-    if (["pan", "zoom", "window", "rotate", "loupe"].includes(g.tool)) return;
+    if (["pan", "zoom", "window", "rotate", "loupe", "seg_brush"].includes(g.tool))
+      return;
     const now = current.current.pane;
     if (
       g.revision !== now.viewRevision ||
@@ -1550,6 +1841,87 @@ export function Viewport({
         );
       } catch (error) {
         onError((error as Error).message);
+      }
+    } else if (g.tool === "box_zoom") {
+      const box = wrapper.current?.getBoundingClientRect();
+      if (box) {
+        const nextView = computeBoxZoomView(
+          g.start,
+          point,
+          frame.ref.width,
+          frame.ref.height,
+          box.width,
+          box.height,
+        );
+        if (nextView) onView({ ...view, zoom: nextView.zoom, pan: nextView.pan });
+      }
+    } else if (g.tool === "auto_wl") {
+      const img = getImageScalars();
+      if (!img) {
+        onError("영역 자동 W/L은 WebGL 원본 영상에서 사용할 수 있습니다.");
+      } else {
+        const x0 = Math.min(g.start[0], point[0]);
+        const y0 = Math.min(g.start[1], point[1]);
+        const x1 = Math.max(g.start[0], point[0]) + 1;
+        const y1 = Math.max(g.start[1], point[1]) + 1;
+        const wl = computeAutoWindowLevel(img.scalars, img.width, img.height, [
+          x0,
+          y0,
+          x1,
+          y1,
+        ]);
+        if (wl) onView({ ...view, center: wl.center, width: wl.width });
+      }
+    } else if (g.tool === "shutter") {
+      const x0 = Math.min(g.start[0], point[0]);
+      const y0 = Math.min(g.start[1], point[1]);
+      const x1 = Math.max(g.start[0], point[0]) + 1;
+      const y1 = Math.max(g.start[1], point[1]) + 1;
+      if (x1 - x0 >= 10 && y1 - y0 >= 10) {
+        onView({ ...view, shutter: [x0, y0, x1, y1] });
+      }
+    } else if (g.tool === "ref_line") {
+      const dx = Math.abs(point[0] - g.start[0]);
+      const dy = Math.abs(point[1] - g.start[1]);
+      if (Math.max(dx, dy) >= 4) {
+        const orientation: "horizontal" | "vertical" =
+          dx >= dy ? "horizontal" : "vertical";
+        const snappedEnd: Point =
+          orientation === "horizontal"
+            ? [point[0], g.start[1]]
+            : [g.start[0], point[1]];
+        const [colMm, rowMm] = getVerifiedSpacing();
+        const seg = computeSegmentLength(g.start, snappedEnd, colMm, rowMm);
+        const label =
+          seg.mm !== null
+            ? `${orientation === "horizontal" ? "수평" : "수직"} 기준선 ${seg.mm} mm`
+            : `${orientation === "horizontal" ? "수평" : "수직"} 기준선 ${seg.px} px`;
+        const newId = id();
+        current.current.onDrawing?.({
+          id: newId,
+          kind: "ref_line",
+          orientation,
+          points: [g.start, snappedEnd],
+          deltaPx: seg.px,
+          deltaMm: seg.mm,
+          color: drawColor,
+          label,
+        });
+        onSelect(newId);
+      }
+    } else if (g.tool === "calibrate") {
+      const pxLen = Math.hypot(point[0] - g.start[0], point[1] - g.start[1]);
+      if (pxLen >= 5) {
+        const box = wrapper.current?.getBoundingClientRect();
+        const sx = box ? event.clientX - box.left : 24;
+        const sy = box ? event.clientY - box.top : 24;
+        setCalibrateDraft({
+          a: g.start,
+          b: point,
+          pxLen: Math.round(pxLen * 10) / 10,
+          screen: clampPopoverScreen(sx + 8, sy + 8),
+          mmText: "100",
+        });
       }
     } else if (g.tool === "pen" && g.penPoints && g.penPoints.length >= 2) {
       current.current.onDrawing?.({
@@ -2035,6 +2407,166 @@ export function Viewport({
         </g>
       );
     }
+    if (d.kind === "stamp") {
+      const p = convert(d.point);
+      return (
+        <g key={key}>
+          <circle
+            cx={p[0]}
+            cy={p[1]}
+            r={status === "ready" && !processed ? 11 : Math.max(8, w / 42)}
+            fill="rgba(11, 18, 32, 0.88)"
+            stroke={color}
+            strokeWidth={2}
+          />
+          <text
+            x={p[0]}
+            y={p[1] + 4}
+            textAnchor="middle"
+            fill={color}
+            fontSize={Math.max(10, labelFontSize - 1)}
+            fontWeight="800"
+          >
+            {d.text}
+          </text>
+          {renderHandles()}
+        </g>
+      );
+    }
+    if (d.kind === "ref_line") {
+      const [p1, p2] = d.points.map(convert);
+      const midX = (p1[0] + p2[0]) / 2;
+      const midY = (p1[1] + p2[1]) / 2;
+      const text =
+        d.deltaMm !== null ? `${d.deltaMm} mm` : `${d.deltaPx} px`;
+      return (
+        <g key={key}>
+          <line
+            x1={p1[0]}
+            y1={p1[1]}
+            x2={p2[0]}
+            y2={p2[1]}
+            stroke={color}
+            strokeWidth={2}
+            strokeDasharray="6 3"
+            vectorEffect="non-scaling-stroke"
+          />
+          <text
+            x={midX + 6}
+            y={midY - 6}
+            fill={color}
+            fontSize={labelFontSize}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000"
+            strokeWidth={3}
+          >
+            {d.orientation === "horizontal" ? "H " : "V "}
+            {text}
+          </text>
+          {renderHandles()}
+        </g>
+      );
+    }
+    if (d.kind === "circle3") {
+      const c = convert(d.center);
+      const edge = convert([d.center[0] + d.radiusPx, d.center[1]]);
+      const rCanvas = Math.max(1, Math.hypot(edge[0] - c[0], edge[1] - c[1]));
+      const text =
+        d.radiusMm !== null
+          ? `R ${d.radiusMm} mm (D ${Math.round(d.radiusMm * 20) / 10})`
+          : `R ${d.radiusPx} px`;
+      return (
+        <g key={key}>
+          <circle
+            cx={c[0]}
+            cy={c[1]}
+            r={rCanvas}
+            fill="rgba(56, 189, 248, 0.06)"
+            stroke={color}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+          <line
+            x1={c[0] - 5}
+            y1={c[1]}
+            x2={c[0] + 5}
+            y2={c[1]}
+            stroke={color}
+            strokeWidth={1.6}
+          />
+          <line
+            x1={c[0]}
+            y1={c[1] - 5}
+            x2={c[0]}
+            y2={c[1] + 5}
+            stroke={color}
+            strokeWidth={1.6}
+          />
+          <text
+            x={c[0] + rCanvas + 6}
+            y={c[1]}
+            fill={color}
+            fontSize={labelFontSize}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000"
+            strokeWidth={3}
+          >
+            {text}
+          </text>
+          {renderHandles()}
+        </g>
+      );
+    }
+    if (d.kind === "magic_wand") {
+      const pts = d.points.map(convert);
+      const seedPt = convert(d.seed);
+      const areaText =
+        d.areaMm2 !== null ? `${d.areaMm2} mm²` : `${d.areaPx} px²`;
+      const statLine = d.stats
+        ? `Mean ${d.stats.mean} SD ${d.stats.std}`
+        : "";
+      return (
+        <g key={key}>
+          <polygon
+            points={pts.map((p) => p.join(",")).join(" ")}
+            fill="rgba(244, 63, 94, 0.16)"
+            stroke={color}
+            strokeWidth={2}
+            strokeDasharray="4 2"
+            vectorEffect="non-scaling-stroke"
+          />
+          <circle cx={seedPt[0]} cy={seedPt[1]} r={3} fill={color} />
+          <text
+            x={seedPt[0] + 8}
+            y={seedPt[1] - 4}
+            fill={color}
+            fontSize={labelFontSize}
+            fontWeight="700"
+            paintOrder="stroke"
+            stroke="#000"
+            strokeWidth={3}
+          >
+            {areaText}
+          </text>
+          {statLine && (
+            <text
+              x={seedPt[0] + 8}
+              y={seedPt[1] + labelFontSize}
+              fill={color}
+              fontSize={Math.max(10, labelFontSize - 1)}
+              fontWeight="600"
+              paintOrder="stroke"
+              stroke="#000"
+              strokeWidth={3}
+            >
+              {statLine}
+            </text>
+          )}
+        </g>
+      );
+    }
     if (d.kind === "angle") {
       const [p1, vertex, p2] = d.points.map(convert);
       return (
@@ -2335,19 +2867,90 @@ export function Viewport({
                     },
                     "draft-arrow",
                   )
-                : renderAnnotation(
-                    {
-                      kind: tool === "rectangle" ? "rectangle" : "line",
-                      points: [draw.a, draw.b],
-                      bounds: [
-                        Math.min(draw.a[0], draw.b[0]),
-                        Math.min(draw.a[1], draw.b[1]),
-                        Math.max(draw.a[0], draw.b[0]) + 1,
-                        Math.max(draw.a[1], draw.b[1]) + 1,
-                      ],
-                    },
-                    "draft",
-                  ))}
+                : tool === "box_zoom" || tool === "auto_wl" || tool === "shutter"
+                  ? (() => {
+                      const corners: Point[] = [
+                        [draw.a[0], draw.a[1]],
+                        [draw.b[0], draw.a[1]],
+                        [draw.b[0], draw.b[1]],
+                        [draw.a[0], draw.b[1]],
+                      ];
+                      const strokeCol =
+                        tool === "box_zoom"
+                          ? "#38bdf8"
+                          : tool === "auto_wl"
+                            ? "#fde047"
+                            : "#f43f5e";
+                      return (
+                        <polygon
+                          key="draft-utility-box"
+                          points={corners
+                            .map(convert)
+                            .map((p) => p.join(","))
+                            .join(" ")}
+                          fill="rgba(56, 189, 248, 0.12)"
+                          stroke={strokeCol}
+                          strokeWidth={1.8}
+                          strokeDasharray="5 3"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      );
+                    })()
+                  : renderAnnotation(
+                      {
+                        kind: tool === "rectangle" ? "rectangle" : "line",
+                        points: [draw.a, draw.b],
+                        bounds: [
+                          Math.min(draw.a[0], draw.b[0]),
+                          Math.min(draw.a[1], draw.b[1]),
+                          Math.max(draw.a[0], draw.b[0]) + 1,
+                          Math.max(draw.a[1], draw.b[1]) + 1,
+                        ],
+                      },
+                      "draft",
+                    ))}
+        {circle3Draft.length > 0 && circle3Hover && (
+          <g key="draft-circle3">
+            {circle3Draft.map((pt, idx) => {
+              const c = convert(pt);
+              return (
+                <circle
+                  key={`c3-p-${idx}`}
+                  cx={c[0]}
+                  cy={c[1]}
+                  r={4}
+                  fill={drawColor}
+                />
+              );
+            })}
+            {circle3Draft.length === 2 &&
+              (() => {
+                const fit = computeCircumcircle(
+                  circle3Draft[0],
+                  circle3Draft[1],
+                  circle3Hover,
+                );
+                if (!fit) return null;
+                const c = convert(fit.center);
+                const e = convert([
+                  fit.center[0] + fit.radiusPx,
+                  fit.center[1],
+                ]);
+                const rC = Math.max(1, Math.hypot(e[0] - c[0], e[1] - c[1]));
+                return (
+                  <circle
+                    cx={c[0]}
+                    cy={c[1]}
+                    r={rC}
+                    fill="none"
+                    stroke={drawColor}
+                    strokeWidth={1.8}
+                    strokeDasharray="4 3"
+                  />
+                );
+              })()}
+          </g>
+        )}
         {freehandDraft && freehandDraft.length >= 2 && (
           <polygon
             key="draft-freehand-roi"
@@ -2545,6 +3148,92 @@ export function Viewport({
     pane.selected && !selectedAnnotation
       ? (frame.drawings || []).find((d) => d.id === pane.selected) ?? null
       : null;
+  const activeLut: ColorLut = view.lut ?? "grayscale";
+  const lutFilterId = `pacs-lut-${pane.id.replace(/[^a-zA-Z0-9_-]/g, "_")}-${activeLut}`;
+  const lutFilterCss =
+    activeLut !== "grayscale" ? `url(#${lutFilterId})` : undefined;
+  const currentSegMask = segMasks?.[pane.frame];
+  const [effColMm, effRowMm] = getVerifiedSpacing();
+  const sliceThicknessMm = (() => {
+    const raw = Number(pane.source.metadata.thickness);
+    return Number.isFinite(raw) && raw > 0 ? raw : effColMm;
+  })();
+  const segSummary = segMasks
+    ? computeSegmentationMetrics(
+        segMasks,
+        effColMm,
+        effRowMm,
+        sliceThicknessMm,
+      )
+    : null;
+  useEffect(() => {
+    const canvas = segCanvas.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || typeof ctx.clearRect !== "function") return;
+    const box = wrapper.current?.getBoundingClientRect();
+    const cw = Math.max(1, Math.floor(box?.width || 0));
+    const ch = Math.max(1, Math.floor(box?.height || 0));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    ctx.clearRect(0, 0, cw, ch);
+    if (!frameReady || annotationsHidden || !currentSegMask) return;
+    const convert =
+      status === "ready" && !processed ? canvasPoint : (p: Point) => p;
+    ctx.fillStyle = "rgba(56, 189, 248, 0.36)";
+    const p00 = convert([0, 0]);
+    const p11 = convert([1, 1]);
+    const cellW = Math.max(1.5, Math.abs(p11[0] - p00[0]) + 0.6);
+    const cellH = Math.max(1.5, Math.abs(p11[1] - p00[1]) + 0.6);
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        if (!currentSegMask[rowOff + x]) continue;
+        const c = convert([x, y]);
+        ctx.fillRect(c[0] - cellW / 2, c[1] - cellH / 2, cellW, cellH);
+      }
+    }
+  }, [
+    frameReady,
+    annotationsHidden,
+    currentSegMask,
+    segVersion,
+    view,
+    status,
+    processed,
+    paint,
+  ]);
+  const renderShutterOverlay = (isFallback: boolean) => {
+    if (!view.shutter) return null;
+    const [x0, y0, x1, y1] = view.shutter;
+    if (isFallback) {
+      return (
+        <path
+          key="shutter-mask"
+          fillRule="evenodd"
+          fill="rgba(0,0,0,0.92)"
+          d={`M0,0 H${w} V${h} H0 Z M${x0},${y0} H${x1} V${y1} H${x0} Z`}
+        />
+      );
+    }
+    const box = wrapper.current?.getBoundingClientRect();
+    const cw = box?.width || 2000;
+    const ch = box?.height || 2000;
+    const c0 = canvasPoint([x0, y0]);
+    const c1 = canvasPoint([x1, y0]);
+    const c2 = canvasPoint([x1, y1]);
+    const c3 = canvasPoint([x0, y1]);
+    return (
+      <path
+        key="shutter-mask"
+        fillRule="evenodd"
+        fill="rgba(0,0,0,0.92)"
+        d={`M0,0 H${cw} V${ch} H0 Z M${c0[0]},${c0[1]} L${c1[0]},${c1[1]} L${c2[0]},${c2[1]} L${c3[0]},${c3[1]} Z`}
+      />
+    );
+  };
   void paint;
   return (
     <div
@@ -2612,12 +3301,21 @@ export function Viewport({
           if (!active) return;
           if (e.ctrlKey || pane.source.frameCount <= 1) {
             e.preventDefault();
+            const box = wrapper.current?.getBoundingClientRect();
+            const cursorOffX = box ? e.clientX - (box.left + box.width / 2) : 0;
+            const cursorOffY = box ? e.clientY - (box.top + box.height / 2) : 0;
+            const factor = Math.exp(-e.deltaY / 400);
+            const anchored = computeCursorAnchoredZoom(
+              view.zoom,
+              view.pan,
+              factor,
+              cursorOffX,
+              cursorOffY,
+            );
             onView({
               ...view,
-              zoom: Math.max(
-                0.1,
-                Math.min(10, view.zoom * Math.exp(-e.deltaY / 400)),
-              ),
+              zoom: anchored.zoom,
+              pan: anchored.pan,
             });
             return;
           }
@@ -2632,12 +3330,40 @@ export function Viewport({
           );
         }}
       >
+        <svg
+          width="0"
+          height="0"
+          style={{ position: "absolute", pointerEvents: "none" }}
+          aria-hidden="true"
+        >
+          <defs>
+            {COLOR_LUT_PRESETS.filter((p) => p.id !== "grayscale").map((p) => (
+              <filter
+                key={p.id}
+                id={`pacs-lut-${pane.id.replace(/[^a-zA-Z0-9_-]/g, "_")}-${p.id}`}
+                colorInterpolationFilters="sRGB"
+              >
+                <feComponentTransfer>
+                  <feFuncR type="table" tableValues={p.r} />
+                  <feFuncG type="table" tableValues={p.g} />
+                  <feFuncB type="table" tableValues={p.b} />
+                </feComponentTransfer>
+              </filter>
+            ))}
+          </defs>
+        </svg>
         <div
           ref={host}
           className="cornerstone-host"
           style={{
             visibility: gpuFrameReady ? "visible" : "hidden",
+            filter: lutFilterCss,
           }}
+        />
+        <canvas
+          ref={segCanvas}
+          className="seg-mask-canvas"
+          aria-hidden="true"
         />
         {waitingForImage && (
           <div className="viewport-message" role="status">
@@ -2702,18 +3428,25 @@ export function Viewport({
                 width={w}
                 height={h}
                 style={{
-                  filter:
+                  filter: [
                     view.invert && (processed || view.center === null)
                       ? "invert(1)"
-                      : undefined,
+                      : "",
+                    lutFilterCss || "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined,
                 }}
               />
               {serverFrameReady && (
                 <g>
-                  {frame.annotations.map((a) =>
-                    renderAnnotation(a, a.annotation_id),
-                  )}
-                  {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+                  {renderShutterOverlay(true)}
+                  {!annotationsHidden &&
+                    frame.annotations.map((a) =>
+                      renderAnnotation(a, a.annotation_id),
+                    )}
+                  {!annotationsHidden &&
+                    (frame.drawings || []).map((d) => renderDrawing(d, d.id))}
                   {renderLiveDrafts()}
                 </g>
               )}
@@ -2722,8 +3455,13 @@ export function Viewport({
         )}
         {gpuFrameReady && (
           <svg className="canvas-overlay">
-            {frame.annotations.map((a) => renderAnnotation(a, a.annotation_id))}
-            {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+            {renderShutterOverlay(false)}
+            {!annotationsHidden &&
+              frame.annotations.map((a) =>
+                renderAnnotation(a, a.annotation_id),
+              )}
+            {!annotationsHidden &&
+              (frame.drawings || []).map((d) => renderDrawing(d, d.id))}
             {renderLiveDrafts()}
           </svg>
         )}
@@ -2889,6 +3627,226 @@ export function Viewport({
             </div>
           </form>
         )}
+        {frameReady && calibrateDraft && (
+          <form
+            className="inline-note-box callout-editor"
+            style={{
+              left: calibrateDraft.screen[0],
+              top: calibrateDraft.screen[1],
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const mm = Number(calibrateDraft.mmText);
+              if (Number.isFinite(mm) && mm > 0 && calibrateDraft.pxLen > 0) {
+                onManualSpacingChange?.(
+                  Math.round((mm / calibrateDraft.pxLen) * 10000) / 10000,
+                );
+              }
+              setCalibrateDraft(null);
+            }}
+          >
+            <div className="ce-header">
+              <span>수동 스케일 캘리브레이션 ({calibrateDraft.pxLen} px)</span>
+            </div>
+            <div className="ce-input-row">
+              <input
+                autoFocus
+                type="number"
+                step="0.1"
+                min="0.1"
+                aria-label="실제 기준 길이 mm"
+                value={calibrateDraft.mmText}
+                onChange={(e) =>
+                  setCalibrateDraft({
+                    ...calibrateDraft,
+                    mmText: e.target.value,
+                  })
+                }
+              />
+              <span style={{ fontSize: 11, color: "#94a3b8" }}>mm</span>
+              <button type="submit">적용</button>
+              <button
+                type="button"
+                className="ce-cancel"
+                onClick={() => setCalibrateDraft(null)}
+              >
+                취소
+              </button>
+            </div>
+          </form>
+        )}
+        {frameReady &&
+          (tool === "stamp" ||
+            tool === "magic_wand" ||
+            tool === "seg_brush") && (
+            <div
+              className="tool-inline-bar"
+              role="toolbar"
+              aria-label="활성 도구 빠른 옵션"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {tool === "stamp" && (
+                <>
+                  <span className="tib-title">
+                    다음: {nextStampLabel(frame.drawings || [], stampMode)}
+                  </span>
+                  <button
+                    type="button"
+                    className={stampMode === "spine" ? "active" : ""}
+                    onClick={() => onStampModeChange?.("spine")}
+                  >
+                    척추 (C1~S1)
+                  </button>
+                  <button
+                    type="button"
+                    className={stampMode === "lesion" ? "active" : ""}
+                    onClick={() => onStampModeChange?.("lesion")}
+                  >
+                    병변 (#1~#N)
+                  </button>
+                </>
+              )}
+              {tool === "magic_wand" && (
+                <>
+                  <span className="tib-title">매직완드 허용치</span>
+                  <input
+                    type="range"
+                    aria-label="매직완드 HU 허용 오차"
+                    min={5}
+                    max={200}
+                    step={5}
+                    value={magicWandTolerance}
+                    onChange={(e) =>
+                      onMagicWandToleranceChange?.(Number(e.target.value))
+                    }
+                  />
+                  <span className="tib-val">±{magicWandTolerance}</span>
+                </>
+              )}
+              {tool === "seg_brush" && (
+                <>
+                  <span className="tib-title">브러시</span>
+                  <input
+                    type="range"
+                    aria-label="세그멘테이션 브러시 반경"
+                    min={2}
+                    max={30}
+                    value={segBrushRadius}
+                    onChange={(e) =>
+                      onSegBrushConfigChange?.({
+                        radius: Number(e.target.value),
+                      })
+                    }
+                  />
+                  <span className="tib-val">{segBrushRadius}px</span>
+                  <button
+                    type="button"
+                    className={!segBrushErase ? "active" : ""}
+                    onClick={() => onSegBrushConfigChange?.({ erase: false })}
+                  >
+                    칠하기
+                  </button>
+                  <button
+                    type="button"
+                    className={segBrushErase ? "active" : ""}
+                    onClick={() => onSegBrushConfigChange?.({ erase: true })}
+                  >
+                    지우기
+                  </button>
+                  <button
+                    type="button"
+                    className={!segThresholdRange ? "active" : ""}
+                    onClick={() =>
+                      onSegBrushConfigChange?.({ thresholdRange: null })
+                    }
+                  >
+                    전체
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      segThresholdRange?.[0] === 200 ? "active" : ""
+                    }
+                    onClick={() =>
+                      onSegBrushConfigChange?.({ thresholdRange: [200, 3000] })
+                    }
+                  >
+                    뼈(200+)
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      segThresholdRange?.[0] === -100 ? "active" : ""
+                    }
+                    onClick={() =>
+                      onSegBrushConfigChange?.({ thresholdRange: [-100, 200] })
+                    }
+                  >
+                    연부(-100~200)
+                  </button>
+                  {segSummary && segSummary.totalPixels > 0 && (
+                    <span className="tib-val">
+                      {segSummary.volumeMl !== null
+                        ? `부피 ${segSummary.volumeMl} mL (${segSummary.sliceCount}장)`
+                        : `${segSummary.totalPixels} px (${segSummary.sliceCount}장)`}
+                    </span>
+                  )}
+                  {onSegClear && (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => onSegClear()}
+                    >
+                      초기화
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        {(annotationsHidden ||
+          annotationsLocked ||
+          view.shutter ||
+          manualSpacingMm) && (
+          <div
+            className="viewport-status-pills"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {annotationsHidden && (
+              <button
+                type="button"
+                onClick={() => onToggleAnnotationsHidden?.()}
+              >
+                주석 숨김 (표시)
+              </button>
+            )}
+            {annotationsLocked && (
+              <button
+                type="button"
+                onClick={() => onToggleAnnotationsLocked?.()}
+              >
+                주석 잠금 (해제)
+              </button>
+            )}
+            {view.shutter && (
+              <button
+                type="button"
+                onClick={() => onView({ ...view, shutter: null })}
+              >
+                셔터 해제
+              </button>
+            )}
+            {manualSpacingMm && (
+              <button
+                type="button"
+                onClick={() => onManualSpacingChange?.(null)}
+              >
+                수동 보정 {manualSpacingMm}mm/px (해제)
+              </button>
+            )}
+          </div>
+        )}
         {(view.flipH || view.flipV) && (
           <div className="flip-safety-badge" role="status">
             ⚠ FLIPPED ({view.flipH && view.flipV ? "좌우 및 상하 반전" : view.flipH ? "좌우 반전" : "상하 반전"})
@@ -2976,18 +3934,27 @@ export function Viewport({
                                 ? "자유 ROI"
                                 : selectedDrawing.kind === "polyline"
                                   ? "곡선 길이"
-                                  : selectedDrawing.kind === "ellipse"
-                                    ? "타원 ROI"
-                                    : selectedDrawing.kind === "arrow"
-                                      ? "화살표"
-                                      : selectedDrawing.kind === "note"
-                                        ? "메모"
-                                        : "펜"}
+                                  : selectedDrawing.kind === "stamp"
+                                    ? "순차 스탬프"
+                                    : selectedDrawing.kind === "ref_line"
+                                      ? "기준선"
+                                      : selectedDrawing.kind === "circle3"
+                                        ? "3점 원"
+                                        : selectedDrawing.kind === "magic_wand"
+                                          ? "매직완드 ROI"
+                                          : selectedDrawing.kind === "ellipse"
+                                            ? "타원 ROI"
+                                            : selectedDrawing.kind === "arrow"
+                                              ? "화살표"
+                                              : selectedDrawing.kind === "note"
+                                                ? "메모"
+                                                : "펜"}
                 </span>
                 <strong>{formatDrawingLabel(selectedDrawing)}</strong>
                 {(selectedDrawing.kind === "ellipse" ||
                   selectedDrawing.kind === "polygon" ||
-                  selectedDrawing.kind === "freehand_roi") &&
+                  selectedDrawing.kind === "freehand_roi" ||
+                  selectedDrawing.kind === "magic_wand") &&
                   selectedDrawing.stats && (
                     <span className="soh-meta">
                       Mean {selectedDrawing.stats.mean} / SD{" "}
@@ -3169,12 +4136,55 @@ export function Viewport({
                   type="button"
                   role="menuitem"
                   onClick={() => {
+                    const box = wrapper.current?.getBoundingClientRect();
+                    const fitScale =
+                      box && w > 0 && h > 0
+                        ? Math.min(box.width / w, box.height / h)
+                        : 1;
+                    const trueZoom = fitScale > 0 ? 1 / fitScale : 1;
+                    onView({
+                      ...view,
+                      zoom: Math.max(0.1, Math.min(12, Math.round(trueZoom * 100) / 100)),
+                    });
+                    setContextMenu(null);
+                  }}
+                >
+                  1:1 실제 픽셀
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
                     onView({ ...view, invert: !view.invert });
                     setContextMenu(null);
                   }}
                 >
                   흑백 반전 (I)
                 </button>
+                {onToggleAnnotationsHidden && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleAnnotationsHidden();
+                      setContextMenu(null);
+                    }}
+                  >
+                    {annotationsHidden ? "주석 보이기" : "주석 숨기기"}
+                  </button>
+                )}
+                {onToggleAnnotationsLocked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleAnnotationsLocked();
+                      setContextMenu(null);
+                    }}
+                  >
+                    {annotationsLocked ? "주석 잠금 해제" : "주석 잠금"}
+                  </button>
+                )}
                 {onUndo && (
                   <button
                     type="button"
@@ -3199,6 +4209,26 @@ export function Viewport({
                     {focusMode ? "패널 열기" : "집중 보기 (더블클릭)"}
                   </button>
                 )}
+              </div>
+            </div>
+            <div className="vcm-section">
+              <span className="vcm-title">컬러 LUT (의사색상 맵)</span>
+              <div className="vcm-profile-row">
+                {COLOR_LUT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={activeLut === preset.id}
+                    className={activeLut === preset.id ? "selected" : ""}
+                    onClick={() => {
+                      onView({ ...view, lut: preset.id });
+                      setContextMenu(null);
+                    }}
+                  >
+                    {preset.label.split(" ")[0]}
+                  </button>
+                ))}
               </div>
             </div>
             {onDrawColorChange && (

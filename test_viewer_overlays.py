@@ -45,6 +45,10 @@ class ViewerOverlayStoreTests(unittest.TestCase):
             {"id": "d6", "kind": "polygon", "points": [[10, 10], [40, 10], [40, 40]], "areaPx": 450, "perimeterPx": 102.4, "areaMm2": None, "perimeterMm": None, "color": "#34d399", "label": "다각형 ROI 450 px²"},
             {"id": "d7", "kind": "freehand_roi", "points": [[10, 10], [30, 10], [20, 30]], "areaPx": 200, "perimeterPx": 64.7, "areaMm2": None, "perimeterMm": None, "color": "#c084fc", "label": "자유 ROI 200 px²"},
             {"id": "d8", "kind": "polyline", "points": [[10, 10], [20, 10], [20, 30]], "lengthPx": 30, "lengthMm": None, "color": "#fde047", "label": "곡선 길이 30 px"},
+            {"id": "d9", "kind": "stamp", "point": [15, 15], "text": "C1", "sequenceKind": "spine", "color": "#f43f5e", "label": "척추 C1"},
+            {"id": "d10", "kind": "ref_line", "orientation": "horizontal", "points": [[10, 20], [50, 20]], "deltaPx": 40, "deltaMm": None, "color": "#38bdf8", "label": "수평 기준선 40 px"},
+            {"id": "d11", "kind": "circle3", "points": [[10, 0], [0, 10], [-10, 0]], "center": [0, 0], "radiusPx": 10, "radiusMm": None, "color": "#34d399", "label": "3점 원 R=10 px"},
+            {"id": "d12", "kind": "magic_wand", "seed": [20, 20], "tolerance": 40, "points": [[15, 15], [25, 15], [25, 25], [15, 25]], "areaPx": 100, "areaMm2": None, "color": "#f43f5e", "label": "매직완드 ROI 100 px² (±40)"},
         ]
         stored: dict[str, dict] = {}
 

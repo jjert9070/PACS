@@ -50,6 +50,7 @@ import {
   parseDicomTags,
   type DicomTagEntry,
 } from "./clinicalTools";
+import { COLOR_LUT_PRESETS } from "./pacsAdvanced";
 import {
   ApiClient,
   ApiError,
@@ -147,7 +148,26 @@ export default function App() {
     [rightTab, setRightTab] = useState("report"),
     [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
-    [openToolMenu, setOpenToolMenu] = useState<"" | "preset" | "measure" | "draw">(""),
+    [openToolMenu, setOpenToolMenu] = useState<
+      "" | "preset" | "measure" | "draw" | "advanced"
+    >(""),
+    [paneSync, setPaneSync] = useState(false),
+    [annotationsHidden, setAnnotationsHidden] = useState(false),
+    [annotationsLocked, setAnnotationsLocked] = useState(false),
+    [stampMode, setStampMode] = useState<"spine" | "lesion">("spine"),
+    [magicWandTolerance, setMagicWandTolerance] = useState(40),
+    [manualSpacingBySeries, setManualSpacingBySeries] = useState<
+      Record<string, number>
+    >({}),
+    [segBrushRadius, setSegBrushRadius] = useState(8),
+    [segBrushErase, setSegBrushErase] = useState(false),
+    [segThresholdRange, setSegThresholdRange] = useState<
+      [number, number] | null
+    >(null),
+    [segMasksBySeries, setSegMasksBySeries] = useState<
+      Record<string, Record<number, Uint8Array>>
+    >({}),
+    [segVersion, setSegVersion] = useState(0),
     [mouseProfile, setMouseProfile] = useState<MouseProfile>(() => {
       try {
         const saved = localStorage.getItem("pacs_mouse_profile");
@@ -453,18 +473,43 @@ export default function App() {
     if (!frame || !pane) return;
     const index = active;
     setPanes((old) =>
-      old.map((p, i) =>
-        i === index && p
-          ? {
-              ...p,
-              viewRevision: p.viewRevision + 1,
-              frames: {
-                ...p.frames,
-                [p.frame]: { ...p.frames[p.frame], view: next },
+      old.map((p, i) => {
+        if (!p) return p;
+        if (i === index) {
+          return {
+            ...p,
+            viewRevision: p.viewRevision + 1,
+            frames: {
+              ...p.frames,
+              [p.frame]: { ...p.frames[p.frame], view: next },
+            },
+          };
+        }
+        if (paneSync) {
+          const curF = p.frames[p.frame];
+          if (!curF) return p;
+          return {
+            ...p,
+            viewRevision: p.viewRevision + 1,
+            frames: {
+              ...p.frames,
+              [p.frame]: {
+                ...curF,
+                view: {
+                  ...curF.view,
+                  zoom: next.zoom,
+                  pan: next.pan,
+                  center: next.center,
+                  width: next.width,
+                  invert: next.invert,
+                  lut: next.lut,
+                },
               },
-            }
-          : p,
-      ),
+            },
+          };
+        }
+        return p;
+      }),
     );
   }
   function reset() {
@@ -475,21 +520,32 @@ export default function App() {
     const current = state.current.panes[index],
       owner = state.current.session;
     if (!current || !owner || n < 0 || n >= current.source.frameCount) return;
+    const delta = n - current.frame;
     setCine(false);
     setPanes((old) =>
       old.map((p, i) => {
         if (!p) return p;
-        if (i !== index && !(linked && p.source.hash === current.source.hash))
-          return p;
-        const f = frameFor(p, n, owner.uid, __PACS_PROJECT_ID__);
+        const shouldSync =
+          i === index ||
+          (linked && p.source.hash === current.source.hash) ||
+          paneSync;
+        if (!shouldSync) return p;
+        const targetFrame =
+          i === index
+            ? n
+            : Math.max(
+                0,
+                Math.min(p.source.frameCount - 1, p.frame + delta),
+              );
+        const f = frameFor(p, targetFrame, owner.uid, __PACS_PROJECT_ID__);
         return {
           ...p,
-          frame: n,
+          frame: targetFrame,
           viewRevision: p.viewRevision + 1,
           selected: null,
           frames: {
             ...p.frames,
-            [n]: p.frames[n] || store.current.restoreFrame(f),
+            [targetFrame]: p.frames[targetFrame] || store.current.restoreFrame(f),
           },
         };
       }),
@@ -1301,6 +1357,11 @@ export default function App() {
         redoFrame();
         return;
       }
+      if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && k === "h") {
+        event.preventDefault();
+        setAnnotationsHidden((v) => !v);
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (k === "escape") {
         setOpenToolMenu("");
@@ -1392,13 +1453,26 @@ export default function App() {
     ["ellipse", "원/타원 ROI (E)", Circle],
     ["arrow", "화살표 (G)", ArrowUpRight],
     ["note", "직접 메모 (T)", Type],
+    ["stamp", "척추/병변 번호 스탬프", Star],
     ["loupe", "돋보기 (M)", Search],
     ["eraser", "지우개 (X)", Eraser],
   ] as const;
+  const advancedTools = [
+    ["box_zoom", "영역 확대 (Box Zoom)", ZoomIn],
+    ["auto_wl", "영역 자동 W/L", Contrast],
+    ["shutter", "디지털 셔터 마스킹", Maximize],
+    ["ref_line", "수직/수평 기준선 (정형외과)", MoveHorizontal],
+    ["circle3", "3점 원 피팅 (관절/반지름)", Circle],
+    ["calibrate", "수동 스케일 캘리브레이션", Ruler],
+    ["magic_wand", "매직완드 HU 자동 ROI", Sparkles],
+    ["seg_brush", "세그멘테이션/임계값 브러시", PenTool],
+  ] as const;
   const toolGuideText: Record<Tool, string> = {
-    select: "선택 (Q/V/Esc): 클릭 선택, 더블클릭 인라인 수정, 핸들 드래그 미세 조정 | 우클릭: 빠른 도구 메뉴",
+    select: "선택 (Q/V/Esc): 클릭 선택, 더블클릭 인라인 수정, 핸들 드래그 미세 조정 | 휠: 커서 기준 확대 | 우클릭: 빠른 도구 메뉴",
     window: "W/L (W): 좌/우클릭 드래그 밝기 및 대비 조절 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
-    zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
+    zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 커서 기준 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
+    box_zoom: "영역 확대: 보고 싶은 부위를 사각형으로 드래그해 즉시 화면에 꽉 차게 확대 | 0: 초기화",
+    auto_wl: "영역 자동 W/L: 관심 영역을 드래그하면 픽셀 분포(2~98%)로 최적 밝기와 대비 자동 설정",
     pan: "이동 (P): 드래그로 영상 이동 | 가운데 버튼 또는 Shift+좌클릭 드래그로 즉시 이동 | 휠 더블클릭: 초기화",
     rotate: "자유 회전 (O): 드래그로 0°~360° 자유 회전 | 0 키로 초기화 | Esc/Q: 선택 모드",
     loupe: "돋보기 (M): 영상 위를 누른 채 움직여 2.5배 국소 확대 관찰 | Esc/Q: 선택 모드",
@@ -1413,6 +1487,13 @@ export default function App() {
     angle: "각도기 (A): 영상 위 3점(시작점 → 꼭짓점 → 끝점)을 차례로 클릭 | Esc: 취소 및 선택 모드",
     cobb: "Cobb 각도 (C): 첫 직선 2점 클릭 후 두 번째 직선 2점 클릭 (총 4클릭) | Esc: 취소 및 선택 모드",
     ctr: "심흉비 CTR (K): 심장 폭 2점 클릭 후 흉곽 폭 2점 클릭 (총 4클릭) | Esc: 취소 및 선택 모드",
+    stamp: "순차 번호 스탬프: 클릭할 때마다 척추(C1~S1) 또는 병변(#1~#N) 번호를 자동 증가시켜 표시",
+    shutter: "디지털 셔터: 보여줄 영역을 드래그하면 주변부 눈부신 영역을 어둡게 마스킹 | 0: 초기화",
+    ref_line: "수직/수평 기준선: 드래그 방향에 맞춰 수평 또는 수직으로 스냅되는 정형외과 기준선 표시",
+    circle3: "3점 원 피팅: 관절이나 병변 둘레의 3점을 클릭해 외접원 중심과 반지름/지름 계산",
+    calibrate: "수동 스케일 보정: 길이를 아는 기준 물체를 드래그하고 실제 mm 값을 입력해 임시 보정",
+    magic_wand: "매직완드 HU 자동 ROI: 병변 내부를 클릭하면 유사 HU 연결 영역을 자동 추출해 면적과 통계 계산",
+    seg_brush: "세그멘테이션 브러시: 드래그로 마스크 칠하기/지우기 및 HU 임계값 필터링, 시리즈 3D 부피(mL) 자동 계산",
     arrow: "화살표 (G): 드래그 후 커서 옆 팝업에서 색상, 의미 태그, 설명 지정 (더블클릭 수정) | Esc: 선택 모드",
     pen: "펜 그리기 (F): 마우스 드래그로 자유 곡선 표시 (3D 볼륨에도 투영) | Esc: 선택 모드",
     note: "직접 메모 (T): 클릭 후 커서 옆 팝업에서 색상, 의미 태그, 메모 입력 (더블클릭 수정) | Esc: 선택 모드",
@@ -1422,6 +1503,7 @@ export default function App() {
   };
   const activeMeasureItem = measureTools.find(([k]) => k === tool);
   const activeDrawItem = drawTools.find(([k]) => k === tool);
+  const activeAdvancedItem = advancedTools.find(([k]) => k === tool);
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
     if (!frame.annotations.length && !(frame.drawings && frame.drawings.length))
@@ -2052,6 +2134,105 @@ export default function App() {
                     }}
                   >
                     <Icon size={14} /> {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="tool-flyout">
+            <button
+              type="button"
+              disabled={!pane || mode !== "stack"}
+              aria-haspopup="menu"
+              aria-expanded={openToolMenu === "advanced"}
+              className={activeAdvancedItem ? "selected" : ""}
+              onClick={() =>
+                setOpenToolMenu((cur) => (cur === "advanced" ? "" : "advanced"))
+              }
+            >
+              <Sparkles size={15} />
+              <span>
+                {activeAdvancedItem
+                  ? activeAdvancedItem[1].split(" (")[0]
+                  : "고급 PACS"}
+              </span>
+              <ChevronDown size={13} />
+            </button>
+            {openToolMenu === "advanced" && (
+              <div
+                className="flyout-panel"
+                role="menu"
+                aria-label="고급 PACS 도구 및 화면 제어"
+              >
+                {advancedTools.map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="menuitem"
+                    className={tool === key ? "selected" : ""}
+                    onClick={() => {
+                      setTool(key);
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    <Icon size={14} /> {label}
+                  </button>
+                ))}
+                <hr className="flyout-sep" />
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={paneSync}
+                  className={paneSync ? "selected" : ""}
+                  onClick={() => {
+                    setPaneSync((v) => !v);
+                    setOpenToolMenu("");
+                  }}
+                >
+                  멀티페인 동기화 링크 {paneSync ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={annotationsHidden}
+                  className={annotationsHidden ? "selected" : ""}
+                  onClick={() => {
+                    setAnnotationsHidden((v) => !v);
+                    setOpenToolMenu("");
+                  }}
+                >
+                  주석 일괄 숨기기 (Shift+H) {annotationsHidden ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={annotationsLocked}
+                  className={annotationsLocked ? "selected" : ""}
+                  onClick={() => {
+                    setAnnotationsLocked((v) => !v);
+                    setOpenToolMenu("");
+                  }}
+                >
+                  주석 잠금 {annotationsLocked ? "ON" : "OFF"}
+                </button>
+                <hr className="flyout-sep" />
+                {COLOR_LUT_PRESETS.map((lut) => (
+                  <button
+                    key={lut.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={(frame?.view.lut ?? "grayscale") === lut.id}
+                    className={
+                      (frame?.view.lut ?? "grayscale") === lut.id
+                        ? "selected"
+                        : ""
+                    }
+                    onClick={() => {
+                      if (frame) viewChange({ ...frame.view, lut: lut.id });
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    LUT: {lut.label}
                   </button>
                 ))}
               </div>
@@ -2714,6 +2895,76 @@ export default function App() {
                           } catch {
                             /* ignore */
                           }
+                        }}
+                        annotationsHidden={annotationsHidden}
+                        annotationsLocked={annotationsLocked}
+                        onToggleAnnotationsHidden={() =>
+                          setAnnotationsHidden((v) => !v)
+                        }
+                        onToggleAnnotationsLocked={() =>
+                          setAnnotationsLocked((v) => !v)
+                        }
+                        stampMode={stampMode}
+                        onStampModeChange={setStampMode}
+                        magicWandTolerance={magicWandTolerance}
+                        onMagicWandToleranceChange={setMagicWandTolerance}
+                        manualSpacingMm={
+                          panes[index]
+                            ? manualSpacingBySeries[
+                                panes[index]!.source.series.series_id
+                              ] ?? null
+                            : null
+                        }
+                        onManualSpacingChange={(mm) => {
+                          const sid = panes[index]?.source.series.series_id;
+                          if (!sid) return;
+                          setManualSpacingBySeries((old) => {
+                            const next = { ...old };
+                            if (mm === null) delete next[sid];
+                            else next[sid] = mm;
+                            return next;
+                          });
+                        }}
+                        segBrushRadius={segBrushRadius}
+                        segBrushErase={segBrushErase}
+                        segThresholdRange={segThresholdRange}
+                        onSegBrushConfigChange={(cfg) => {
+                          if (cfg.radius !== undefined)
+                            setSegBrushRadius(cfg.radius);
+                          if (cfg.erase !== undefined)
+                            setSegBrushErase(cfg.erase);
+                          if (cfg.thresholdRange !== undefined)
+                            setSegThresholdRange(cfg.thresholdRange);
+                        }}
+                        segMasks={
+                          panes[index]
+                            ? segMasksBySeries[
+                                panes[index]!.source.series.series_id
+                              ]
+                            : undefined
+                        }
+                        segVersion={segVersion}
+                        onSegMaskPaint={(frameIndex, mask) => {
+                          const sid = panes[index]?.source.series.series_id;
+                          if (!sid) return;
+                          setSegMasksBySeries((old) => ({
+                            ...old,
+                            [sid]: {
+                              ...(old[sid] || {}),
+                              [frameIndex]: mask,
+                            },
+                          }));
+                          setSegVersion((v) => v + 1);
+                        }}
+                        onSegClear={() => {
+                          const sid = panes[index]?.source.series.series_id;
+                          if (!sid) return;
+                          setSegMasksBySeries((old) => {
+                            const next = { ...old };
+                            delete next[sid];
+                            return next;
+                          });
+                          setSegVersion((v) => v + 1);
                         }}
                         onErase={(targetId) => {
                           if (index === active) eraseById(targetId);

@@ -173,7 +173,55 @@ export type DrawingOverlay =
       lengthMm: number | null;
       color: string;
       label: string;
+    }
+  | {
+      id: string;
+      kind: "stamp";
+      point: Point;
+      text: string;
+      sequenceKind: "spine" | "lesion";
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "ref_line";
+      orientation: "horizontal" | "vertical";
+      points: [Point, Point];
+      deltaPx: number;
+      deltaMm: number | null;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "circle3";
+      points: [Point, Point, Point];
+      center: Point;
+      radiusPx: number;
+      radiusMm: number | null;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "magic_wand";
+      seed: Point;
+      tolerance: number;
+      points: Point[];
+      areaPx: number;
+      areaMm2: number | null;
+      stats?: RoiPixelStats | null;
+      color: string;
+      label: string;
     };
+export type ColorLut =
+  | "grayscale"
+  | "pet"
+  | "hot_iron"
+  | "rainbow"
+  | "bone"
+  | "viridis";
 export type View = {
   zoom: number;
   pan: Point;
@@ -184,6 +232,8 @@ export type View = {
   invert: boolean;
   center: number | null;
   width: number | null;
+  lut?: ColorLut;
+  shutter?: [number, number, number, number] | null;
 };
 export type DicomSource = {
   blob: Blob;
@@ -333,6 +383,8 @@ export type Tool =
   | "select"
   | "window"
   | "zoom"
+  | "box_zoom"
+  | "auto_wl"
   | "pan"
   | "rotate"
   | "loupe"
@@ -347,6 +399,13 @@ export type Tool =
   | "polygon"
   | "freehand_roi"
   | "polyline"
+  | "stamp"
+  | "shutter"
+  | "ref_line"
+  | "circle3"
+  | "calibrate"
+  | "magic_wand"
+  | "seg_brush"
   | "arrow"
   | "pen"
   | "note"

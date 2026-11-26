@@ -30,6 +30,10 @@ VALID_KINDS = frozenset({
     "polygon",
     "freehand_roi",
     "polyline",
+    "stamp",
+    "ref_line",
+    "circle3",
+    "magic_wand",
 })
 
 
