@@ -134,7 +134,8 @@ class DicomStorageTests(unittest.TestCase):
         self.assertEqual(get_dicom_instance("p", self.session, self.metadata.sop_uid), instance)
 
     def test_cleanup_failure_preserves_published_dicom_original(self):
-        with self.assertLogs("local_storage", level="WARNING") as logs:
+        with (patch("dicom_original_storage._publish_unnamed", return_value=False),
+              self.assertLogs("local_storage", level="WARNING") as logs):
             with patch.object(Path, "unlink", side_effect=PermissionError(13, "private cleanup path")):
                 key = save_dicom_original(self.root, "owner", self.data)
         self.assertEqual(read_dicom_original(self.root, "owner", key), self.data)
@@ -143,7 +144,8 @@ class DicomStorageTests(unittest.TestCase):
         self.assertNotIn(str(self.root), logs.output[0])
 
     def test_cleanup_failure_does_not_mask_dicom_publish_error(self):
-        with self.assertLogs("local_storage", level="WARNING"):
+        with (patch("dicom_original_storage._publish_unnamed", return_value=False),
+              self.assertLogs("local_storage", level="WARNING")):
             with patch("dicom_original_storage.os.link", side_effect=OSError("publish failed")):
                 with patch.object(Path, "unlink", side_effect=PermissionError(13, "cleanup failed")):
                     with self.assertRaises(LocalStorageError) as caught:
