@@ -111,7 +111,7 @@ class BCIntegrationTests(unittest.TestCase):
         fresh.number_input(key="viewer_processing_radius").set_value(3.0).run()
         fresh.button(key="viewer_processing_apply").click().run()
         self.assertFalse(fresh.exception)
-        self.assertNotIn("viewer_processing_request", fresh.session_state.filtered_state)
+        self.assertNotIn("viewer_processing_request", fresh.session_state.to_dict())
         self.assertEqual(fresh.session_state["viewer_displayed_processing"].parameters, {"radius": 3.0})
         updated = self.save(fresh)
         self.assertEqual(updated.values["version"], 2)
@@ -172,7 +172,7 @@ class BCIntegrationTests(unittest.TestCase):
         self.assertTrue(fresh.error)
         self.assertTrue(fresh.button(key="case_record_save").disabled)
         self.assertIsNone(fresh.session_state["viewer_displayed_result"])
-        self.assertNotIn("viewer_displayed_processing", fresh.session_state.filtered_state)
+        self.assertNotIn("viewer_displayed_processing", fresh.session_state.to_dict())
         self.assertEqual(len(self.fixture.commits), 1)
         fresh.button(key="viewer_processing_apply").click().run()
         self.assertFalse(fresh.error)
@@ -220,7 +220,7 @@ class BCIntegrationTests(unittest.TestCase):
                 self.assertEqual(app.text_input(key="case_record_title").value, "")
                 self.assertEqual(app.text_area(key="case_record_note").value, "")
                 self.assertEqual(app.text_area(key="case_record_provenance").value, "")
-                self.assertNotIn("viewer_displayed_processing", app.session_state.filtered_state)
+                self.assertNotIn("viewer_displayed_processing", app.session_state.to_dict())
 
     def test_retry_uses_first_processing_snapshot_and_protects_later_edits(self):
         from case_records import save_case
@@ -286,12 +286,12 @@ class BCIntegrationTests(unittest.TestCase):
         app.checkbox(key="case_record_discard").check().run()
         app = self.open(app, second)
         self.assertEqual(app.session_state["viewer_stored_source"].source_id, source.source_id)
-        self.assertNotIn("viewer_processing_applied", app.session_state.filtered_state)
+        self.assertNotIn("viewer_processing_applied", app.session_state.to_dict())
         self.assertEqual(app.number_input(key="viewer_processing_radius").value, 2.0)
         self.assertEqual(app.session_state["viewer_displayed_processing"].parameters, {"radius": 2.0})
         next(button for button in app.button if button.label == "로그아웃").click().run()
         self.assertFalse(app.exception)
-        self.assertFalse(any(key.startswith(("viewer_", "case_record_")) for key in app.session_state.filtered_state))
+        self.assertFalse(any(key.startswith(("viewer_", "case_record_")) for key in app.session_state.to_dict()))
 
     def test_switch_same_source_cases_updates_existing_browser_controls(self):
         for algorithm, parameter, first_value, second_value in (
@@ -349,7 +349,7 @@ class BCIntegrationTests(unittest.TestCase):
                 control = next(item for item in app.number_input if item.label == label)
                 self.assertTrue(control.proto.set_value)
                 self.assertEqual(control.proto.value, bound)
-            self.assertNotIn("viewer_roi_bounds", app.session_state.filtered_state)
+            self.assertNotIn("viewer_roi_bounds", app.session_state.to_dict())
 
 
 if __name__ == "__main__":

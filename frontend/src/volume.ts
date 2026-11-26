@@ -1,0 +1,311 @@
+import type { FrameDraft, VtkImagePayload } from "./types";
+
+// Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
+export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {
+  if (
+    !data.dimensions?.every((n) => Number.isInteger(n) && n > 0) ||
+    data.dimensions.length !== 3
+  )
+    throw new Error("볼륨 크기가 올바르지 않습니다.");
+  const count = data.dimensions.reduce((a, b) => a * b, 1);
+  if (count > 100_000_000 || count !== data.scalars_length)
+    throw new Error("볼륨 데이터 길이 또는 메모리 한도를 확인하세요.");
+  if (
+    data.spacing?.length !== 3 ||
+    !data.spacing.every((n) => Number.isFinite(n) && n > 0) ||
+    data.origin?.length !== 3 ||
+    !data.origin.every(Number.isFinite) ||
+    data.direction?.length !== 9 ||
+    !data.direction.every(Number.isFinite)
+  )
+    throw new Error("볼륨 좌표 정보가 올바르지 않습니다.");
+  const direction = data.direction;
+  for (let i = 0; i < 3; i++)
+    for (let j = i; j < 3; j++) {
+      let dot = 0;
+      for (let k = 0; k < 3; k++)
+        dot += direction[i * 3 + k] * direction[j * 3 + k];
+      if (Math.abs(dot - (i === j ? 1 : 0)) > 1e-4)
+        throw new Error("볼륨 방향 행렬이 직교하지 않습니다.");
+    }
+  const stride =
+    data.scalars_dtype === "float32"
+      ? 4
+      : data.scalars_dtype === "int16"
+        ? 2
+        : 0;
+  if (
+    !stride ||
+    typeof data.scalars_b64 !== "string" ||
+    data.scalars_b64.length > Math.ceil((count * stride) / 3) * 4
+  )
+    throw new Error("지원하지 않는 스칼라 규격입니다.");
+  const raw = atob(data.scalars_b64);
+  if (raw.length !== count * stride)
+    throw new Error("볼륨 바이트 수가 다릅니다.");
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)),
+    view = new DataView(bytes.buffer);
+  const output =
+    data.scalars_dtype === "float32"
+      ? new Float32Array(count)
+      : new Int16Array(count);
+  for (let i = 0; i < count; i++) {
+    const v =
+      stride === 4
+        ? view.getFloat32(i * stride, true)
+        : view.getInt16(i * stride, true);
+    if (!Number.isFinite(v))
+      throw new Error("볼륨에 유한하지 않은 값이 있습니다.");
+    output[i] = v;
+  }
+  return output;
+}
+export function volumeBounds(data: VtkImagePayload): [number, number][] {
+  const corners: number[][] = [];
+  for (const i of [0, data.dimensions[0] - 1])
+    for (const j of [0, data.dimensions[1] - 1])
+      for (const k of [0, data.dimensions[2] - 1])
+        corners.push(
+          data.origin.map(
+            (origin, axis) =>
+              origin +
+              data.direction[axis] * i * data.spacing[0] +
+              data.direction[axis + 3] * j * data.spacing[1] +
+              data.direction[axis + 6] * k * data.spacing[2],
+          ),
+        );
+  return [0, 1, 2].map((axis) => [
+    Math.min(...corners.map((p) => p[axis])),
+    Math.max(...corners.map((p) => p[axis])),
+  ]);
+}
+
+export type VolumePreset = "default" | "ct_bone" | "ct_soft";
+
+export function volumePresetTransfer(
+  preset: VolumePreset,
+  range: [number, number],
+): {
+  colorPoints: [number, number, number, number][];
+  opacityPoints: [number, number][];
+  shade: boolean;
+} {
+  const [lo, hi] = range;
+  const span = Math.max(1, hi - lo);
+  if (preset === "ct_bone") {
+    const t0 = lo + span * 0.25;
+    const t1 = lo + span * 0.55;
+    const t2 = lo + span * 0.85;
+    return {
+      colorPoints: [
+        [lo, 0, 0, 0],
+        [t0, 0.35, 0.24, 0.18],
+        [t1, 0.86, 0.78, 0.62],
+        [t2, 0.99, 0.96, 0.88],
+        [hi, 1, 1, 1],
+      ],
+      opacityPoints: [
+        [lo, 0],
+        [t0, 0],
+        [t1, 0.28],
+        [t2, 0.72],
+        [hi, 0.92],
+      ],
+      shade: true,
+    };
+  }
+  if (preset === "ct_soft") {
+    const t0 = lo + span * 0.15;
+    const t1 = lo + span * 0.45;
+    const t2 = lo + span * 0.75;
+    return {
+      colorPoints: [
+        [lo, 0, 0, 0],
+        [t0, 0.22, 0.28, 0.36],
+        [t1, 0.62, 0.68, 0.74],
+        [t2, 0.9, 0.92, 0.95],
+        [hi, 1, 1, 1],
+      ],
+      opacityPoints: [
+        [lo, 0],
+        [t0, 0.04],
+        [t1, 0.32],
+        [t2, 0.58],
+        [hi, 0.78],
+      ],
+      shade: true,
+    };
+  }
+  return {
+    colorPoints: [
+      [lo, 0, 0, 0],
+      [hi, 1, 1, 1],
+    ],
+    opacityPoints: [
+      [lo, 0],
+      [hi, 0.7],
+    ],
+    shade: false,
+  };
+}
+
+export function obliqueNormalFromDegrees(
+  degrees: number,
+): [number, number, number] {
+  const clamped = Number.isFinite(degrees)
+    ? Math.max(-85, Math.min(85, degrees))
+    : 0;
+  const rad = (clamped * Math.PI) / 180;
+  return [Math.sin(rad), 0, Math.cos(rad)];
+}
+
+export function crosshairRatios(
+  bounds: [number, number][],
+  indices: number[],
+): [number, number, number] {
+  return [0, 1, 2].map((axis) => {
+    const [lo, hi] = bounds[axis] ?? [0, 1];
+    const span = hi - lo;
+    if (!Number.isFinite(span) || span <= 0) return 0.5;
+    const raw = (indices[axis] - lo) / span;
+    return Math.max(0.02, Math.min(0.98, raw));
+  }) as [number, number, number];
+}
+
+// Exact match with Python vtk_handoff.vtk_index_to_world:
+// (i_vtk, j_vtk, k_vtk) = (col x, row y, slice k) -> DICOM LPS (X, Y, Z) mm
+export function vtkIndexToWorld(
+  data: VtkImagePayload,
+  i: number,
+  j: number,
+  k: number,
+): [number, number, number] {
+  const [ox, oy, oz] = data.origin;
+  const [sx, sy, sz] = data.spacing;
+  const d = data.direction;
+  return [
+    ox + d[0] * i * sx + d[3] * j * sy + d[6] * k * sz,
+    oy + d[1] * i * sx + d[4] * j * sy + d[7] * k * sz,
+    oz + d[2] * i * sx + d[5] * j * sy + d[8] * k * sz,
+  ];
+}
+
+export type Projected3DOverlays = {
+  pointCoords: Float32Array;
+  pointVerts: Uint32Array;
+  lineCoords: Float32Array;
+  lineCells: Uint32Array;
+  overlayCount: number;
+};
+
+export function projectFrameOverlaysTo3D(
+  payload: VtkImagePayload,
+  frames?: Record<number, FrameDraft>,
+): Projected3DOverlays {
+  const pointList: number[] = [];
+  const linePoints: number[] = [];
+  const lineCells: number[] = [];
+  let lineVertexOffset = 0;
+  let overlayCount = 0;
+
+  if (!frames) {
+    return {
+      pointCoords: new Float32Array(0),
+      pointVerts: new Uint32Array(0),
+      lineCoords: new Float32Array(0),
+      lineCells: new Uint32Array(0),
+      overlayCount: 0,
+    };
+  }
+
+  const maxK = Math.max(0, payload.dimensions[2] - 1);
+  const pushPolyline = (pts: [number, number][], k: number, closed = false) => {
+    if (pts.length < 2) return;
+    const count = closed ? pts.length + 1 : pts.length;
+    lineCells.push(count);
+    for (let idx = 0; idx < pts.length; idx++) {
+      const [wx, wy, wz] = vtkIndexToWorld(payload, pts[idx][0], pts[idx][1], k);
+      linePoints.push(wx, wy, wz);
+      lineCells.push(lineVertexOffset + idx);
+    }
+    if (closed) lineCells.push(lineVertexOffset);
+    lineVertexOffset += pts.length;
+  };
+  const pushMarker = (pt: [number, number], k: number) => {
+    const [wx, wy, wz] = vtkIndexToWorld(payload, pt[0], pt[1], k);
+    pointList.push(wx, wy, wz);
+  };
+
+  for (const [key, f] of Object.entries(frames)) {
+    const rawK = Number.isInteger(f.ref?.frame_index) ? f.ref.frame_index : Number(key);
+    if (!Number.isFinite(rawK)) continue;
+    const k = Math.max(0, Math.min(maxK, rawK));
+
+    for (const a of f.annotations || []) {
+      overlayCount++;
+      if (a.kind === "line") {
+        pushPolyline(a.points, k, false);
+        pushMarker(a.points[0], k);
+        pushMarker(a.points[1], k);
+      } else if (a.kind === "rectangle") {
+        const [x0, y0, x1, y1] = a.bounds;
+        pushPolyline(
+          [
+            [x0, y0],
+            [x1 - 1, y0],
+            [x1 - 1, y1 - 1],
+            [x0, y1 - 1],
+          ],
+          k,
+          true,
+        );
+      }
+    }
+
+    for (const d of f.drawings || []) {
+      overlayCount++;
+      if (d.kind === "pen" && d.points.length >= 2) {
+        pushPolyline(d.points, k, false);
+      } else if (d.kind === "angle") {
+        pushPolyline(d.points, k, false);
+        pushMarker(d.points[1], k);
+      } else if (d.kind === "note") {
+        pushMarker(d.point, k);
+      } else if (d.kind === "arrow") {
+        pushPolyline(d.points, k, false);
+        pushMarker(d.points[1], k);
+      } else if (d.kind === "cobb" || d.kind === "ctr") {
+        pushPolyline([d.points[0], d.points[1]], k, false);
+        pushPolyline([d.points[2], d.points[3]], k, false);
+      } else if (d.kind === "ellipse") {
+        const [x0, y0, x1, y1] = d.bounds;
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        const rx = Math.max(1, (x1 - x0) / 2);
+        const ry = Math.max(1, (y1 - y0) / 2);
+        const segs = 28;
+        const ring: [number, number][] = [];
+        for (let s = 0; s < segs; s++) {
+          const theta = (s / segs) * Math.PI * 2;
+          ring.push([cx + Math.cos(theta) * rx, cy + Math.sin(theta) * ry]);
+        }
+        pushPolyline(ring, k, true);
+      }
+    }
+  }
+
+  const pointCount = pointList.length / 3;
+  const pointVerts = new Uint32Array(pointCount * 2);
+  for (let i = 0; i < pointCount; i++) {
+    pointVerts[i * 2] = 1;
+    pointVerts[i * 2 + 1] = i;
+  }
+
+  return {
+    pointCoords: new Float32Array(pointList),
+    pointVerts,
+    lineCoords: new Float32Array(linePoints),
+    lineCells: new Uint32Array(lineCells),
+    overlayCount,
+  };
+}

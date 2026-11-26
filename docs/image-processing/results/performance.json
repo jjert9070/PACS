@@ -1,0 +1,263 @@
+{
+  "note": "Synthetic 12-bit CT (bright disc on a dark field). Median of the timed runs; peak memory from a separate tracemalloc run. Values depend on the machine.",
+  "environment": {
+    "system": "Windows",
+    "machine": "AMD64",
+    "python": "3.12.14",
+    "cpu_count": 8,
+    "numpy": "2.2.6",
+    "pydicom": "3.0.1",
+    "repeats": 5,
+    "quick": false
+  },
+  "results": [
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "read_dicom",
+      "median_ms": 4.55,
+      "min_ms": 3.5,
+      "peak_mib": 3.4
+    },
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "apply_auto_window",
+      "median_ms": 4.11,
+      "min_ms": 3.51,
+      "peak_mib": 3.0
+    },
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "line_profile diagonal",
+      "median_ms": 0.24,
+      "min_ms": 0.21,
+      "peak_mib": 0.0
+    },
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "measure_annotation",
+      "median_ms": 0.02,
+      "min_ms": 0.01,
+      "peak_mib": 0.0
+    },
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "compare_roi full",
+      "median_ms": 0.59,
+      "min_ms": 0.55,
+      "peak_mib": 1.1
+    },
+    {
+      "case": "CT 256x256 native",
+      "file_mib": 0.13,
+      "operation": "anonymize_dicom",
+      "median_ms": 11.5,
+      "min_ms": 10.55,
+      "peak_mib": 3.8
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "read_dicom",
+      "median_ms": 12.3,
+      "min_ms": 11.95,
+      "peak_mib": 13.5
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "apply_auto_window",
+      "median_ms": 12.53,
+      "min_ms": 11.79,
+      "peak_mib": 12.0
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "line_profile diagonal",
+      "median_ms": 0.37,
+      "min_ms": 0.35,
+      "peak_mib": 0.1
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "measure_annotation",
+      "median_ms": 0.01,
+      "min_ms": 0.01,
+      "peak_mib": 0.0
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "compare_roi full",
+      "median_ms": 4.68,
+      "min_ms": 4.41,
+      "peak_mib": 4.1
+    },
+    {
+      "case": "CT 512x512 native",
+      "file_mib": 0.5,
+      "operation": "anonymize_dicom",
+      "median_ms": 29.92,
+      "min_ms": 28.7,
+      "peak_mib": 15.1
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "read_dicom",
+      "median_ms": 50.72,
+      "min_ms": 50.05,
+      "peak_mib": 54.0
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "apply_auto_window",
+      "median_ms": 57.39,
+      "min_ms": 54.56,
+      "peak_mib": 48.0
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "line_profile diagonal",
+      "median_ms": 0.74,
+      "min_ms": 0.71,
+      "peak_mib": 0.2
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "measure_annotation",
+      "median_ms": 0.01,
+      "min_ms": 0.01,
+      "peak_mib": 0.0
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "compare_roi full",
+      "median_ms": 25.92,
+      "min_ms": 23.63,
+      "peak_mib": 16.1
+    },
+    {
+      "case": "CT 1024x1024 native",
+      "file_mib": 2.0,
+      "operation": "anonymize_dicom",
+      "median_ms": 118.45,
+      "min_ms": 112.38,
+      "peak_mib": 60.1
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "read_dicom",
+      "median_ms": 212.56,
+      "min_ms": 203.93,
+      "peak_mib": 216.0
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "apply_auto_window",
+      "median_ms": 246.18,
+      "min_ms": 236.95,
+      "peak_mib": 192.0
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "line_profile diagonal",
+      "median_ms": 2.08,
+      "min_ms": 1.5,
+      "peak_mib": 0.4
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "measure_annotation",
+      "median_ms": 0.01,
+      "min_ms": 0.01,
+      "peak_mib": 0.0
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "compare_roi full",
+      "median_ms": 99.23,
+      "min_ms": 97.06,
+      "peak_mib": 64.1
+    },
+    {
+      "case": "CT 2048x2048 native",
+      "file_mib": 8.0,
+      "operation": "anonymize_dicom",
+      "median_ms": 425.2,
+      "min_ms": 414.88,
+      "peak_mib": 240.1
+    },
+    {
+      "case": "CT 512x512 JPEG-LS",
+      "file_mib": 0.02,
+      "operation": "read_dicom",
+      "median_ms": 17.92,
+      "min_ms": 16.62,
+      "peak_mib": 12.5
+    },
+    {
+      "case": "CT 512x512 JPEG 2000 Lossless",
+      "file_mib": 0.02,
+      "operation": "read_dicom",
+      "median_ms": 18.41,
+      "min_ms": 17.08,
+      "peak_mib": 12.5
+    },
+    {
+      "case": "CT 512x512 x 30 frames",
+      "file_mib": 15.0,
+      "operation": "read_dicom_frame (last frame)",
+      "median_ms": 35.38,
+      "min_ms": 35.33,
+      "peak_mib": 27.5
+    },
+    {
+      "case": "volume 64 x 256x256",
+      "file_mib": null,
+      "operation": "build_volume",
+      "median_ms": 18.18,
+      "min_ms": 16.63,
+      "peak_mib": 36.0
+    },
+    {
+      "case": "volume 64 x 256x256",
+      "file_mib": null,
+      "operation": "orthogonal_slice coronal",
+      "median_ms": 0.02,
+      "min_ms": 0.02,
+      "peak_mib": 0.1
+    },
+    {
+      "case": "volume 64 x 256x256",
+      "file_mib": null,
+      "operation": "oblique_slice (same size as a slice)",
+      "median_ms": 12.7,
+      "min_ms": 11.57,
+      "peak_mib": 15.4
+    },
+    {
+      "case": "volume 64 x 256x256",
+      "file_mib": null,
+      "operation": "surface_points (threshold 200 HU)",
+      "median_ms": 39.1,
+      "min_ms": 38.07,
+      "peak_mib": 22.5
+    }
+  ]
+}

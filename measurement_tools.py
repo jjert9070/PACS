@@ -27,6 +27,8 @@ SUPPORTED_FRAME_INDEX = 0
 CT_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.2"
 MR_IMAGE_STORAGE = "1.2.840.10008.5.1.4.1.1.4"
 VERIFIED_SOP_CLASSES = {CT_IMAGE_STORAGE: "CT", MR_IMAGE_STORAGE: "MR"}
+# CT field of view (columns x spacing) may differ from ReconstructionDiameter by at most 1 %.
+RECONSTRUCTION_TOLERANCE = 0.01
 # Projection radiography: spacing is at the detector or estimated; magnification is not known here.
 PROJECTION_SOP_CLASSES = {
     "1.2.840.10008.5.1.4.1.1.1": "CR",
@@ -65,7 +67,28 @@ def _is_positive_finite(value) -> bool:
             and math.isfinite(float(value)) and float(value) > 0)
 
 
-def validate_source_ref(source_ref) -> dict:
+def _check_frame(source_ref: dict, frame_count) -> None:
+    """0 <= frame_index < frame_count (#49 B-D02).
+
+    Without a known frame_count only frame 0 is accepted, which keeps the 2nd-round contract
+    for callers that do not pass the count.
+    """
+    if not _is_int(source_ref["frame_index"]):
+        raise MeasurementInputError("source_mismatch", "frame_index는 정수여야 합니다.")
+    index = int(source_ref["frame_index"])
+    if frame_count is None:
+        if index != SUPPORTED_FRAME_INDEX:
+            raise MeasurementInputError("unsupported_frame",
+                                        "프레임 수를 모르면 첫 프레임(frame_index 0)만 측정할 수 있습니다.")
+        return
+    if not _is_int(frame_count) or int(frame_count) < 1:
+        raise MeasurementInputError("unsupported_frame", "frame_count는 1 이상의 정수여야 합니다.")
+    if not 0 <= index < int(frame_count):
+        raise MeasurementInputError("unsupported_frame",
+                                    f"frame_index {index}은 범위 밖입니다 (0 ≤ frame_index < {int(frame_count)}).")
+
+
+def validate_source_ref(source_ref, frame_count=None) -> dict:
     """Check the shape of a SourceRef. C decides that it belongs to the signed-in user (not done here)."""
     if not isinstance(source_ref, dict) or set(source_ref) != set(SOURCE_REF_FIELDS):
         raise MeasurementInputError("source_mismatch", "원본 참조의 필드가 계약(pacs_source_ref_v1)과 다릅니다.")
@@ -78,10 +101,7 @@ def validate_source_ref(source_ref) -> dict:
         raise MeasurementInputError("source_mismatch", "source_id는 원본 바이트의 소문자 SHA-256 64자리여야 합니다.")
     if source_ref["file_format"] not in FILE_FORMATS:
         raise MeasurementInputError("source_mismatch", "file_format은 DICOM, PNG, JPEG 중 하나여야 합니다.")
-    if not _is_int(source_ref["frame_index"]):
-        raise MeasurementInputError("source_mismatch", "frame_index는 정수여야 합니다.")
-    if int(source_ref["frame_index"]) != SUPPORTED_FRAME_INDEX:
-        raise MeasurementInputError("unsupported_frame", "현재는 첫 프레임(frame_index 0)만 측정할 수 있습니다.")
+    _check_frame(source_ref, frame_count)
     for name in ("width", "height"):
         if not _is_int(source_ref[name]) or int(source_ref[name]) <= 0:
             raise MeasurementInputError("source_mismatch", f"원본 참조의 {name}는 양의 정수여야 합니다.")
@@ -164,13 +184,18 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
     `metadata` is `DicomImport.pixel_geometry` for DICOM, or None. It must not come from user input.
     Missing or unsupported calibration is not an error: the result says unverified or unsupported.
     """
-    source_ref = validate_source_ref(source_ref)
+    trusted_dicom = (isinstance(metadata, dict) and metadata.get("schema") == "b_dicom_pixel_geometry_v1"
+                     and isinstance(source_ref, dict) and source_ref.get("file_format") == "DICOM")
+    # The frame range comes only from B's own metadata, never from the caller. A non-integer
+    # count is left for the type check below (source_mismatch), as in the clinical hardening.
+    trusted_count = metadata.get("frame_count") if trusted_dicom and _is_int(metadata.get("frame_count")) else None
+    source_ref = validate_source_ref(source_ref, trusted_count)
     source_id = source_ref["source_id"]
     if source_ref["file_format"] in ("PNG", "JPEG"):
         return _calibration("unsupported", "raster_has_no_physical_geometry", source_id)
     if metadata is None:
         return _calibration("unverified", "no_calibration_metadata", source_id)
-    if not isinstance(metadata, dict) or metadata.get("schema") != "b_dicom_pixel_geometry_v1":
+    if not trusted_dicom:
         raise MeasurementInputError("source_mismatch", "B가 원본에서 읽은 DICOM 메타데이터가 아닙니다.")
     if metadata.get("source_id") != source_id or metadata.get("file_format") != source_ref["file_format"]:
         raise MeasurementInputError("source_mismatch", "다른 원본의 메타데이터입니다.")
@@ -180,9 +205,16 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
         raise MeasurementInputError("source_mismatch", "메타데이터의 행과 열 크기가 원본 참조와 다릅니다.")
     if not _is_int(frame_count):
         raise MeasurementInputError("source_mismatch", "메타데이터의 프레임 수는 정수여야 합니다.")
-    if int(frame_count) != 1:
-        raise MeasurementInputError("unsupported_frame", "단일 프레임 DICOM만 측정할 수 있습니다.")
+    frame_count = int(frame_count)   # 1 <= frame_index < frame_count was checked above (#49 B-D02)
+    if frame_count > 1 and metadata.get("frame_index") != source_ref["frame_index"]:
+        raise MeasurementInputError("source_mismatch", "메타데이터를 읽은 프레임과 원본 참조의 프레임이 다릅니다.")
     sop_class = metadata.get("sop_class_uid")
+    if frame_count > 1:
+        # Classic CT/MR IODs describe one image plane; per-frame spacing of a multi-frame object
+        # is not established here, so no physical unit is offered (pixel measurement continues).
+        if sop_class in VERIFIED_SOP_CLASSES or sop_class in PROJECTION_SOP_CLASSES:
+            return _calibration("unverified", "multiframe_spacing_not_verified", source_id)
+        return _calibration("unsupported", "sop_class_without_physical_geometry", source_id)
     spacing = metadata.get("pixel_spacing")
     if spacing is None:
         spacing = {}
@@ -201,6 +233,14 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
             # Zero (the standard's single row/column case), negative or malformed spacing: no unit.
             return _calibration("unverified", "pixel_spacing_invalid", source_id)
         row, column = values  # DICOM order: row spacing (vertical) first, column spacing (horizontal) second
+        diameter = metadata.get("reconstruction_diameter_mm")
+        if sop_class == CT_IMAGE_STORAGE and _is_positive_finite(diameter):
+            # #49 B-T03: a resized CT can keep the original PixelSpacing (pydicom's CT_small.dcm: 128 x 0.661 mm
+            # = 84.7 mm against a 338.7 mm reconstruction diameter). The field must match the diameter.
+            field_mm = max(int(columns) * column, int(rows) * row)
+            if abs(field_mm - float(diameter)) > RECONSTRUCTION_TOLERANCE * float(diameter):
+                return _calibration("unverified", "pixel_spacing_inconsistent_with_reconstruction_diameter", source_id)
+            attributes["reconstruction_diameter_mm"] = float(diameter)
         return _calibration("verified", "dicom_image_plane_pixel_spacing", source_id, row, column,
                             "dicom_supported_geometry", attributes)
     if sop_class in PROJECTION_SOP_CLASSES:
@@ -209,9 +249,9 @@ def calibration_from_metadata(source_ref, metadata) -> dict:
     return _calibration("unsupported", "sop_class_without_physical_geometry", source_id)
 
 
-def synthetic_calibration(source_ref, row_spacing_mm, column_spacing_mm) -> dict:
+def synthetic_calibration(source_ref, row_spacing_mm, column_spacing_mm, *, frame_count=None) -> dict:
     """Verified calibration for synthetic test fixtures only. calibration_matches rejects it for real originals."""
-    source_ref = validate_source_ref(source_ref)
+    source_ref = validate_source_ref(source_ref, frame_count)
     if not (_is_positive_finite(row_spacing_mm) and _is_positive_finite(column_spacing_mm)):
         raise MeasurementInputError("source_mismatch", "합성 보정의 간격은 유한한 양수여야 합니다.")
     return _calibration("verified", "synthetic_fixture_for_tests", source_ref["source_id"],
@@ -219,9 +259,13 @@ def synthetic_calibration(source_ref, row_spacing_mm, column_spacing_mm) -> dict
                         {"row_spacing_mm": float(row_spacing_mm), "column_spacing_mm": float(column_spacing_mm)})
 
 
-def measure_annotation(source_ref, geometry, calibration=None) -> dict:
-    """Pixel length or area and, with a verified calibration, the physical value."""
-    source_ref = validate_source_ref(source_ref)
+def measure_annotation(source_ref, geometry, calibration=None, *, frame_count=None) -> dict:
+    """Pixel length or area and, with a verified calibration, the physical value.
+
+    frame_count is the object's NumberOfFrames as read by B (DicomImport.frame_count). Without
+    it only frame 0 is accepted; with it 0 <= frame_index < frame_count (#49 B-D02).
+    """
+    source_ref = validate_source_ref(source_ref, frame_count)
     kind, coordinates = _validate_geometry(source_ref, geometry)
     if calibration is None:
         calibration = _calibration("unverified", "no_calibration", source_ref["source_id"])
@@ -258,10 +302,10 @@ def calibration_matches(source_ref, calibration, metadata) -> bool:
         return False
 
 
-def measurement_matches(source_ref, geometry, calibration, measurement) -> bool:
+def measurement_matches(source_ref, geometry, calibration, measurement, *, frame_count=None) -> bool:
     """For C: recompute with B and compare (numbers with 1e-9 absolute and relative tolerance)."""
     try:
-        expected = measure_annotation(source_ref, geometry, calibration)
+        expected = measure_annotation(source_ref, geometry, calibration, frame_count=frame_count)
     except MeasurementInputError:
         return False
     if not isinstance(measurement, dict) or set(measurement) != set(expected):

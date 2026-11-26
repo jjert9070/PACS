@@ -16,7 +16,16 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
-from dicom_input import DicomImport, DicomReadError, read_dicom, storage_metadata, to_viewer_source
+from dicom_input import (
+    DicomImport,
+    DicomReadError,
+    DicomUnsupportedError,
+    read_dicom,
+    read_dicom_frame,
+    storage_metadata,
+    storage_metadata_multiframe,
+    to_viewer_source,
+)
 from viewer import ViewerSource
 
 # status values
@@ -84,15 +93,16 @@ def _saved_message(retry_recorded: bool) -> str:
 
 
 def register_dicom_file(project_id: str, session, root: Path, selected, series_uid: str,
-                        file_name: str, data: bytes) -> DicomFileResult:
+                        file_name: str, data: bytes, *, allow_multiframe: bool = False) -> DicomFileResult:
     """Decode with B first, then call C's register_dicom_original with the original bytes."""
     from dicom_instance_store import DicomInputError, DicomInstanceConflict, get_dicom_instance
     from dicom_registration import DicomOriginalSavedError, register_dicom_original
     from firebase_client import FirebaseRequestError
     from local_storage import LocalStorageError
 
+    decoder = storage_metadata_multiframe if allow_multiframe else storage_metadata
     try:
-        imported = read_dicom(file_name, data)       # precise B reason before anything is stored
+        imported = read_dicom_frame(file_name, data, 0) if allow_multiframe else read_dicom(file_name, data)
     except DicomReadError as error:
         return DicomFileResult(file_name, REJECTED, BEFORE_SAVE, str(error), error.code)
     try:
@@ -104,7 +114,7 @@ def register_dicom_file(project_id: str, session, root: Path, selected, series_u
                                    _request_code(error), imported.sop_uid)
         existed = False
     try:
-        instance = register_dicom_original(project_id, session, root, selected, series_uid, data, storage_metadata)
+        instance = register_dicom_original(project_id, session, root, selected, series_uid, data, decoder)
     except DicomOriginalSavedError as error:
         return DicomFileResult(file_name, SAVED_NOT_LINKED, AFTER_SAVE, _saved_message(error.retry_recorded),
                                "link_not_confirmed", imported.sop_uid, error.original_key, error.retry_recorded)
@@ -171,15 +181,17 @@ def retry_pending(project_id: str, session, root: Path, sop_uid: str) -> DicomFi
                            instance.metadata.sop_uid, instance.original_key, False, instance)
 
 
-def open_dicom_display(project_id: str, session, root: Path, selected, series_uid: str, sop_uid: str) -> DicomDisplay:
+def open_dicom_display(project_id: str, session, root: Path, selected, series_uid: str, sop_uid: str,
+                       *, frame_index: int | None = None) -> DicomDisplay:
     """Reopen through C (relationship, hash and re-decode checks), then decode for display."""
     from dicom_instance_store import DicomInputError, DicomInstanceConflict, get_dicom_instance, open_dicom_original
     from firebase_client import FirebaseRequestError
     from local_storage import LocalStorageError
 
+    decoder = storage_metadata if frame_index is None else storage_metadata_multiframe
     try:
         stored = get_dicom_instance(project_id, session, sop_uid)
-        data = open_dicom_original(project_id, session, root, selected, series_uid, sop_uid, storage_metadata)
+        data = open_dicom_original(project_id, session, root, selected, series_uid, sop_uid, decoder)
     except FirebaseRequestError as error:
         raise DicomOpenError(_request_code(error), "저장된 DICOM 정보를 조회하지 못했습니다.") from None
     except LocalStorageError as error:
@@ -190,7 +202,16 @@ def open_dicom_display(project_id: str, session, root: Path, selected, series_ui
         raise DicomOpenError("invalid_input", str(error)) from None
     if sha256(data).hexdigest() + ".dcm" != stored.original_key:
         raise DicomOpenError("original_unavailable", "보관한 원본의 해시가 저장 참조와 다릅니다.")
-    imported = read_dicom(sop_uid + ".dcm", data)
+    try:
+        imported = (read_dicom(sop_uid + ".dcm", data) if frame_index is None
+                    else read_dicom_frame(sop_uid + ".dcm", data, frame_index))
+    except DicomUnsupportedError as error:
+        if frame_index is not None and (type(frame_index) is not int or not 0 <= frame_index < stored.metadata.frame_count):
+            raise DicomOpenError("unsupported_frame", str(error)) from None
+        raise DicomOpenError("invalid_input", str(error)) from None
+    except DicomReadError as error:
+        raise DicomOpenError("invalid_input", str(error)) from None
     if imported.sop_uid != sop_uid:
         raise DicomOpenError("link_mismatch", "다시 연 원본의 SOP UID가 요청과 다릅니다.")
-    return DicomDisplay(to_viewer_source(imported), sop_uid, stored.metadata.frame_count, 1, imported)
+    displayable = 1 if frame_index is None else stored.metadata.frame_count
+    return DicomDisplay(to_viewer_source(imported), sop_uid, stored.metadata.frame_count, displayable, imported)

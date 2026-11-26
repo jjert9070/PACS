@@ -136,18 +136,63 @@ def _list(project_id: str, session: Session, kind: str, page_token: str) -> tupl
     return [decode(document, collection, session.uid) for document in documents], next_token
 
 
-def list_patients(project_id: str, session: Session, page_token: str = "") -> tuple[list[PatientIdentity], str]:
-    return _list(project_id, session, "patients", page_token)
+def list_patients(
+    project_id: str, session: Session, page_token: str = "", *,
+    query: str = "", issuer: str = "",
+) -> tuple[list[PatientIdentity], str]:
+    if not isinstance(query, str) or len(query) > 128 or not isinstance(issuer, str) or len(issuer) > 128:
+        raise ValueError("검색어는 128자 이하 문자열이어야 합니다.")
+    items, next_token = _list(project_id, session, "patients", page_token)
+    q = query.strip().casefold()
+    iss = issuer.strip().casefold()
+    if iss:
+        items = [p for p in items if p.issuer.casefold() == iss]
+    if q:
+        items = [p for p in items if q in p.patient_id.casefold() or q in p.issuer.casefold()]
+    return items, next_token
 
 
-def list_studies(project_id: str, session: Session, page_token: str = "") -> tuple[list[StudyIdentity], str]:
-    return _list(project_id, session, "studies", page_token)
+def list_studies(
+    project_id: str, session: Session, page_token: str = "", *,
+    query: str = "", patient_id: str = "", issuer: str = "", study_id: str = "",
+) -> tuple[list[StudyIdentity], str]:
+    for val in (query, patient_id, issuer, study_id):
+        if not isinstance(val, str) or len(val) > 128:
+            raise ValueError("검사 검색 필터는 128자 이하 문자열이어야 합니다.")
+    items, next_token = _list(project_id, session, "studies", page_token)
+    q = query.strip().casefold()
+    pid = patient_id.strip().casefold()
+    iss = issuer.strip().casefold()
+    sid = study_id.strip().casefold()
+    if iss:
+        items = [s for s in items if s.patient.issuer.casefold() == iss]
+    if pid:
+        items = [s for s in items if pid in s.patient.patient_id.casefold()]
+    if sid:
+        items = [s for s in items if sid in s.study_id.casefold()]
+    if q:
+        items = [
+            s for s in items
+            if q in s.study_id.casefold()
+            or q in s.patient.patient_id.casefold()
+            or q in s.patient.issuer.casefold()
+        ]
+    return items, next_token
 
 
 def list_patient_studies(
-    project_id: str, session: Session, patient: PatientIdentity, page_token: str = ""
+    project_id: str, session: Session, patient: PatientIdentity, page_token: str = "", *,
+    query: str = "",
 ) -> tuple[list[StudyIdentity], str]:
     from storage_query import query_page
 
+    if not isinstance(query, str) or len(query) > 128:
+        raise ValueError("검색어는 128자 이하 문자열이어야 합니다.")
     get_patient(project_id, session, patient)
-    return query_page(project_id, session, "studies", "patient_key", _patient_key(patient), _decode_study, page_token)
+    items, next_token = query_page(
+        project_id, session, "studies", "patient_key", _patient_key(patient), _decode_study, page_token,
+    )
+    q = query.strip().casefold()
+    if q:
+        items = [s for s in items if q in s.study_id.casefold()]
+    return items, next_token

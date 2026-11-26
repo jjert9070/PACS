@@ -24,19 +24,19 @@
     },
     "unsupported_jpeg_baseline.dcm": {
       "expected": "unsupported",
-      "description": "JPEG Baseline transfer syntax",
+      "description": "JPEG Baseline transfer syntax declared as 16-bit (Baseline holds 8-bit only)",
       "bytes": 876,
       "sha256": "4a5bdb3e1f9d37f2c60c107c126eda2f204959a9bb603e2ba079caffeaa40957"
     },
     "unsupported_multiframe.dcm": {
       "expected": "unsupported",
-      "description": "3 frames",
+      "description": "3 frames (read_dicom rejects; read_dicom_frame reads one frame since #49)",
       "bytes": 394068,
       "sha256": "0901f58dfde0120f90f623398042e59ba330d26f2afc09f78d444a9495aa5c84"
     },
     "unsupported_rgb.dcm": {
-      "expected": "unsupported",
-      "description": "Secondary Capture RGB",
+      "expected": "supported",
+      "description": "Secondary Capture RGB 8-bit (supported since #49 B-D03)",
       "bytes": 3912,
       "sha256": "b76666808e233e043687faa49987751275f9c1fcf1f8e222b17078a626362379"
     },

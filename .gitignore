@@ -8,3 +8,14 @@ __pycache__/
 /firebase-adminsdk*.json
 .idea
 /.local-data/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/*.tsbuildinfo
+/frontend/.env*
+/frontend/coverage/
+/verification/frontend/*/live-dicom/
+/verification/frontend-build-qa.log
+/verification/frontend-format.log
+
+/manuals_local/
+/firebase-debug.log

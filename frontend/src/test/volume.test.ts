@@ -1,0 +1,149 @@
+import { expect, it } from "vitest";
+import {
+  crosshairRatios,
+  decodeVolume,
+  obliqueNormalFromDegrees,
+  projectFrameOverlaysTo3D,
+  volumePresetTransfer,
+  vtkIndexToWorld,
+} from "../volume";
+import { computeAngleDegrees, newFrame } from "../model";
+import type { SourceRef, VtkImagePayload } from "../types";
+const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
+function payload(): VtkImagePayload {
+  const buffer = new ArrayBuffer(32),
+    data = new DataView(buffer);
+  values.forEach((value, i) => data.setFloat32(i * 4, value, true));
+  return {
+    dimensions: [2, 2, 2],
+    spacing: [0.8, 0.5, 2.5],
+    origin: [-10, -20, 10],
+    direction: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    data_range: [-1024, 2048],
+    scalars_dtype: "float32",
+    scalars_length: 8,
+    scalars_b64: btoa(String.fromCharCode(...new Uint8Array(buffer))),
+    derivation: { source: "B" },
+  };
+}
+it("decodes little endian data without transposing the x-fastest B handoff", () => {
+  expect([...decodeVolume(payload())]).toEqual(values);
+});
+it("rejects truncated, nonfinite, incompatible geometry and overlarge payloads before allocation", () => {
+  const source = payload();
+  for (const patch of [
+    { scalars_length: 7 },
+    { scalars_b64: source.scalars_b64.slice(4) },
+    { spacing: [0, 0.5, 2.5] },
+    { direction: [1, 0, 0, 1, 0, 0, 0, 0, 1] },
+    { dimensions: [1024, 1024, 1024], scalars_length: 1024 ** 3 },
+  ])
+    expect(() =>
+      decodeVolume({ ...source, ...patch } as VtkImagePayload),
+    ).toThrow();
+  const raw = new ArrayBuffer(32);
+  new DataView(raw).setFloat32(0, NaN, true);
+  expect(() =>
+    decodeVolume({
+      ...source,
+      scalars_b64: btoa(String.fromCharCode(...new Uint8Array(raw))),
+    }),
+  ).toThrow();
+});
+it("builds shaded CT-Bone and CT-Soft transfer functions and unit oblique normals", () => {
+  const bone = volumePresetTransfer("ct_bone", [-1000, 2000]);
+  const soft = volumePresetTransfer("ct_soft", [-1000, 2000]);
+  expect(bone.shade).toBe(true);
+  expect(soft.shade).toBe(true);
+  expect(bone.colorPoints.length).toBeGreaterThanOrEqual(4);
+  const [nx, ny, nz] = obliqueNormalFromDegrees(30);
+  expect(ny).toBe(0);
+  expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 6);
+  const clamped = obliqueNormalFromDegrees(120);
+  expect(clamped[0]).toBeCloseTo(Math.sin((85 * Math.PI) / 180), 6);
+  const ratios = crosshairRatios(
+    [
+      [-10, 10],
+      [0, 20],
+      [10, 30],
+    ],
+    [0, 10, 20],
+  );
+  expect(ratios).toEqual([0.5, 0.5, 0.5]);
+});
+
+it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coordinates", () => {
+  const p = payload();
+  expect(vtkIndexToWorld(p, 1, 1, 1)).toEqual([-9.2, -19.5, 12.5]);
+  const ref: SourceRef = {
+    schema: "pacs_source_ref_v1",
+    owner_uid: "u",
+    project_id: "p",
+    patient_issuer: "H",
+    patient_id: "P1",
+    study_id: "S1",
+    series_id: "SER1",
+    object_id: "SOP1",
+    source_id: "h",
+    file_format: "DICOM",
+    frame_index: 1,
+    width: 2,
+    height: 2,
+    coordinate_space: "exif_transposed_original_pixels_v1",
+  };
+  const f = newFrame(ref);
+  f.drawings = [
+    { id: "d1", kind: "note", point: [1, 1], text: "병변", color: "#fde047" },
+    {
+      id: "d2",
+      kind: "angle",
+      points: [
+        [1, 0],
+        [0, 0],
+        [0, 1],
+      ],
+      degrees: computeAngleDegrees([1, 0], [0, 0], [0, 1]),
+      color: "#34d399",
+      label: "각도 90°",
+    },
+  ];
+  expect(f.drawings[1].kind === "angle" && f.drawings[1].degrees).toBe(90);
+  const projected = projectFrameOverlaysTo3D(p, { 1: f });
+  expect(projected.overlayCount).toBe(2);
+  expect(projected.pointCoords.length).toBe(6);
+  expect(projected.pointCoords[0]).toBeCloseTo(-9.2, 5);
+  expect(projected.pointCoords[1]).toBeCloseTo(-19.5, 5);
+  expect(projected.pointCoords[2]).toBeCloseTo(12.5, 5);
+  expect(projected.lineCoords.length).toBe(9);
+});
+
+import { computeCobbDegrees, computeCtrRatio } from "../model";
+import { hangingProtocolFor } from "../clinicalTools";
+
+it("computes Cobb angle, cardiothoracic ratio (CTR), and Hanging Protocol rules", () => {
+  expect(computeCobbDegrees([0, 0], [10, 0], [0, 0], [0, 10])).toBe(90);
+  expect(computeCobbDegrees([0, 0], [10, 0], [0, 5], [10, 5])).toBe(0);
+  const ctr = computeCtrRatio([100, 200], [220, 200], [50, 200], [300, 200]);
+  expect(ctr.heartPx).toBe(120);
+  expect(ctr.thoraxPx).toBe(250);
+  expect(ctr.ratio).toBe(0.48);
+  const hpCt = hangingProtocolFor("CT", true);
+  expect(hpCt.layout).toBe("1x2");
+  expect(hpCt.presetIndex).toBe(0);
+  const hpCr = hangingProtocolFor("CR", false);
+  expect(hpCr.layout).toBe("1x1");
+  expect(hpCr.presetIndex).toBe(1);
+});
+
+import { safeRandomHex32, sha256PureJsHex } from "../cryptoCompat";
+
+it("computes exact FIPS 180-4 SHA-256 and 32-hex IDs without crypto.subtle", () => {
+  const enc = new TextEncoder();
+  expect(sha256PureJsHex(enc.encode("").buffer)).toBe(
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  );
+  expect(sha256PureJsHex(enc.encode("abc").buffer)).toBe(
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  expect(safeRandomHex32()).toMatch(/^[0-9a-f]{32}$/);
+});

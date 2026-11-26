@@ -113,7 +113,7 @@ def load_image(name: str, data: bytes) -> ViewerSource:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(data)) as opened:
+            with Image.open(BytesIO(data), formats=(expected,)) as opened:
                 if opened.format != expected:
                     raise ViewerInputError("파일 확장자와 실제 영상 형식이 다릅니다.")
                 if opened.width * opened.height > MAX_PIXELS:

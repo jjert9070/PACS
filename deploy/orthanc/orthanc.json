@@ -1,0 +1,24 @@
+{
+  "Name": "PACS-Orthanc-Archive",
+  "HttpServerEnabled": true,
+  "HttpPort": 8042,
+  "DicomServerEnabled": true,
+  "DicomAet": "PACS_ORTHANC",
+  "DicomPort": 4242,
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {
+    "pacs_service": "CHANGE_ME_STRONG_SECRET"
+  },
+  "DicomWeb": {
+    "Enable": true,
+    "Root": "/dicom-web/",
+    "EnableWado": true,
+    "WadoRoot": "/wado",
+    "Ssl": false,
+    "QidoCaseSensitive": false,
+    "Servers": {}
+  },
+  "StorageCompression": false,
+  "MaximumStorageSize": 0
+}

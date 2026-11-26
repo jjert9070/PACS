@@ -299,5 +299,144 @@ service cloud.firestore {
         && request.resource.data.created_at == request.time;
       // Drafts are immutable in the first milestone; no update or delete permission.
     }
+    match /users/{uid}/reports/{reportId} {
+      function ownsReport() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validReport(d) {
+        let fields = ['owner_uid', 'report_id', 'operation_id', 'study_id',
+                      'study_key', 'revision', 'request_hash', 'snapshot_json',
+                      'source_ref_json', 'saved_at'];
+        return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.report_id == reportId
+          && reportId.matches('^[0-9a-f]{32}$')
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.study_id is string && d.study_id.size() > 0 && d.study_id.size() <= 128
+          && d.study_key is string && d.study_key.matches('^[0-9a-f]{64}$')
+          && d.revision is int && d.revision > 0
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.snapshot_json is string && d.snapshot_json.size() > 0 && d.snapshot_json.size() <= 60000
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/reports/$(reportId)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get, list: if ownsReport();
+      allow create: if ownsReport() && validReport(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsReport() && validReport(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.study_id == resource.data.study_id
+        && request.resource.data.study_key == resource.data.study_key
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && request.resource.data.operation_id != resource.data.operation_id
+        && pairedVersion(request.resource.data);
+      // Reports are never deleted; revisions preserve immutable snapshots.
+      match /versions/{operationId} {
+        allow get, list: if ownsReport();
+        allow create: if ownsReport() && validReport(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/reports/$(reportId)).data
+            == request.resource.data;
+        // No update or delete: report version snapshots remain immutable.
+      }
+    }
+    match /users/{uid}/audit_logs/{eventId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validAuditLog(d) {
+        let fields = ['owner_uid', 'event_id', 'actor_uid', 'action',
+                      'target_type', 'target_id', 'outcome', 'reason',
+                      'occurred_at', 'details_json', 'saved_at'];
+        return eventId.matches('^[0-9a-f]{32}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.event_id == eventId && d.actor_uid == uid
+          && d.action in ['view', 'register', 'conflict', 'edit', 'report_save',
+                          'report_export', 'anonymize_export', 'hold_resolve',
+                          'access_denied', 'role_change']
+          && d.target_type is string && d.target_type.size() > 0 && d.target_type.size() <= 64
+          && d.target_id is string && d.target_id.size() > 0 && d.target_id.size() <= 128
+          && d.outcome in ['success', 'denied', 'conflict', 'failed']
+          && d.reason is string && d.reason.size() <= 256
+          && d.occurred_at is string && d.occurred_at.size() > 0 && d.occurred_at.size() <= 64
+          && d.details_json is string && d.details_json.size() <= 8192
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validAuditLog(request.resource.data);
+      // Append-only immutable audit trail: no update or delete permission.
+    }
+    match /users/{uid}/hold_resolutions/{resolutionId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validHoldResolution(d) {
+        let fields = ['owner_uid', 'resolution_id', 'hold_key', 'sop_uid',
+                      'action', 'reason', 'before_json', 'after_json',
+                      'actor_uid', 'saved_at'];
+        return resolutionId.matches('^[0-9a-f]{32}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.resolution_id == resolutionId && d.actor_uid == uid
+          && d.hold_key is string && d.hold_key.matches('^[0-9a-f]{64}$')
+          && validDicomUid(d.sop_uid)
+          && d.action in ['approve', 'reassign']
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+          && d.reason.matches('.*[^\\s].*')
+          && d.before_json is string && d.before_json.size() > 0 && d.before_json.size() <= 16384
+          && d.after_json is string && d.after_json.size() > 0 && d.after_json.size() <= 16384
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validHoldResolution(request.resource.data);
+      // Immutable correction history: no update or delete permission.
+    }
+    match /users/{uid}/role_assignments/{targetUid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function isAdminOwner() {
+        return request.auth != null && request.auth.uid == uid
+          && 'role' in request.auth.token && request.auth.token.role == 'admin';
+      }
+      function validRoleAssignment(d) {
+        let fields = ['owner_uid', 'target_uid', 'role', 'updated_by', 'reason', 'saved_at'];
+        return targetUid.size() > 0 && targetUid.size() <= 128
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.target_uid == targetUid && d.updated_by == request.auth.uid
+          && d.role in ['viewer', 'reviewer', 'admin']
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 256
+          && d.reason.matches('.*[^\\s].*')
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create, update: if isAdminOwner() && targetUid != request.auth.uid
+        && validRoleAssignment(request.resource.data);
+      // Role assignments are admin-managed without self-escalation; no delete permission.
+    }
+    match /users/{uid}/viewer_overlays/{overlayKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validOverlay(d) {
+        let fields = ['owner_uid', 'overlay_key', 'source_ref_json',
+                      'drawings_json', 'key_image', 'updated_at'];
+        return overlayKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.overlay_key == overlayKey
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.drawings_json is string && d.drawings_json.size() >= 2 && d.drawings_json.size() <= 60000
+          && d.key_image is bool
+          && d.updated_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validOverlay(request.resource.data);
+      allow update: if isOwner() && validOverlay(request.resource.data)
+        && request.resource.data.source_ref_json == resource.data.source_ref_json;
+      // No delete permission; updates can clear drawings_json to '[]' and key_image to false.
+    }
   }
 }

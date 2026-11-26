@@ -1,0 +1,38 @@
+{
+  "base_url": "http://s.jedutools.io:20203/api/v1",
+  "synthetic": true,
+  "checks": {
+    "firebase_login": true,
+    "server_role": "viewer",
+    "role_lookup_http": 200,
+    "orthanc_ready": true,
+    "firestore_create": true,
+    "stow_wado_c_import_count": 55,
+    "instance_pages": 2,
+    "raw_sha256_roundtrip": true,
+    "canonical_frame_context": true,
+    "measurement_physical": 3.124099870362662,
+    "profile_unit": "HU",
+    "roi_processing_save_restore": true,
+    "report_saved_reused_revision_conflict_pdf": true,
+    "vtk_slice_count": 55,
+    "vtk_dimensions": [
+      160,
+      128,
+      55
+    ],
+    "surface_points": 37906,
+    "last_slice_fallback": true,
+    "anonymize_visual_review": "false",
+    "anonymize_original_unchanged_audited": true,
+    "pending_holds_and_resolutions_separate": true
+  },
+  "failure": null,
+  "patient_id": "A-WEB-QA-20261124-2d2fd295",
+  "issuer": "PACS-A-WEB-QA",
+  "study_id": "2.25.168295604383833350389389254879215449495",
+  "series_id": "2.25.181719252019482172567852457427471124641",
+  "sop_uid": "2.25.290724423436372326581236373106384932330",
+  "review_id": "3ba762d1494a40c8bf1182c5bdd6ee58",
+  "report_id": "a48c071aa0e5450c962a0b61b0a8daaa"
+}

@@ -15,8 +15,9 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
                decode, page_token: str = "") -> tuple[list, str]:
     if (kind, field) not in {("studies", "patient_key"), ("series", "study_key"),
                             ("study_images", "study_key"), ("study_images", "series_key"),
-                            ("dicom_instances", "series_key")}:
+                            ("dicom_instances", "series_key"), ("reports", "study_key")}:
         raise ValueError("지원하지 않는 목록 조회입니다.")
+    key_pattern = r"[0-9a-f]{32}" if kind == "reports" else r"[0-9a-f]{64}"
     collection = _collection_for(project_id, session, kind)
     if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
         raise ValueError("조회 대상 식별자가 올바르지 않습니다.")
@@ -39,7 +40,7 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
         try:
             cursor = json.loads(base64.b64decode(page_token, altchars=b"-_", validate=True))
             if (not isinstance(cursor, list) or len(cursor) != 4 or cursor[:3] != binding
-                    or not isinstance(cursor[3], str) or not re.fullmatch(r"[0-9a-f]{64}", cursor[3])):
+                    or not isinstance(cursor[3], str) or not re.fullmatch(key_pattern, cursor[3])):
                 raise ValueError()
         except (ValueError, TypeError, binascii.Error, UnicodeError):
             raise ValueError("선택한 목록과 페이지 정보가 일치하지 않습니다.") from None
@@ -66,7 +67,7 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
         if not isinstance(doc, dict) or not isinstance(doc.get("name"), str) or not isinstance(doc.get("fields"), dict):
             raise FirebaseRequestError()
         key = doc["name"].removeprefix(collection + "/")
-        if doc["name"] != collection + "/" + key or not re.fullmatch(r"[0-9a-f]{64}", key):
+        if doc["name"] != collection + "/" + key or not re.fullmatch(key_pattern, key):
             raise FirebaseRequestError()
     documents = [row["document"] for row in rows if "document" in row]
     if len(documents) > 51:

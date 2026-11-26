@@ -1,10 +1,23 @@
 """Validate annotations against the checked original and trusted B calculations."""
 
 from copy import deepcopy
+import inspect
 import json
 import re
 
 from roi import validate_roi
+
+
+def _measure_with_frame_count(measure_annotation, source_ref, geometry, calibration, metadata):
+    frame_count = metadata.get("frame_count") if isinstance(metadata, dict) else None
+    if type(frame_count) is int and frame_count >= 1:
+        try:
+            params = inspect.signature(measure_annotation).parameters
+            if "frame_count" in params:
+                return measure_annotation(source_ref, geometry, calibration, frame_count=frame_count)
+        except (TypeError, ValueError):
+            pass
+    return measure_annotation(source_ref, geometry, calibration)
 
 
 def validate_annotations(source_ref, annotations, calibration_from_metadata, measure_annotation, metadata):
@@ -46,8 +59,11 @@ def validate_annotations(source_ref, annotations, calibration_from_metadata, mea
                 raise ValueError("사각형 주석 좌표는 정수 경계 네 개여야 합니다.")
             validate_roi(geometry, (source_ref["width"], source_ref["height"]))
         calibration = calibration_from_metadata(deepcopy(source_ref), deepcopy(metadata))
-        measurement = measure_annotation(deepcopy(source_ref), {"kind": item["kind"], geometry_key: deepcopy(geometry)},
-                                         deepcopy(calibration))
+        measurement = _measure_with_frame_count(
+            measure_annotation, deepcopy(source_ref),
+            {"kind": item["kind"], geometry_key: deepcopy(geometry)},
+            deepcopy(calibration), metadata,
+        )
         try:
             submitted = json.dumps([item["calibration"], item["measurement"]], sort_keys=True, allow_nan=False)
             trusted = json.dumps([calibration, measurement], sort_keys=True, allow_nan=False)

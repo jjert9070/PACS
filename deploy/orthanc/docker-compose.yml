@@ -1,0 +1,17 @@
+# Phase 2: Orthanc DICOM Archive + DICOMweb (bound to localhost only; FastAPI enforces Firebase Auth)
+services:
+  orthanc:
+    image: orthancteam/orthanc:24.11.0
+    container_name: pacs-orthanc
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8042:8042"
+      - "127.0.0.1:4242:4242"
+    volumes:
+      - ./orthanc.json:/etc/orthanc/orthanc.json:ro
+      - orthanc_db:/var/lib/orthanc/db
+    environment:
+      - ORTHANC__AUTHENTICATION_ENABLED=true
+
+volumes:
+  orthanc_db:

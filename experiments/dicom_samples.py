@@ -82,6 +82,8 @@ def _write(ds: Dataset, transfer_syntax: str) -> bytes:
     ds.file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
     ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
     ds.file_meta.TransferSyntaxUID = transfer_syntax
+    # Keep the checked-in synthetic DICOM bytes stable across pydicom upgrades.
+    ds.file_meta.ImplementationVersionName = "PYDICOM 3.0.1"
     stream = BytesIO()
     dcmwrite(stream, ds, enforce_file_format=True)
     return stream.getvalue()
@@ -193,9 +195,12 @@ SAMPLES = {
                        "MR, 192×160 (non-square), 12-bit unsigned, no window (min–max), Implicit VR LE"),
     "cr_monochrome1.dcm": ("supported", cr_monochrome1,
                            "CR, 128×96, 8-bit MONOCHROME1 (inverted display), other patient with same name"),
-    "unsupported_jpeg_baseline.dcm": ("unsupported", compressed_jpeg, "JPEG Baseline transfer syntax"),
-    "unsupported_multiframe.dcm": ("unsupported", multiframe, "3 frames"),
-    "unsupported_rgb.dcm": ("unsupported", color_rgb, "Secondary Capture RGB"),
+    "unsupported_jpeg_baseline.dcm": ("unsupported", compressed_jpeg,
+                                      "JPEG Baseline transfer syntax declared as 16-bit (Baseline holds 8-bit only)"),
+    "unsupported_multiframe.dcm": ("unsupported", multiframe,
+                                   "3 frames (read_dicom rejects; read_dicom_frame reads one frame since #49)"),
+    # Name kept for existing references; 8-bit RGB is supported since #49 B-D03.
+    "unsupported_rgb.dcm": ("supported", color_rgb, "Secondary Capture RGB 8-bit (supported since #49 B-D03)"),
     "missing_issuer.dcm": ("missing_tag", lambda: without("IssuerOfPatientID"), "IssuerOfPatientID removed"),
     "truncated.dcm": ("corrupt", truncated, "first 60% of ct_phantom.dcm"),
 }

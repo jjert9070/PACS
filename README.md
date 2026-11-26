@@ -98,3 +98,10 @@ lake build
 - [Streamlit 공식 문서](https://docs.streamlit.io/get-started/fundamentals/main-concepts)
 - [Firebase Authentication REST API](https://firebase.google.com/docs/reference/rest/auth#section-sign-in-email-password)
 - [Cloud Firestore REST API와 보안 규칙](https://firebase.google.com/docs/firestore/use-rest-api)
+
+## A React 웹 프론트엔드 (3차, 검토 중)
+
+`frontend/`에 React + TypeScript + Cornerstone3D + VTK.js 웹 앱을 추가했습니다.
+실행·API 연결 범위와 잔여 작업은 [frontend/README.md](frontend/README.md),
+검증 근거는 [verification/frontend/20261124](verification/frontend/20261124)를 확인하세요.
+기존 Streamlit, B/C 모듈과 Firestore 규칙은 이 프론트엔드 변경으로 수정되지 않습니다.
