@@ -2515,10 +2515,28 @@ dialog > header button {
   z-index: 200;
 }
 
+.menu-bar {
+  position: relative;
+  z-index: 120;
+}
+
 .ribbon,
 .tool-flyout {
   position: relative;
   z-index: 90;
+}
+
+dialog,
+input[type="datetime-local"],
+input[type="date"] {
+  color-scheme: dark;
+}
+
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.92);
+  opacity: 0.95;
+  cursor: pointer;
 }
 
 .flyout-panel {
