@@ -3245,7 +3245,9 @@ export default function App() {
                             key={`draw-${frameIndex}-${d.id}`}
                           >
                             <button
-                              className="full"
+                              type="button"
+                              className="drawing-row-main"
+                              title={formatDrawingLabel(d)}
                               onClick={() => {
                                 setMode("stack");
                                 if (pane && pane.frame !== frameIndex)
@@ -3263,12 +3265,47 @@ export default function App() {
                                 );
                               }}
                             >
-                              [Im {frameIndex + 1}]{" "}
+                              <span className="drawing-row-im">Im {frameIndex + 1}</span>
                               <span
                                 className="record-color-dot"
                                 style={{ backgroundColor: d.color }}
-                              />{" "}
-                              {formatDrawingLabel(d)} (화면 주석)
+                              />
+                              <span className="drawing-row-text">
+                                {formatDrawingLabel(d)}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="drawing-row-del"
+                              aria-label={`${formatDrawingLabel(d)} 삭제`}
+                              title="삭제"
+                              onClick={() => {
+                                if (pane && pane.frame !== frameIndex) {
+                                  const targetRef = makeRef(
+                                    pane.source,
+                                    session.uid,
+                                    __PACS_PROJECT_ID__,
+                                    frameIndex,
+                                  );
+                                  const targetFrame = pane.frames[frameIndex];
+                                  const nextDrawings = (
+                                    targetFrame?.drawings || []
+                                  ).filter((item) => item.id !== d.id);
+                                  updateFrame(refKey(targetRef), (f) => ({
+                                    ...f,
+                                    drawings: nextDrawings,
+                                  }));
+                                  void syncOverlaysToCloud(
+                                    targetRef,
+                                    nextDrawings,
+                                    Boolean(targetFrame?.keyImage),
+                                  );
+                                } else {
+                                  eraseById(d.id);
+                                }
+                              }}
+                            >
+                              ×
                             </button>
                           </article>
                         ))}
