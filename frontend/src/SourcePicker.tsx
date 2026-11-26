@@ -59,13 +59,17 @@ export function PaneSourcePicker({
       controller.abort();
     };
   }, [identity, api]);
+  const sourceSeries = source?.series.series_id;
+  const previousSourceSeries = useRef(sourceSeries);
   useEffect(() => {
-    if (source?.series.series_id) {
-      setSelected(source.series.series_id);
+    if (sourceSeries === previousSourceSeries.current) return;
+    previousSourceSeries.current = sourceSeries;
+    if (sourceSeries && sourceSeries !== selected) {
+      setSelected(sourceSeries);
       setTokens([""]);
       setPage(0);
     }
-  }, [source?.series.series_id]);
+  }, [sourceSeries, selected]);
   useEffect(() => {
     if (!selected) {
       setInstances([]);

@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 from copy import deepcopy
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 import time
@@ -133,6 +134,7 @@ class FastApiBackendTests(unittest.TestCase):
         )
         self.assertEqual(r_raw.status_code, 200)
         self.assertEqual(r_raw.headers["content-type"], "application/dicom")
+        self.assertEqual(r_raw.headers["x-pacs-source-sha256"], sha256(raw_mf).hexdigest())
         self.assertEqual(r_raw.content, raw_mf)
 
         # 4) Fetch frame 2 display PNG with auto windowing

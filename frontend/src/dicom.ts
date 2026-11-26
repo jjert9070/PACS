@@ -13,8 +13,8 @@ export async function readSource(
     throw new Error("원본 크기가 지원 범위를 벗어났습니다.");
   const buffer = await blob.arrayBuffer();
   const hash = await sha256Hex(buffer);
-  if (expectedHash && expectedHash !== hash)
-    throw new Error("서버의 원본 해시와 수신한 DICOM이 다릅니다.");
+  if (instance.original_key !== hash + ".dcm" || (expectedHash != null && expectedHash !== hash))
+    throw new Error("등록된 원본 해시와 수신한 DICOM이 다릅니다.");
   let ds;
   try {
     ds = dicomParser.parseDicom(new Uint8Array(buffer), {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from copy import deepcopy
 from dataclasses import asdict
+from hashlib import sha256
 from io import BytesIO
 from typing import Callable
 
@@ -394,7 +395,10 @@ def create_app(
             return Response(
                 content=raw,
                 media_type="application/dicom",
-                headers={"Content-Disposition": f'inline; filename="{sop_uid}.dcm"'},
+                headers={
+                    "Content-Disposition": f'inline; filename="{sop_uid}.dcm"',
+                    "X-PACS-Source-SHA256": sha256(raw).hexdigest(),
+                },
             )
         except Exception as error:
             raise _http_from_error(error) from None

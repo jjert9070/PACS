@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { PaneSourcePicker } from "../SourcePicker";
 import { ApiClient } from "../api";
+import type { DicomSource } from "../types";
 const study = { study_id: "s1", issuer: "H1", patient_id: "synthetic" };
 const series = (id: string) => ({
   study_id: "s1",
@@ -27,10 +28,11 @@ function mount() {
     id_token: "memory",
   });
   const onOpen = vi.fn();
-  render(
-    <PaneSourcePicker api={api} study={study} index={1} onOpen={onOpen} />,
+  const picker = (source?: DicomSource) => (
+    <PaneSourcePicker api={api} study={study} index={1} onOpen={onOpen} source={source} />
   );
-  return { onOpen, user: userEvent.setup() };
+  const view = render(picker());
+  return { onOpen, showSource: (source: DicomSource) => view.rerender(picker(source)), user: userEvent.setup() };
 }
 it("resets paging when changing series and opens only the selected instance", async () => {
   const paths: string[] = [];
@@ -64,6 +66,31 @@ it("resets paging when changing series and opens only the selected instance", as
       .every((x) => !x.includes("a-next")),
   ).toBe(true);
 });
+it("keeps the second page and its selected original when it opens", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const path = String(input);
+    if (path.includes("/a/instances")) {
+      const second = path.includes("page_token");
+      return json({
+        instances: [instance(second ? "a2" : "a1")],
+        next_page_token: second ? "" : "a-next",
+      });
+    }
+    return json({ series: [series("a")] });
+  });
+  const { onOpen, showSource, user } = mount();
+  await screen.findByRole("option", { name: "CT · HEAD · …a" });
+  await user.selectOptions(screen.getByLabelText("영상 2 시리즈"), "a");
+  await screen.findByRole("option", { name: /a1/ });
+  await user.click(screen.getByRole("button", { name: "영상 2 다음 원본 페이지" }));
+  await screen.findByRole("option", { name: /51.*a2/ });
+  await user.selectOptions(screen.getByLabelText("영상 2 원본"), "a2");
+  expect(onOpen).toHaveBeenCalledWith(series("a"), instance("a2"));
+  showSource({ series: series("a"), instance: instance("a2") } as DicomSource);
+  expect(screen.getByLabelText("영상 2 원본")).toHaveValue("a2");
+  expect(screen.getByRole("button", { name: "영상 2 이전 원본 페이지" })).toBeEnabled();
+});
+
 it("ignores the old series response after switching to another series", async () => {
   let finish!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
