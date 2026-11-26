@@ -1,6 +1,38 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Dialog } from "./Dialog";
 import { frameDirty } from "./model";
 import type { FrameDraft, ReportSnapshot, ReportState } from "./types";
+
+export function ReportTemplatePreview() {
+  return (
+    <section aria-label="보고서 양식 미리보기" className="report-panel">
+      <h2>보고서 양식</h2>
+      <p>
+        검사를 선택하면 환자·검사 정보와 대표 프레임을 연결해 작성할 수
+        있습니다.
+      </p>
+      <dl>
+        <dt>환자 / 검사</dt>
+        <dd>선택 전</dd>
+        <dt>대표 프레임</dt>
+        <dd>선택 전</dd>
+      </dl>
+      <label>
+        소견 양식
+        <textarea
+          readOnly
+          rows={4}
+          value={"검사 범위:\n비교 검사:\n관찰 소견:"}
+        />
+      </label>
+      <label>
+        결론 양식
+        <textarea readOnly rows={3} value={"종합 소견:\n추가 확인 사항:"} />
+      </label>
+      <p>양식 미리보기는 저장되지 않습니다.</p>
+    </section>
+  );
+}
 
 export function ReportPanel({
   frame,
@@ -30,6 +62,10 @@ export function ReportPanel({
     [template, setTemplate] = useState(""),
     [pinnedFrame, setPinnedFrame] = useState<number | null>(null);
   const report = frame.report;
+  const [conflictOpen, setConflictOpen] = useState(false);
+  useEffect(() => {
+    setConflictOpen(!!report.latest);
+  }, [report.latest]);
   const currentIm = frame.ref.frame_index + 1;
   return (
     <section className="report-panel" aria-label="판독 보고서">
@@ -126,10 +162,53 @@ export function ReportPanel({
             <summary>서버 최신 내용</summary>
             <pre>{report.latest.note}</pre>
           </details>
-          <button onClick={onRebase}>
-            최신 버전 기준으로 내 초안 다시 준비
+          {!conflictOpen && (
+            <button onClick={onRebase}>
+              최신 버전 기준으로 내 초안 다시 준비
+            </button>
+          )}
+          <button onClick={() => setConflictOpen(true)}>
+            내 초안과 최신 내용 비교
           </button>
         </div>
+      )}
+      {report.latest && conflictOpen && (
+        <Dialog
+          title="보고서 저장 충돌"
+          wide
+          onClose={() => setConflictOpen(false)}
+        >
+          <p>
+            서버 Rev {report.latest.revision}과 작성 중인 내용을 확인하세요.
+            초안은 덮어쓰지 않았습니다.
+          </p>
+          <div className="report-conflict-columns">
+            <section>
+              <h3>작성 중인 내용</h3>
+              <label>
+                작성 중 소견
+                <textarea readOnly rows={5} value={report.findings} />
+              </label>
+              <label>
+                작성 중 결론
+                <textarea readOnly rows={3} value={report.impression} />
+              </label>
+            </section>
+            <section>
+              <h3>서버에 저장된 내용</h3>
+              <pre>{report.latest.note}</pre>
+            </section>
+          </div>
+          <button onClick={() => setConflictOpen(false)}>초안 계속 편집</button>
+          <button
+            onClick={() => {
+              setConflictOpen(false);
+              onRebase();
+            }}
+          >
+            최신 버전 기준으로 내 초안 다시 준비
+          </button>
+        </Dialog>
       )}
       <div className="actions">
         <button
@@ -170,6 +249,10 @@ export function ReportPanel({
                 {snapshot.source_ref.frame_index + 1}
               </strong>
               <small>{snapshot.saved_at}</small>
+              <small>
+                시리즈 …{snapshot.source_ref.series_id.slice(-8)} · 원본 …
+                {snapshot.source_ref.object_id.slice(-8)}
+              </small>
               <div className="actions">
                 <button onClick={() => onLoad(snapshot)}>해당 버전 열기</button>
                 <button onClick={() => onPdf(snapshot)}>PDF</button>

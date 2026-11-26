@@ -26,9 +26,21 @@ vi.mock("../dicom", () => ({
 }));
 vi.mock("../Viewport", () => ({
   clearViewerMemory: vi.fn(),
-  ViewportGroup: ({ pane, onFrame }: any) => (
+  ViewportGroup: ({ pane, onFrame, onView }: any) => (
     <section aria-label="시험 뷰포트">
       <p>시험 프레임 {pane.frame + 1}</p>
+      <button
+        onClick={() =>
+          onView({
+            ...pane.frames[pane.frame].view,
+            center: 100,
+            width: 800,
+            turns: 1,
+          })
+        }
+      >
+        시험 보기 변경
+      </button>
       <button onClick={() => onFrame(0)}>시험 프레임 1로</button>
       <button onClick={() => onFrame(1)}>시험 프레임 2로</button>
     </section>
@@ -48,7 +60,7 @@ const study = {
   study_id: "study-1",
 };
 let head: ReportSnapshot | null,
-  saveMode: "ok" | "fail" | "conflict",
+  saveMode: "ok" | "fail" | "conflict" | "missing",
   saveBodies: any[],
   owner: string,
   expire: boolean;
@@ -137,6 +149,8 @@ beforeEach(() => {
     if (path === "/reports") {
       const body = JSON.parse(String(init?.body));
       saveBodies.push(body);
+      if (saveMode === "missing")
+        return json({ detail: "report module unavailable" }, 404);
       if (saveMode === "fail")
         return json({ detail: { code: "remote_failure" } }, 503);
       if (saveMode === "conflict")
@@ -166,8 +180,36 @@ beforeEach(() => {
         operation_id: body.operation_id,
       });
     }
+    if (path === "/reports/list")
+      return json({
+        status: "ok",
+        code: "ok",
+        reports: head ? [head] : [],
+        next_page_token: "",
+      });
     if (path.endsWith("/load"))
       return json({ status: "ok", code: "ok", snapshot: head });
+    if (path === "/measurements/evaluate")
+      return json({
+        calibration: { status: "unverified" },
+        measurement: {
+          pixel_value: 10,
+          pixel_unit: "px",
+          physical_value: null,
+          physical_unit: null,
+          calibration_reason: "unknown",
+          method_version: "B-test",
+          calibration_status: "unverified",
+        },
+      });
+    if (path === "/measurements/line-profile")
+      return json({
+        unit: "HU",
+        values: [-100, 0, 50],
+        minimum: -100,
+        maximum: 50,
+        mean: -16.67,
+      });
     if (path === "/audit/events") return json({ events: [] });
     throw new Error("Unexpected test route: " + path);
   });
@@ -181,6 +223,47 @@ async function loginAndOpen() {
   await screen.findByRole("region", { name: "시험 뷰포트" });
   return user;
 }
+it("previews the report form before selecting a study and never saves the preview", async () => {
+  render(<App />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("이메일"), "qa@example.com");
+  await user.type(screen.getByLabelText("비밀번호"), "test-only");
+  await user.click(screen.getByRole("button", { name: "로그인 →" }));
+  await user.click(
+    await screen.findByRole("button", { name: "보고서 양식 미리보기" }),
+  );
+  const modal = screen.getByRole("dialog");
+  expect(within(modal).getByLabelText("소견 양식")).toHaveAttribute("readonly");
+  expect(
+    within(modal).getByText("양식 미리보기는 저장되지 않습니다."),
+  ).toBeVisible();
+  expect(saveBodies).toHaveLength(0);
+});
+it("reopens a stored report and keeps unsaved text when the report service is unavailable", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  await user.type(screen.getByLabelText("소견"), "stored findings");
+  await user.click(screen.getByRole("button", { name: "보고서 저장" }));
+  await screen.findByText("저장됨 Rev 1");
+  await user.click(screen.getByRole("button", { name: "저장 기록 새로고침" }));
+  await user.clear(screen.getByLabelText("소견"));
+  await user.type(screen.getByLabelText("소견"), "local edit");
+  await user.click(
+    await screen.findByRole("button", { name: "해당 버전 열기" }),
+  );
+  await user.click(screen.getByRole("button", { name: "확인 후 계속" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("소견")).toHaveValue("stored findings"),
+  );
+  saveMode = "missing";
+  await user.type(screen.getByLabelText("소견"), " retained");
+  await user.click(screen.getByRole("button", { name: "보고서 저장" }));
+  await screen.findByText("요청한 기록이나 원본이 없습니다.");
+  expect(screen.getByLabelText("소견")).toHaveValue("stored findings retained");
+  expect(
+    screen.getByRole("button", { name: "같은 요청 다시 시도" }),
+  ).toBeEnabled();
+});
 it("keeps different multiframe drafts separate and ignores viewer shortcuts inside text", async () => {
   render(<App />);
   const user = await loginAndOpen();
@@ -234,9 +317,15 @@ it("loads the current head after a 409 without a snapshot, preserving the draft 
   await user.type(screen.getByLabelText("소견"), "my draft");
   await user.click(screen.getByRole("button", { name: "보고서 저장" }));
   await screen.findByText("최신 Rev 2와 비교하세요.");
+  const conflict = await screen.findByRole("dialog", {
+    name: "보고서 저장 충돌",
+  });
+  expect(within(conflict).getByLabelText("작성 중 소견")).toHaveValue(
+    "my draft",
+  );
   expect(screen.getByLabelText("소견")).toHaveValue("my draft");
   await user.click(
-    screen.getByRole("button", {
+    within(conflict).getByRole("button", {
       name: "최신 버전 기준으로 내 초안 다시 준비",
     }),
   );
@@ -253,18 +342,38 @@ it("requires explicit discard on logout and clears only the owner drafts and the
   await user.type(screen.getByLabelText("소견"), "unsaved");
   await user.click(screen.getByRole("button", { name: "로그아웃" }));
   expect(screen.getByRole("dialog")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "돌아가서 계속 편집" }));
+  expect(screen.queryByRole("region", { name: "시험 뷰포트" })).toBeNull();
+  await screen.findByRole("heading", { name: "로그인" });
+  await user.click(
+    screen.getByRole("button", { name: "초안 보존 후 로그인 화면으로" }),
+  );
+  await loginAndOpen();
   expect(screen.getByLabelText("소견")).toHaveValue("unsaved");
   expect(JSON.stringify(localStorage)).not.toContain("token-owner");
   await user.click(screen.getByRole("button", { name: "로그아웃" }));
   await user.click(
     screen.getByRole("button", { name: "초안 폐기 후 로그아웃" }),
   );
-  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  await screen.findByRole("heading", { name: "로그인" });
   expect(
     Object.keys(localStorage).filter((k) => k.startsWith("pacs.report.")),
   ).toHaveLength(0);
 });
+it("warns when draft storage is full during explicit logout", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Draft storage full", "QuotaExceededError");
+  });
+  await user.type(screen.getByLabelText("소견"), "unwritten draft");
+  await user.click(screen.getByRole("button", { name: "로그아웃" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("기기에 저장하지 못한 초안이 있습니다");
+  expect(within(dialog).queryByRole("button", { name: "초안 보존 후 로그인 화면으로" })).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: /^로그인 화면으로$/ }));
+  expect(screen.getByRole("alert")).toHaveTextContent("기기에 저장하지 못한 초안이 있습니다");
+});
+
 it("clears the workspace on 401 but restores drafts only to the same owner", async () => {
   render(<App />);
   const user = await loginAndOpen();
@@ -272,7 +381,7 @@ it("clears the workspace on 401 but restores drafts only to the same owner", asy
   expire = true;
   await user.click(screen.getByRole("menuitem", { name: "감사" }));
   await user.click(screen.getByRole("menuitem", { name: "감사 로그 조회" }));
-  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  await screen.findByRole("heading", { name: "로그인" });
   owner = "different-owner";
   expire = false;
   await loginAndOpen();
@@ -291,7 +400,7 @@ it("reports an unsuccessful draft write when the session expires during report s
   await user.type(screen.getByLabelText("소견"), "unsaved findings");
   expire = true;
   await user.click(screen.getByRole("button", { name: "보고서 저장" }));
-  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  await screen.findByRole("heading", { name: "로그인" });
   expect(screen.getByRole("alert")).toHaveTextContent(
     "기기에 저장하지 못한 초안이 있습니다",
   );
@@ -312,4 +421,82 @@ it("opens real menu dropdown actions and allows one-click representative frame p
   expect(
     screen.getByRole("button", { name: "대표 프레임 지정됨" }),
   ).toBeVisible();
+});
+
+it("selects a line on its own source frame and preserves its original coordinates and B result through view and frame changes", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  await user.click(screen.getByRole("tab", { name: "측정 추적" }));
+  await user.click(screen.getByText("키보드로 원본 좌표 입력"));
+  await user.click(
+    screen.getByRole("button", { name: "서버에서 계측 / 프로파일 계산" }),
+  );
+  const line = await screen.findByRole("button", {
+    name: /\[Im 1\] 길이 \(10 px/,
+  });
+  await user.click(screen.getByRole("button", { name: "시험 보기 변경" }));
+  await user.click(screen.getByRole("button", { name: "시험 프레임 2로" }));
+  await user.click(line);
+  await screen.findByRole("region", { name: "B 선 프로파일" });
+  expect(screen.getByText("시험 프레임 1")).toBeVisible();
+  expect(screen.getByText("최소 -100 · 최대 50 · 평균 -16.67")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /\[Im 1\] 길이 \(10 px/ }),
+  ).toBeVisible();
+  const request = vi
+    .mocked(fetch)
+    .mock.calls.find(([input]) =>
+      String(input).endsWith("/measurements/line-profile"),
+    );
+  const body = JSON.parse(String(request![1]?.body));
+  expect(body.source_ref.frame_index).toBe(0);
+  expect(body.source_ref.width).toBe(17);
+  expect(body.source_ref.height).toBe(11);
+  expect(body.geometry).toEqual({
+    kind: "line",
+    points: [
+      [0, 0],
+      [1, 1],
+    ],
+  });
+});
+
+it("maps a dragged source to the target pane and synchronizes only matching source frames", async () => {
+  const { container } = render(<App />);
+  const user = await loginAndOpen();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "뷰어 레이아웃" }),
+    "1x2",
+  );
+  const card = container.querySelector(".instance-card")!;
+  const transfer = new Map<string, string>();
+  const dataTransfer = {
+    setData: (type: string, value: string) => transfer.set(type, value),
+    getData: (type: string) => transfer.get(type) || "",
+  };
+  fireEvent.dragStart(container.querySelector(".series-title")!, { dataTransfer });
+  fireEvent.drop(container.querySelectorAll(".viewport-slot")[1], {
+    dataTransfer,
+  });
+  await waitFor(() =>
+    expect(screen.getAllByRole("region", { name: "시험 뷰포트" })).toHaveLength(
+      2,
+    ),
+  );
+  expect(card).toHaveClass("mapped-first", "mapped-second");
+  await waitFor(() => expect(screen.getByRole("button", { name: "보고서 저장" })).toBeEnabled());
+  expect(within(card as HTMLElement).getByText("창 1 · 창 2")).toBeVisible();
+  await user.click(screen.getByText("보기 조작"));
+  const linked = screen.getByRole("button", {
+    name: "동일 원본 프레임 동기화",
+  });
+  expect(linked).toBeEnabled();
+  await user.click(linked);
+  await user.click(
+    within(screen.getAllByRole("region", { name: "시험 뷰포트" })[0]).getByRole(
+      "button",
+      { name: "시험 프레임 2로" },
+    ),
+  );
+  expect(screen.getAllByText("시험 프레임 2")).toHaveLength(2);
 });

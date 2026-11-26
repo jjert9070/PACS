@@ -132,7 +132,12 @@ export class ApiClient {
     }
     return this.consume<T>(response, epoch, "json");
   }
-  async post<T>(path: string, data: unknown, authenticated = true): Promise<T> {
+  async post<T>(
+    path: string,
+    data: unknown,
+    authenticated = true,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const epoch = this.epoch;
     const response = await this.response(
       path,
@@ -140,6 +145,7 @@ export class ApiClient {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: encodeRequest(path, data),
+        signal,
       },
       authenticated,
     );
@@ -150,13 +156,14 @@ export class ApiClient {
     const response = await this.response(path, { method: "POST", body: form });
     return this.consume<T>(response, epoch, "json");
   }
-  async binary(path: string, data?: unknown) {
+  async binary(path: string, data?: unknown, signal?: AbortSignal) {
     const epoch = this.epoch;
     const response = await this.response(
       path,
       data === undefined
-        ? {}
+        ? { signal }
         : {
+            signal,
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(data),

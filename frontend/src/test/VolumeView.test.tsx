@@ -13,6 +13,7 @@ const source = {
 
 it("keeps the server 2D view available and shows the actual volume error", async () => {
   const api = new ApiClient();
+  vi.spyOn(api, "get").mockResolvedValue({ instances: [] });
   const post = vi.spyOn(api, "post").mockImplementation(async (path) => {
     if (path.endsWith("/vtk-bundle")) {
       throw new ApiError(422, "볼륨 값이 float32 범위를 벗어납니다.");
@@ -32,6 +33,7 @@ it("keeps the server 2D view available and shows the actual volume error", async
 
 it("reports a server 2D error separately and clears it on a successful retry", async () => {
   const api = new ApiClient();
+  vi.spyOn(api, "get").mockResolvedValue({ instances: [] });
   let fallbackCalls = 0;
   vi.spyOn(api, "post").mockImplementation(async (path) => {
     if (path.endsWith("/vtk-bundle")) throw new ApiError(503);
@@ -41,7 +43,7 @@ it("reports a server 2D error separately and clears it on a successful retry", a
   render(<VolumeView source={source} api={api} onError={vi.fn()} />);
 
   await screen.findByText(/2D MPR: 단면 인덱스/);
-  await userEvent.setup().click(screen.getByRole("button", { name: "볼륨 다시 조회" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "단면 다시 요청" }));
   await screen.findByRole("img", { name: /axial orthogonal/ });
   expect(screen.queryByText(/2D MPR: 단면 인덱스/)).not.toBeInTheDocument();
 });
