@@ -1414,17 +1414,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", key);
   }, [frame, pane, active, mode, tool]);
   useEffect(() => {
-    const closeMenus = (e: MouseEvent) => {
+    const closeMenus = (e: Event) => {
       const target = e.target as HTMLElement | null;
       if (!target?.closest(".tool-flyout")) setOpenToolMenu("");
     };
     const closeOnEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpenToolMenu("");
     };
-    window.addEventListener("mousedown", closeMenus);
+    window.addEventListener("pointerdown", closeMenus);
+    window.addEventListener("contextmenu", closeMenus);
     window.addEventListener("keydown", closeOnEsc);
     return () => {
-      window.removeEventListener("mousedown", closeMenus);
+      window.removeEventListener("pointerdown", closeMenus);
+      window.removeEventListener("contextmenu", closeMenus);
       window.removeEventListener("keydown", closeOnEsc);
     };
   }, []);

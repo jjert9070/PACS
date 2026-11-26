@@ -310,7 +310,7 @@ it("shows selected object quick HUD and opens right-click quick toolbox on short
     fireEvent.pointerUp(area, { button: 2, clientX: 51, clientY: 51, pointerId: 1 });
 
     const menu = await waitFor(() => {
-      const el = container.querySelector<HTMLElement>(".viewport-context-menu");
+      const el = document.querySelector<HTMLElement>(".viewport-context-menu");
       expect(el).not.toBeNull();
       return el!;
     });

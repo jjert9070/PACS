@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiClient, query, seriesPath } from "./api";
 import {
   computeAngleDegrees,
@@ -1014,6 +1015,15 @@ export function Viewport({
     setPolyHover(null);
   };
   useEffect(() => {
+    if (!contextMenu) return;
+    const closeOutside = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest(".viewport-context-menu")) setContextMenu(null);
+    };
+    window.addEventListener("pointerdown", closeOutside);
+    return () => window.removeEventListener("pointerdown", closeOutside);
+  }, [contextMenu]);
+  useEffect(() => {
     setPolyDraft([]);
     setPolyHover(null);
     setFreehandDraft(null);
@@ -1799,17 +1809,12 @@ export function Viewport({
       return;
     }
     if (g.button === 2 && !g.moved) {
-      const box = wrapper.current?.getBoundingClientRect();
-      const rawX = box ? event.clientX - box.left : 24;
-      const rawY = box ? event.clientY - box.top : 24;
-      const menuW = 248,
-        menuH = 310;
-      const clampedX = box
-        ? Math.max(8, Math.min(rawX, Math.max(8, box.width - menuW)))
-        : rawX;
-      const clampedY = box
-        ? Math.max(8, Math.min(rawY, Math.max(8, box.height - menuH)))
-        : rawY;
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+      const menuW = 252;
+      const menuH = Math.min(420, Math.max(180, vh - 16));
+      const clampedX = Math.max(8, Math.min(event.clientX, Math.max(8, vw - menuW - 8)));
+      const clampedY = Math.max(8, Math.min(event.clientY, Math.max(8, vh - menuH - 8)));
       if (g.rightClickHitId) onSelect(g.rightClickHitId);
       setContextMenu({
         x: clampedX,
@@ -3884,7 +3889,9 @@ export function Viewport({
               : { display: "none" }
           }
         />
-        {frameReady &&
+        {active &&
+          frameReady &&
+          !contextMenu &&
           (multiSelected.length > 1 || selectedAnnotation || selectedDrawing) && (
           <div
             className="selected-object-hud"
@@ -4045,14 +4052,16 @@ export function Viewport({
             </div>
           </div>
         )}
-        {contextMenu && (
-          <div
-            className="viewport-context-menu"
-            role="menu"
-            aria-label="뷰어 우클릭 빠른 도구 메뉴"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
+        {contextMenu &&
+          createPortal(
+            <div
+              className="viewport-context-menu"
+              role="menu"
+              aria-label="뷰어 우클릭 빠른 도구 메뉴"
+              style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+            >
             {(contextMenu.hitId || pane.selected) && (
               <div className="vcm-section vcm-object-section">
                 <span className="vcm-title">선택 객체</span>
@@ -4339,8 +4348,9 @@ export function Viewport({
                 </div>
               </div>
             )}
-          </div>
-        )}
+            </div>,
+            document.body,
+          )}
         {overlays && (
           <>
             <div className="dicom-overlay top-left">
