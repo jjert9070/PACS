@@ -831,8 +831,14 @@ export function VolumeView({
           value={renderMode === "points" ? "points" : volumePreset}
           onChange={(e) => {
             const val = e.target.value;
-            if (val === "points") setRenderMode("points");
-            else {
+            if (val === "points") {
+              setRenderMode("points");
+              if (!bundle?.vtk_surface_points) {
+                const defaultTh = threshold && Number.isFinite(Number(threshold)) ? Number(threshold) : 400;
+                setThreshold(String(defaultTh));
+                setRequestThreshold(defaultTh);
+              }
+            } else {
               setRenderMode("volume");
               setVolumePreset(val as VolumePreset);
             }
@@ -841,9 +847,7 @@ export function VolumeView({
           <option value="ct_bone">3D: CT-Bone</option>
           <option value="ct_soft">3D: CT-Soft</option>
           <option value="default">3D: Full Range</option>
-          <option value="points" disabled={!bundle?.vtk_surface_points}>
-            3D: Surface
-          </option>
+          <option value="points">3D: Surface</option>
         </select>
         <button
           type="button"
