@@ -98,8 +98,8 @@ class LeanCorrespondenceTests(unittest.TestCase):
         app.session_state["pacs_session"] = Session("other", "other", "token", float("inf"))
         app.run()
         self.assertFalse(app.exception)
-        self.assertNotIn("patient_ui_date", app.session_state.filtered_state)
-        self.assertNotIn("patient_ui_details_initial", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_date", app.session_state.to_dict())
+        self.assertNotIn("patient_ui_details_initial", app.session_state.to_dict())
 
 
 if __name__ == "__main__":

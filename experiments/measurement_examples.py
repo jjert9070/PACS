@@ -24,7 +24,7 @@ from processing_compat import ENVIRONMENT_SCHEMA, check_compatibility  # noqa: E
 OUTPUT = ROOT / "docs" / "handoff" / "b-measurement-examples.json"
 # Fixed library versions so the file does not depend on the machine that writes it.
 ENVIRONMENT = {"schema": ENVIRONMENT_SCHEMA,
-               "libraries": {"numpy": "2.2.6", "pillow": "12.3.0", "opencv": "4.12.0"}}
+               "libraries": {"numpy": "2.2.6", "pillow": "13.0.0", "opencv": "4.12.0"}}
 
 
 def source_ref(source_id, width, height, file_format="DICOM"):

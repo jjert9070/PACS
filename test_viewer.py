@@ -212,7 +212,7 @@ render_viewer(
                     self.assertNotEqual(image.getpixel((4, 4)), (255, 210, 0))
                 self.assertEqual((source.image.tobytes(), result.tobytes()), before)
                 self.assertEqual(app.session_state["seen_result"], result.tobytes())
-                self.assertEqual(column_items(app, "**처리 결과**")[0], "imgs")
+                self.assertEqual(column_items(app, "**처리 결과**")[0], "image")
 
 
 if __name__ == "__main__":

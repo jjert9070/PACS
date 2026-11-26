@@ -49,7 +49,7 @@ class AIntegrationTests(unittest.TestCase):
         self.assertEqual(captures[0].tobytes(), captures[1].tobytes())
         self.assertEqual(captures[0].getpixel((479, 0)), (255, 210, 0))
         app.run()
-        self.assertEqual(column_items(app, "**처리 결과**")[0], "imgs")
+        self.assertEqual(column_items(app, "**처리 결과**")[0], "image")
         app.slider(key="viewer_zoom").set_value(4.0).run()
         app.slider(key="viewer_x").set_value(100).run()
         app.slider(key="viewer_y").set_value(100).run()
@@ -67,8 +67,8 @@ class AIntegrationTests(unittest.TestCase):
         self.assertEqual(app.text_area(key="case_record_note").value, "keep my draft")
         app.checkbox(key="case_record_discard").check().run()
         self.assertIsNone(app.session_state["viewer_identity"])
-        self.assertNotIn("viewer_roi_statistics", app.session_state.filtered_state)
-        self.assertNotIn("viewer_processing_result", app.session_state.filtered_state)
+        self.assertNotIn("viewer_roi_statistics", app.session_state.to_dict())
+        self.assertNotIn("viewer_processing_result", app.session_state.to_dict())
 
     def test_a06_logout_clears_real_processing_roi_case_and_view_state(self):
         app = self.processed_app()
@@ -76,7 +76,7 @@ class AIntegrationTests(unittest.TestCase):
         app.button(key="viewer_rotate").click().run()
         next(b for b in app.button if b.label == "로그아웃").click().run()
         self.assertFalse(app.exception)
-        self.assertFalse(any(k.startswith(("viewer_", "case_")) for k in app.session_state.filtered_state))
+        self.assertFalse(any(k.startswith(("viewer_", "case_")) for k in app.session_state.to_dict()))
 
     def test_a06_clean_case_switch_keeps_form_source_result_and_roi_together(self):
         first = self.save(self.processed_app())
@@ -110,7 +110,7 @@ class AIntegrationTests(unittest.TestCase):
                     self.assertEqual(current, app.session_state["case_record_processing_initial"])
                     self.assertFalse(any("저장하지 않은 변경" in item.value or "뷰어 원본이 다릅니다" in item.value
                                          for item in app.warning))
-                    state = app.session_state.filtered_state
+                    state = app.session_state.to_dict()
                     self.assertNotIn("viewer_processing_applied", state)
                     if target is second:
                         self.assertEqual(app.session_state["viewer_displayed_processing"], second_processing)
@@ -146,7 +146,7 @@ class AIntegrationTests(unittest.TestCase):
             self.assertIsNone(app.session_state["viewer_active_source"])
             self.assertIsNone(app.session_state["case_record_processing_initial"])
             self.assertIsNone(app.session_state["case_record_processing_current"])
-            state = app.session_state.filtered_state
+            state = app.session_state.to_dict()
             self.assertFalse(any(k.startswith(("viewer_stored_", "viewer_current_", "viewer_displayed_",
                                               "viewer_processing_", "viewer_roi_", "viewer_restore_"))
                                  for k in state))

@@ -265,7 +265,7 @@ class PatientStudyIntegrationTests(unittest.TestCase):
         self.open(app, ct)
         # MR shares the synthetic name/patient but belongs to a different study.
         app, mr, mr_data = self.create(app, "mr_phantom.dcm")
-        self.assertNotIn("patient_ui_source", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_source", app.session_state.to_dict())
         self.register(app, mr, [("mr.dcm", mr_data)])
         self.open(app, mr)
         self.assertEqual(app.session_state["viewer_identity"], sha256(mr_data).hexdigest())
@@ -318,7 +318,7 @@ class PatientStudyIntegrationTests(unittest.TestCase):
         self.button(app, "patient_ui_objects_choose_", "png-original")
         self.assertTrue(any("original_unavailable" in e.value for e in app.error))
         self.assertIsNone(app.session_state["viewer_active_source"])
-        self.assertNotIn("patient_ui_context", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_context", app.session_state.to_dict())
 
 
 if __name__ == "__main__":

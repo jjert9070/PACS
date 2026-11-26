@@ -29,7 +29,7 @@
             "rows": 256
           },
           "reader": {
-            "pydicom": "3.0.1"
+            "pydicom": "3.0.2"
           },
           "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
           "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
@@ -68,7 +68,7 @@
               "calculation_dtype": "float64",
               "ddof": 0,
               "numpy": "2.2.6",
-              "pillow": "12.3.0",
+              "pillow": "13.0.0",
               "variance_definition": "population"
             },
             "coordinate_system": "exif_transposed_original_pixels_v1",
@@ -107,7 +107,7 @@
             "calculation_dtype": "float64",
             "ddof": 0,
             "numpy": "2.2.6",
-            "pillow": "12.3.0",
+            "pillow": "13.0.0",
             "variance_definition": "population"
           },
           "coordinate_system": "exif_transposed_original_pixels_v1",
@@ -179,7 +179,7 @@
             "rows": 256
           },
           "reader": {
-            "pydicom": "3.0.1"
+            "pydicom": "3.0.2"
           },
           "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
           "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
@@ -218,7 +218,7 @@
               "calculation_dtype": "float64",
               "ddof": 0,
               "numpy": "2.2.6",
-              "pillow": "12.3.0",
+              "pillow": "13.0.0",
               "variance_definition": "population"
             },
             "coordinate_system": "exif_transposed_original_pixels_v1",
@@ -257,7 +257,7 @@
             "calculation_dtype": "float64",
             "ddof": 0,
             "numpy": "2.2.6",
-            "pillow": "12.3.0",
+            "pillow": "13.0.0",
             "variance_definition": "population"
           },
           "coordinate_system": "exif_transposed_original_pixels_v1",
@@ -379,7 +379,7 @@
             "rows": 256
           },
           "reader": {
-            "pydicom": "3.0.1"
+            "pydicom": "3.0.2"
           },
           "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
           "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
@@ -418,7 +418,7 @@
               "calculation_dtype": "float64",
               "ddof": 0,
               "numpy": "2.2.6",
-              "pillow": "12.3.0",
+              "pillow": "13.0.0",
               "variance_definition": "population"
             },
             "coordinate_system": "exif_transposed_original_pixels_v1",
@@ -457,7 +457,7 @@
             "calculation_dtype": "float64",
             "ddof": 0,
             "numpy": "2.2.6",
-            "pillow": "12.3.0",
+            "pillow": "13.0.0",
             "variance_definition": "population"
           },
           "coordinate_system": "exif_transposed_original_pixels_v1",

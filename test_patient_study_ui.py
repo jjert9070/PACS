@@ -139,9 +139,9 @@ class PatientStudyScreenTests(unittest.TestCase):
         app = self.selected()
         app.button(key="patient_ui_patients_choose_1").click().run()
         self.assertEqual(app.session_state["patient_ui_patient"], self.api.patients[1])
-        self.assertNotIn("patient_ui_study", app.session_state.filtered_state)
-        self.assertNotIn("patient_ui_source", app.session_state.filtered_state)
-        self.assertIsNone(app.session_state.filtered_state.get("viewer_identity"))
+        self.assertNotIn("patient_ui_study", app.session_state.to_dict())
+        self.assertNotIn("patient_ui_source", app.session_state.to_dict())
+        self.assertIsNone(app.session_state.to_dict().get("viewer_identity"))
         self.api.store.list_patient_studies.assert_called_with("p", unittest.mock.ANY, self.api.patients[1], "")
 
     def test_different_study_clears_source_result_roi_and_context_before_reopen(self):
@@ -152,7 +152,7 @@ class PatientStudyScreenTests(unittest.TestCase):
         app.checkbox(key="case_record_discard").check().run()
         app.button(key="patient_ui_studies_choose_1").click().run()
         self.assertFalse(app.exception)
-        state = app.session_state.filtered_state
+        state = app.session_state.to_dict()
         self.assertEqual(state["patient_ui_study"].study_id, "1.2.4")
         self.assertNotIn("patient_ui_series", state)
         self.assertNotIn("patient_ui_context", state)
@@ -184,8 +184,8 @@ class PatientStudyScreenTests(unittest.TestCase):
                 app.button(key="patient_ui_patients_choose_1").click().run()
                 self.assertFalse(app.exception)
                 self.assertEqual(app.session_state["patient_ui_patient"], self.api.patients[1])
-                self.assertNotIn("patient_ui_source", app.session_state.filtered_state)
-                self.assertIsNone(app.session_state.filtered_state.get("viewer_identity"))
+                self.assertNotIn("patient_ui_source", app.session_state.to_dict())
+                self.assertIsNone(app.session_state.to_dict().get("viewer_identity"))
 
     def test_query_failure_is_not_an_empty_result_and_retry_recovers(self):
         self.api.store.list_patients.side_effect = FirebaseRequestError(503)
@@ -221,7 +221,7 @@ class PatientStudyScreenTests(unittest.TestCase):
         self.api.store.list_patient_studies.return_value = ([self.api.studies[2]], "")
         app.button(key="patient_ui_patients_choose_1").click().run()
         self.api.store.list_patient_studies.assert_called_with("p", unittest.mock.ANY, self.api.patients[1], "")
-        self.assertNotIn("patient_ui_series_page", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_series_page", app.session_state.to_dict())
 
     def test_no_images_and_open_failure_have_different_states(self):
         self.api.images.list_series_images.return_value = ([], "")
@@ -235,8 +235,8 @@ class PatientStudyScreenTests(unittest.TestCase):
         app.button(key="patient_ui_objects_choose_0").click().run()
         self.assertTrue(any("original_unavailable" in e.value for e in app.error))
         self.assertFalse(any("private filesystem path" in e.value for e in app.error))
-        self.assertIsNone(app.session_state.filtered_state.get("viewer_identity"))
-        self.assertNotIn("patient_ui_context", app.session_state.filtered_state)
+        self.assertIsNone(app.session_state.to_dict().get("viewer_identity"))
+        self.assertNotIn("patient_ui_context", app.session_state.to_dict())
 
     def test_failed_reopen_removes_previous_successful_image(self):
         app = self.selected()
@@ -244,8 +244,8 @@ class PatientStudyScreenTests(unittest.TestCase):
         app.button(key="patient_ui_objects_choose_0").click().run()
         self.assertIsNone(app.session_state["viewer_active_source"])
         self.assertTrue(any("permission_denied" in e.value for e in app.error))
-        self.assertNotIn("patient_ui_source", app.session_state.filtered_state)
-        self.assertNotIn("viewer_displayed_result", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_source", app.session_state.to_dict())
+        self.assertNotIn("viewer_displayed_result", app.session_state.to_dict())
 
     def test_context_reference_mismatch_is_rejected_by_default_viewer(self):
         app = self.selected()
@@ -407,8 +407,8 @@ class PatientStudyScreenTests(unittest.TestCase):
         app.session_state["pacs_session"] = Session("other", "other", "token", float("inf"))
         app.run()
         self.assertFalse(app.exception)
-        self.assertNotIn("patient_ui_date", app.session_state.filtered_state)
-        self.assertNotIn("patient_ui_details_initial", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_date", app.session_state.to_dict())
+        self.assertNotIn("patient_ui_details_initial", app.session_state.to_dict())
 
     def test_permission_denial_and_expired_session_do_not_leak_previous_selection(self):
         app = self.selected()
@@ -417,18 +417,18 @@ class PatientStudyScreenTests(unittest.TestCase):
         self.assertTrue(any("403" in e.value for e in app.error))
         self.api.store.list_patients.side_effect = FirebaseRequestError(401)
         app.button(key="patient_ui_patients_refresh").click().run()
-        self.assertNotIn("pacs_session", app.session_state.filtered_state)
-        self.assertFalse(any(k.startswith(("patient_ui_", "viewer_", "case_")) for k in app.session_state.filtered_state))
+        self.assertNotIn("pacs_session", app.session_state.to_dict())
+        self.assertFalse(any(k.startswith(("patient_ui_", "viewer_", "case_")) for k in app.session_state.to_dict()))
 
     def test_logout_and_owner_switch_clear_patient_screen_cache(self):
         app = self.selected()
         next(b for b in app.button if b.label == "로그아웃").click().run()
-        self.assertFalse(any(k.startswith("patient_ui_") for k in app.session_state.filtered_state))
+        self.assertFalse(any(k.startswith("patient_ui_") for k in app.session_state.to_dict()))
         app = self.selected()
         app.session_state["pacs_session"] = Session("other", "other", "token", float("inf"))
         app.run()
-        self.assertNotIn("patient_ui_patient", app.session_state.filtered_state)
-        self.assertNotIn("patient_ui_source", app.session_state.filtered_state)
+        self.assertNotIn("patient_ui_patient", app.session_state.to_dict())
+        self.assertNotIn("patient_ui_source", app.session_state.to_dict())
 
     def test_upload_registration_counts_partial_failure_and_retries_same_id(self):
         app = self.selected(open_image=False)

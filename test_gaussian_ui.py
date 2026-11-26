@@ -146,8 +146,10 @@ def column_items(app, title):
         if children and getattr(children[0], "value", None) == title:
             kinds = []
             for child in children[1:]:
-                nested = [getattr(item, "type", "") for item in getattr(child, "children", {}).values()]
-                kinds.append("imgs" if child.type == "imgs" or "imgs" in nested else child.type)
+                if child.type == "flex_container":
+                    kinds.extend(item.type for item in child.children.values())
+                else:
+                    kinds.append(child.type)
             return kinds
     raise AssertionError(f"column {title!r} not found")
 
@@ -183,10 +185,10 @@ class GaussianReviewFollowUpTests(unittest.TestCase):
                 app.selectbox(key=PREFIX + "algorithm").set_value(label).run()
                 app.number_input(key=PREFIX + setting).set_value(value).run()
                 app.button(key=PREFIX + "apply").click().run()
-                self.assertEqual(column_items(app, "**원본 영상**")[0], "imgs")
+                self.assertEqual(column_items(app, "**원본 영상**")[0], "image")
                 processed = column_items(app, "**처리 결과**")
                 # Image directly under the title; algorithm/version/setting caption below it.
-                self.assertEqual(processed[0], "imgs")
+                self.assertEqual(processed[0], "image")
                 self.assertIn("caption", processed[1:])
                 self.assertTrue(any(caption in text.value for text in app.caption))
 
@@ -211,7 +213,7 @@ class GaussianReviewFollowUpTests(unittest.TestCase):
         self.assertTrue(any(STORED_NOTICE in text.value for text in app.caption))
         self.assertFalse(any("실제 적용" in text.value for text in app.caption))
         self.assertTrue(any("가우시안 적용을 누르세요" in text.value for text in app.info))
-        self.assertEqual(column_items(app, "**처리 결과**")[0], "imgs")
+        self.assertEqual(column_items(app, "**처리 결과**")[0], "image")
         self.assertNotIn(PREFIX + "result", app.session_state)
         self.assertFalse(app.error)
 
@@ -233,8 +235,8 @@ class GaussianReviewFollowUpTests(unittest.TestCase):
         self.assertTrue(app.error)
         self.assertFalse(any(STORED_NOTICE in text.value for text in app.caption))
         self.assertFalse(any("실제 적용" in text.value for text in app.caption))
-        self.assertNotIn("imgs", column_items(app, "**처리 결과**"))
-        self.assertEqual(column_items(app, "**원본 영상**")[0], "imgs")
+        self.assertNotIn("image", column_items(app, "**처리 결과**"))
+        self.assertEqual(column_items(app, "**원본 영상**")[0], "image")
         self.assertNotIn(PREFIX + "result", app.session_state)
         self.assertEqual(app.session_state["test_stored_source"].image.tobytes(), source.image.tobytes())
 

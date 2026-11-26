@@ -82,6 +82,8 @@ def _write(ds: Dataset, transfer_syntax: str) -> bytes:
     ds.file_meta.MediaStorageSOPClassUID = ds.SOPClassUID
     ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
     ds.file_meta.TransferSyntaxUID = transfer_syntax
+    # Keep the checked-in synthetic DICOM bytes stable across pydicom upgrades.
+    ds.file_meta.ImplementationVersionName = "PYDICOM 3.0.1"
     stream = BytesIO()
     dcmwrite(stream, ds, enforce_file_format=True)
     return stream.getvalue()
