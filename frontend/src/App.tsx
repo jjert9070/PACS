@@ -168,6 +168,7 @@ export default function App() {
       Record<string, Record<number, Uint8Array>>
     >({}),
     [segVersion, setSegVersion] = useState(0),
+    [volumeResetNonce, setVolumeResetNonce] = useState(0),
     [mouseProfile, setMouseProfile] = useState<MouseProfile>(() => {
       try {
         const saved = localStorage.getItem("pacs_mouse_profile");
@@ -514,6 +515,7 @@ export default function App() {
   }
   function reset() {
     viewChange(defaultView());
+    if (mode === "volume") setVolumeResetNonce((n) => n + 1);
     setNotice("보기만 초기화했습니다. 주석과 보고서 초안은 유지됩니다.");
   }
   function frameChange(index: number, n: number) {
@@ -2012,28 +2014,32 @@ export default function App() {
             Prior
           </button>
           <span className="ribbon-sep" aria-hidden="true" />
-          {primaryNavTools.map(([key, label, Icon]) => (
-            <button
-              type="button"
-              title={label}
-              aria-label={`${label} 도구`}
-              aria-pressed={tool === key}
-              className={tool === key ? "selected" : ""}
-              key={key}
-              disabled={!pane || mode !== "stack"}
-              onClick={() => {
-                setTool(key);
-                setOpenToolMenu("");
-              }}
-            >
-              <Icon size={15} />
-              <span>{label}</span>
-            </button>
-          ))}
+          {primaryNavTools.map(([key, label, Icon]) => {
+            const mprSupported =
+              key === "window" || key === "zoom" || key === "pan";
+            return (
+              <button
+                type="button"
+                title={label}
+                aria-label={`${label} 도구`}
+                aria-pressed={tool === key}
+                className={tool === key ? "selected" : ""}
+                key={key}
+                disabled={!pane || (mode !== "stack" && !mprSupported)}
+                onClick={() => {
+                  setTool(key);
+                  setOpenToolMenu("");
+                }}
+              >
+                <Icon size={15} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
           <div className="tool-flyout">
             <button
               type="button"
-              disabled={!pane || mode !== "stack"}
+              disabled={!pane}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "preset"}
               onClick={() =>
@@ -2148,7 +2154,7 @@ export default function App() {
           <div className="tool-flyout">
             <button
               type="button"
-              disabled={!pane || mode !== "stack"}
+              disabled={!pane}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "advanced"}
               className={activeAdvancedItem ? "selected" : ""}
@@ -2294,7 +2300,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            disabled={!pane || mode !== "stack"}
+            disabled={!pane}
             title="보기 초기화 (0)"
             onClick={reset}
           >
@@ -2800,6 +2806,13 @@ export default function App() {
                   source={pane.source}
                   frames={pane.frames}
                   api={api}
+                  activeTool={tool}
+                  windowLevel={{
+                    center: frame?.view.center ?? null,
+                    width: frame?.view.width ?? null,
+                  }}
+                  lut={frame?.view.lut ?? "grayscale"}
+                  resetNonce={volumeResetNonce}
                   onBackTo2D={() => setMode("stack")}
                   onError={fail}
                 />

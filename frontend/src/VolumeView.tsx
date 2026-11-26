@@ -11,15 +11,18 @@ import {
 } from "./volume";
 import { captureElementSnapshot } from "./snapshot";
 import {
+  COLOR_LUT_PRESETS,
   computeThickSlabImage,
   pointInPolygon2D,
   type SlabMode,
 } from "./pacsAdvanced";
 import type {
+  ColorLut,
   DicomSource,
   FrameDraft,
   Instance,
   Point,
+  Tool,
   VtkBundle,
 } from "./types";
 
@@ -56,12 +59,20 @@ export function VolumeView({
   source,
   api,
   frames,
+  activeTool = "window",
+  windowLevel,
+  lut = "grayscale",
+  resetNonce = 0,
   onBackTo2D,
   onError,
 }: {
   source: DicomSource;
   api: ApiClient;
   frames?: Record<number, FrameDraft>;
+  activeTool?: Tool;
+  windowLevel?: { center: number | null; width: number | null };
+  lut?: ColorLut;
+  resetNonce?: number;
   onBackTo2D?: () => void;
   onError: (error: Error) => void;
 }) {
@@ -71,6 +82,14 @@ export function VolumeView({
     clipPlanesRef = useRef<any[]>([]),
     vtkImageRef = useRef<any>(null),
     originalScalarsRef = useRef<Float32Array | null>(null),
+    mprDragRef = useRef<{
+      pane: number;
+      startX: number;
+      startY: number;
+      startW: number;
+      startL: number;
+      startScale: number;
+    } | null>(null),
     rightDownPos = useRef<[number, number] | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
@@ -78,7 +97,9 @@ export function VolumeView({
   const [slabMode, setSlabMode] = useState<SlabMode>("single"),
     [slabThickness, setSlabThickness] = useState(5),
     [crosshairAngle, setCrosshairAngle] = useState(0),
+    [soloPane, setSoloPane] = useState<number | null>(null),
     [scissorsActive, setScissorsActive] = useState(false),
+    [scissorsCutInside, setScissorsCutInside] = useState(true),
     [scissorsCutCount, setScissorsCutCount] = useState(0),
     [scissorsLasso, setScissorsLasso] = useState<Point[] | null>(null);
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
@@ -270,7 +291,7 @@ export function VolumeView({
               );
             const up = i === 2 ? [0, -1, 0] : [0, 0, 1];
             renderer.getActiveCamera().setViewUp(...up);
-            views.current[i] = { mapper, rw, renderer };
+            views.current[i] = { mapper, rw, renderer, actor };
             cleanups.push(() => {
               actor.delete();
               mapper.delete();
@@ -530,6 +551,39 @@ export function VolumeView({
     for (let i = 0; i < 3; i++) views.current[i]?.rw?.getRenderWindow().render();
   }, [slabMode, slabThickness, indices, bundle, scissorsCutCount]);
   useEffect(() => {
+    if (!bundle) return;
+    const p = bundle.vtk_image_data;
+    const w =
+      windowLevel?.width !== null && windowLevel?.width !== undefined
+        ? Math.max(1, windowLevel.width)
+        : Math.max(1, p.data_range[1] - p.data_range[0]);
+    const l =
+      windowLevel?.center !== null && windowLevel?.center !== undefined
+        ? windowLevel.center
+        : (p.data_range[1] + p.data_range[0]) / 2;
+    for (let i = 0; i < 3; i++) {
+      const v = views.current[i];
+      if (v?.actor && v?.rw) {
+        v.actor.getProperty().setColorWindow(w);
+        v.actor.getProperty().setColorLevel(l);
+        v.rw.getRenderWindow().render();
+      }
+    }
+  }, [windowLevel?.center, windowLevel?.width, bundle]);
+  useEffect(() => {
+    if (resetNonce === 0) return;
+    setCrosshairAngle(0);
+    setSlabMode("single");
+    setSoloPane(null);
+    for (let i = 0; i < 4; i++) {
+      const v = views.current[i];
+      if (v?.renderer && v?.rw) {
+        v.renderer.resetCamera();
+        v.rw.getRenderWindow().render();
+      }
+    }
+  }, [resetNonce]);
+  useEffect(() => {
     const rad = (crosshairAngle * Math.PI) / 180;
     const c = Math.cos(rad);
     const s = Math.sin(rad);
@@ -576,9 +630,12 @@ export function VolumeView({
           if (data[idx] <= bgVal) continue;
           const wx = ox + ix * sx;
           const nd = renderer.worldToNormalizedDisplay(wx, wy, wz, 1);
-          if (nd && pointInPolygon2D([nd[0], nd[1]], lassoNorm)) {
-            data[idx] = bgVal;
-            cutVoxels++;
+          if (nd) {
+            const inside = pointInPolygon2D([nd[0], nd[1]], lassoNorm);
+            if (scissorsCutInside ? inside : !inside) {
+              data[idx] = bgVal;
+              cutVoxels++;
+            }
           }
         }
       }
@@ -687,6 +744,15 @@ export function VolumeView({
         >
           3D 가위 {scissorsActive ? "ON" : "OFF"}
         </button>
+        {scissorsActive && (
+          <button
+            type="button"
+            className="preset-pill active"
+            onClick={() => setScissorsCutInside((v) => !v)}
+          >
+            {scissorsCutInside ? "내부 자르기" : "외부 자르기"}
+          </button>
+        )}
         {scissorsCutCount > 0 && (
           <button
             type="button"
@@ -702,10 +768,10 @@ export function VolumeView({
           value={slabMode}
           onChange={(e) => setSlabMode(e.target.value as SlabMode)}
         >
-          <option value="single">Slab: 단일 단면</option>
-          <option value="mip">Slab: MIP (최대투영)</option>
-          <option value="minip">Slab: MinIP (최소투영)</option>
-          <option value="aip">Slab: AIP (평균투영)</option>
+          <option value="single">Slab: 단일</option>
+          <option value="mip">Slab: MIP</option>
+          <option value="minip">Slab: MinIP</option>
+          <option value="aip">Slab: AIP</option>
         </select>
         {slabMode !== "single" && (
           <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -718,12 +784,12 @@ export function VolumeView({
               step={2}
               value={slabThickness}
               onChange={(e) => setSlabThickness(Number(e.target.value))}
-              style={{ width: 64 }}
+              style={{ width: 54 }}
             />
           </label>
         )}
         <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          사선 교차 {crosshairAngle}°
+          사선 {crosshairAngle}°
           <input
             aria-label="Oblique 교차선 회전 각도"
             type="range"
@@ -732,106 +798,29 @@ export function VolumeView({
             step={5}
             value={crosshairAngle}
             onChange={(e) => setCrosshairAngle(Number(e.target.value))}
-            style={{ width: 64 }}
+            style={{ width: 54 }}
           />
         </label>
-        <button
-          type="button"
+        <select
+          aria-label="3D 렌더링 프리셋"
           className="preset-pill"
-          aria-label="3D 왼쪽 15도 회전"
-          onClick={() => {
-            const v3 = views.current[3];
-            if (v3?.renderer && v3?.rw) {
-              v3.renderer.getActiveCamera().azimuth(-15);
-              v3.renderer.resetCameraClippingRange();
-              v3.rw.getRenderWindow().render();
+          value={renderMode === "points" ? "points" : volumePreset}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === "points") setRenderMode("points");
+            else {
+              setRenderMode("volume");
+              setVolumePreset(val as VolumePreset);
             }
           }}
         >
-          ⟲ -15°
-        </button>
-        <button
-          type="button"
-          className="preset-pill"
-          aria-label="3D 오른쪽 15도 회전"
-          onClick={() => {
-            const v3 = views.current[3];
-            if (v3?.renderer && v3?.rw) {
-              v3.renderer.getActiveCamera().azimuth(15);
-              v3.renderer.resetCameraClippingRange();
-              v3.rw.getRenderWindow().render();
-            }
-          }}
-        >
-          ⟳ +15°
-        </button>
-        <button
-          type="button"
-          className="preset-pill"
-          onClick={() => {
-            const v3 = views.current[3];
-            if (v3?.renderer && v3?.rw) {
-              v3.renderer.resetCamera();
-              v3.rw.getRenderWindow().render();
-            }
-          }}
-        >
-          시점 초기화
-        </button>
-        <button
-          type="button"
-          className="preset-pill"
-          onClick={() =>
-            void captureElementSnapshot(
-              rootRef.current,
-              `pacs-3d-${source.series.series_id.slice(-8)}.png`,
-            )
-          }
-        >
-          스냅샷
-        </button>
-        <button
-          type="button"
-          className={renderMode === "volume" && volumePreset === "ct_bone" ? "preset-pill active" : "preset-pill"}
-          aria-pressed={renderMode === "volume" && volumePreset === "ct_bone"}
-          onClick={() => {
-            setRenderMode("volume");
-            setVolumePreset("ct_bone");
-          }}
-        >
-          CT-Bone
-        </button>
-        <button
-          type="button"
-          className={renderMode === "volume" && volumePreset === "ct_soft" ? "preset-pill active" : "preset-pill"}
-          aria-pressed={renderMode === "volume" && volumePreset === "ct_soft"}
-          onClick={() => {
-            setRenderMode("volume");
-            setVolumePreset("ct_soft");
-          }}
-        >
-          CT-Soft
-        </button>
-        <button
-          type="button"
-          className={renderMode === "volume" && volumePreset === "default" ? "preset-pill active" : "preset-pill"}
-          aria-pressed={renderMode === "volume" && volumePreset === "default"}
-          onClick={() => {
-            setRenderMode("volume");
-            setVolumePreset("default");
-          }}
-        >
-          Full Range
-        </button>
-        <button
-          type="button"
-          className={renderMode === "points" ? "preset-pill active" : "preset-pill"}
-          aria-pressed={renderMode === "points"}
-          disabled={!bundle?.vtk_surface_points}
-          onClick={() => setRenderMode("points")}
-        >
-          Surface
-        </button>
+          <option value="ct_bone">3D: CT-Bone</option>
+          <option value="ct_soft">3D: CT-Soft</option>
+          <option value="default">3D: Full Range</option>
+          <option value="points" disabled={!bundle?.vtk_surface_points}>
+            3D: Surface
+          </option>
+        </select>
         <button
           type="button"
           onClick={() => {
@@ -843,7 +832,7 @@ export function VolumeView({
             }
           }}
         >
-          {fallback ? "WebGL 2 다시 시도" : "서버 2D / 사선 MPR"}
+          {fallback ? "WebGL 2 다시 시도" : "서버 2D"}
         </button>
         {renderMode === "points" && (
         <form
@@ -960,14 +949,128 @@ export function VolumeView({
           )}
         </div>
       ) : (
-        <div className="mpr-grid">
+        <div className={`mpr-grid ${soloPane !== null ? "mpr-solo" : ""}`}>
+          <svg
+            width="0"
+            height="0"
+            style={{ position: "absolute", pointerEvents: "none" }}
+            aria-hidden="true"
+          >
+            <defs>
+              {COLOR_LUT_PRESETS.filter((p) => p.id !== "grayscale").map((p) => (
+                <filter
+                  key={p.id}
+                  id={`mpr-lut-${p.id}`}
+                  colorInterpolationFilters="sRGB"
+                >
+                  <feComponentTransfer>
+                    <feFuncR type="table" tableValues={p.r} />
+                    <feFuncG type="table" tableValues={p.g} />
+                    <feFuncB type="table" tableValues={p.b} />
+                  </feComponentTransfer>
+                </filter>
+              ))}
+            </defs>
+          </svg>
           {[0, 1, 2, 3].map((i) => (
-            <div className="mpr-cell" key={i}>
+            <div
+              className={`mpr-cell ${soloPane !== null && soloPane !== i ? "mpr-hidden" : ""} ${i === 3 && scissorsActive ? "mpr-scissors-active" : ""}`}
+              key={i}
+              onDoubleClick={(e) => {
+                if ((e.target as HTMLElement)?.closest("button,input,select"))
+                  return;
+                setSoloPane((cur) => (cur === i ? null : i));
+                setTimeout(() => {
+                  for (let k = 0; k < 4; k++) {
+                    views.current[k]?.rw?.resize?.();
+                    views.current[k]?.rw?.getRenderWindow()?.render();
+                  }
+                }, 40);
+              }}
+              onWheel={(e) => {
+                if (i >= 3 || !bundle || !bounds) return;
+                e.preventDefault();
+                const step = Math.min(...bundle.vtk_image_data.spacing);
+                const nextVal = Math.max(
+                  bounds[i][0],
+                  Math.min(bounds[i][1], indices[i] + Math.sign(e.deltaY) * step),
+                );
+                const v = views.current[i];
+                if (v?.mapper && v?.rw) {
+                  v.mapper.setSlice(nextVal);
+                  v.rw.getRenderWindow().render();
+                }
+                setIndices((old) =>
+                  old.map((val, j) => (j === i ? nextVal : val)),
+                );
+              }}
+              onPointerDown={(e) => {
+                if (
+                  i >= 3 ||
+                  e.button !== 0 ||
+                  (e.target as HTMLElement)?.closest("button,input,select")
+                )
+                  return;
+                if (
+                  activeTool === "window" ||
+                  activeTool === "zoom" ||
+                  activeTool === "pan"
+                ) {
+                  const v = views.current[i];
+                  if (!v?.actor || !v?.renderer) return;
+                  mprDragRef.current = {
+                    pane: i,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    startW: v.actor.getProperty().getColorWindow(),
+                    startL: v.actor.getProperty().getColorLevel(),
+                    startScale: v.renderer.getActiveCamera().getParallelScale(),
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }
+              }}
+              onPointerMove={(e) => {
+                const d = mprDragRef.current;
+                if (!d || d.pane !== i) return;
+                const dx = e.clientX - d.startX;
+                const dy = e.clientY - d.startY;
+                if (activeTool === "window") {
+                  const nextW = Math.max(1, d.startW + dx * 3);
+                  const nextL = d.startL + dy;
+                  for (let k = 0; k < 3; k++) {
+                    const vk = views.current[k];
+                    if (vk?.actor && vk?.rw) {
+                      vk.actor.getProperty().setColorWindow(nextW);
+                      vk.actor.getProperty().setColorLevel(nextL);
+                      vk.rw.getRenderWindow().render();
+                    }
+                  }
+                } else if (activeTool === "zoom") {
+                  const v = views.current[i];
+                  if (v?.renderer && v?.rw) {
+                    const nextScale = Math.max(
+                      5,
+                      d.startScale * Math.exp(dy / 220),
+                    );
+                    v.renderer.getActiveCamera().setParallelScale(nextScale);
+                    v.rw.getRenderWindow().render();
+                  }
+                }
+              }}
+              onPointerUp={() => {
+                mprDragRef.current = null;
+              }}
+            >
               <div
                 ref={(node) => {
                   hosts.current[i] = node;
                 }}
                 className="vtk-host"
+                style={
+                  i < 3 && lut !== "grayscale"
+                    ? { filter: `url(#mpr-lut-${lut})` }
+                    : undefined
+                }
               />
               {i < 3 && showCrosshairs && (
                 <>
@@ -1042,9 +1145,54 @@ export function VolumeView({
                 </>
               )}
               {i === 3 && (
-                <div className="orient-cube" aria-label="3D 해부학 방향 큐브 S A L">
-                  S A L
-                </div>
+                <>
+                  <div className="mpr-3d-controls" onPointerDown={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      aria-label="3D 왼쪽 15도 회전"
+                      onClick={() => {
+                        const v3 = views.current[3];
+                        if (v3?.renderer && v3?.rw) {
+                          v3.renderer.getActiveCamera().azimuth(-15);
+                          v3.renderer.resetCameraClippingRange();
+                          v3.rw.getRenderWindow().render();
+                        }
+                      }}
+                    >
+                      ⟲
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="3D 오른쪽 15도 회전"
+                      onClick={() => {
+                        const v3 = views.current[3];
+                        if (v3?.renderer && v3?.rw) {
+                          v3.renderer.getActiveCamera().azimuth(15);
+                          v3.renderer.resetCameraClippingRange();
+                          v3.rw.getRenderWindow().render();
+                        }
+                      }}
+                    >
+                      ⟳
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="3D 시점 초기화"
+                      onClick={() => {
+                        const v3 = views.current[3];
+                        if (v3?.renderer && v3?.rw) {
+                          v3.renderer.resetCamera();
+                          v3.rw.getRenderWindow().render();
+                        }
+                      }}
+                    >
+                      초기화
+                    </button>
+                  </div>
+                  <div className="orient-cube" aria-label="3D 해부학 방향 큐브 S A L">
+                    S A L
+                  </div>
+                </>
               )}
               <span className="mpr-label">
                 {i < 3

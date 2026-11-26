@@ -2825,3 +2825,76 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     width: min(280px, calc(100vw - 16px));
   }
 }
+
+/* Compact 1-row MPR/3D toolbar, solo pane maximize, non-overlapping edge markers, and 3D controls */
+.volume-toolbar {
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  gap: 5px;
+}
+
+.mpr-grid.mpr-solo {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.mpr-cell.mpr-hidden {
+  display: none;
+}
+
+.mpr-cell.mpr-scissors-active {
+  outline: 2px dashed #f43f5e;
+  outline-offset: -2px;
+}
+
+.mpr-edge-marker.edge-t {
+  top: 22px;
+}
+
+.mpr-label {
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpr-3d-controls {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 16;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.mpr-3d-controls button {
+  min-height: 22px;
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 5px;
+  background: rgba(11, 18, 32, 0.85);
+  border: 1px solid #334155;
+  color: #e2e8f0;
+}
+
+.mpr-3d-controls button:hover {
+  background: #0369a1;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+/* Unified typography across top menu bar, flyout menus, and right-panel tabs */
+.menu-bar button,
+.flyout-panel button,
+.reading-panel .tabs button {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+@media (max-width: 900px) {
+  .menu-bar button,
+  .flyout-panel button,
+  .reading-panel .tabs button {
+    font-size: 11px;
+  }
+}
