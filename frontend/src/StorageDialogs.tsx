@@ -51,7 +51,17 @@ export function Register({
       }
     } catch (error) {
       setRejectedFile(true);
-      setMessage((error as Error).message);
+      const raw =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "";
+      setMessage(
+        raw && !raw.startsWith("dicomParser")
+          ? raw
+          : "올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요.",
+      );
     }
   }
   return (

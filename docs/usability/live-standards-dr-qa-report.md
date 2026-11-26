@@ -34,6 +34,7 @@
 | **IHE ATNA (불변 감사 추적)** | `불변 감사 로그` 이벤트 기록, `X-PACS-Audit-Event-Id` 대조, 행동 필터 및 비허용 행동 차단 | **PASS** | 이벤트 `c5bbab1a7a844d9a95198797e8ef9627` 일치, `anonymize_export` 필터 `200 OK`, 비허용 행동 `422` 차단 |
 | **보고서 불변 이력 및 PDF 산출물 (`pdfcraft` 검수)** | `Rev 1` -> `Rev 2` 저장, 과거 `Rev 1` 불변 스냅샷 재열기, `저장 버전 PDF` 다운로드 및 `pdfcraft` 검수 | **PASS** | JCloud `fonts-nanum` 설치 후 `report-23aba9c7-rev2.pdf` (`19,775` bytes, A4 1페이지)에서 비진단 면책 문구, 계측 3건(`verified`), 한글 `소견`/`결론` 깨짐 없이 렌더링 확인 |
 | **Orthanc DICOMweb (QIDO-RS, STOW-RS, WADO-RS)** | 상태 점검, 검사/시리즈/24인스턴스 조회, 비식별 DICOM 업로드 후 즉시 재조회, WADO 가져오기 및 타 발행처 충돌 보호 | **PASS** | 상태/QIDO/STOW/WADO 전 구간 `200 OK`, `DEID-3927440b11d6` 업로드 직후 목록 3건 -> 4건 반영, 불일치 발행처 `409` 및 연결 보류 차단 |
+| **잔여 경계 시나리오 (보류 큐, RBAC, 악성/초과 업로드, 동일 환자 필터)** | `GET /api/v1/holds`, `GET /api/v1/admin/roles`, `fake_not_dicom.dcm`(53 B) 및 `oversize_21mb.dcm`(21 MB) 업로드 차단, 동일 환자 Prior 조회 | **PASS** | 보류/역할 API `200 OK`, 21 MB 초과 파일 즉시 차단 및 안내, 비-DICOM 파일 차단(문자열 예외 무음 비활성화 결함 추가 수정) |
 
 ---
 
@@ -46,6 +47,7 @@
 | **7~11. 국제표준 UI 및 WAI-ARIA 5건** | `8df9cc6` | 반전 배지가 `'A'` 방향 표지를 가림, 수동 보정/잠금 배지가 우상단 오버레이와 겹침, `주석 잠금 ON`에서도 `측정 추적` `×` 삭제 가능, `tablist` 화살표 키 미지원, 모달 `aria-modal="true"` 누락 | `styles.css`, `App.tsx`, `Dialog.tsx` 수정 (`accessibility.test.tsx` 포함 19/19 통과) 및 5/5 라이브 재검증 통과 |
 | **12. 가용성 및 DB 마비 취약점 보강** | `0130ce7` | 최상위 및 3D React `ErrorBoundary` 부재(예외 시 전체 버튼 소실 위험), FastAPI 요청 폭주 속도 제한 부재 | `ErrorBoundary.tsx` 추가(`ErrorBoundary.test.tsx` 통과), `api/main.py` 슬라이딩 윈도우 Rate Limiter 적용 및 125회 폭주 `429` 차단 실측 |
 | **13. JS 정수 vs Python 실수 보고서 저장 422 및 PDF 한글 깨짐** | `15a98e3`, `c64167a`, JCloud `fonts-nanum` | JS가 `27.0`/`1681.0`을 정수 `27`/`1681`로 직렬화해 Python `json.dumps` 문자열 비교에서 `422` 거부, `retryable: false` 시 재시도 버튼 잔존, JCloud Ubuntu 한글 폰트 부재로 PDF `소견`/`결론`이 `□□`로 깨짐 | `review_annotations.py` 수치 동등성 비교(`_json_equal`) 적용, `report_store.py` 상세 사유 반환, `App.tsx` 비재시도 보류 해제, JCloud `fonts-nanum` 설치 후 `200 OK` 저장 및 `pdfcraft` 한글 정상 렌더링 확인 |
+| **14. 비-DICOM 파일 첨부 시 무음 버튼 비활성화** | 후속 수정 (`StorageDialogs.tsx`) | `dicom-parser`가 `Error` 객체가 아닌 문자열 예외를 던져 `(error as Error).message`가 `undefined`가 되며 안내 문구 없이 등록 버튼만 비활성화됨 | `StorageDialogs.tsx`에서 문자열 예외를 안전하게 처리해 `"올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요."` 안내 문구 출력 |
 
 ---
 
