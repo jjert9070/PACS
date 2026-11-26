@@ -38,7 +38,13 @@ class ViewerOverlayStoreTests(unittest.TestCase):
         ref = _ref("user-a", frame=2)
         drawings = [
             {"id": "d1", "kind": "pen", "points": [[10, 10], [20, 20]], "color": "#22d3ee", "label": "펜"},
-            {"id": "d2", "kind": "note", "point": [30, 40], "text": "결절", "color": "#fde047"},
+            {"id": "d2", "kind": "note", "point": [30, 40], "text": "결절", "meaning": "결절", "color": "#fde047"},
+            {"id": "d3", "kind": "arrow", "points": [[10, 10], [30, 30]], "text": "의심 부위", "meaning": "병변 의심", "color": "#f43f5e"},
+            {"id": "d4", "kind": "probe", "point": [50, 50], "value": 42.5, "unit": "HU", "color": "#38bdf8", "label": "42.5 HU (50, 50)"},
+            {"id": "d5", "kind": "bidirectional", "longAxis": [[10, 20], [50, 20]], "shortAxis": [[30, 10], [30, 30]], "longPx": 40, "shortPx": 20, "longMm": None, "shortMm": None, "color": "#f43f5e", "label": "RECIST 40 × 20 px"},
+            {"id": "d6", "kind": "polygon", "points": [[10, 10], [40, 10], [40, 40]], "areaPx": 450, "perimeterPx": 102.4, "areaMm2": None, "perimeterMm": None, "color": "#34d399", "label": "다각형 ROI 450 px²"},
+            {"id": "d7", "kind": "freehand_roi", "points": [[10, 10], [30, 10], [20, 30]], "areaPx": 200, "perimeterPx": 64.7, "areaMm2": None, "perimeterMm": None, "color": "#c084fc", "label": "자유 ROI 200 px²"},
+            {"id": "d8", "kind": "polyline", "points": [[10, 10], [20, 10], [20, 30]], "lengthPx": 30, "lengthMm": None, "color": "#fde047", "label": "곡선 길이 30 px"},
         ]
         stored: dict[str, dict] = {}
 

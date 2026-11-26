@@ -13,11 +13,13 @@ import {
   Circle,
   Compass,
   Contrast,
+  Crosshair,
   Download,
   Eraser,
   FileCode2,
   Hand,
   HeartPulse,
+  Hexagon,
   LayoutGrid,
   LogOut,
   Maximize,
@@ -63,6 +65,7 @@ import {
   acceptReport,
   annotationSignature,
   defaultView,
+  formatDrawingLabel,
   DraftStore,
   formatMeasurement,
   frameFor,
@@ -98,7 +101,11 @@ import type {
   Tool,
   View,
 } from "./types";
-import { ViewportGroup as Viewport, clearViewerMemory } from "./Viewport";
+import {
+  ViewportGroup as Viewport,
+  clearViewerMemory,
+  type MouseProfile,
+} from "./Viewport";
 import { Worklist } from "./Worklist";
 const VolumeView = lazy(() =>
   import("./VolumeView").then((m) => ({ default: m.VolumeView })),
@@ -141,6 +148,29 @@ export default function App() {
     [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
     [openToolMenu, setOpenToolMenu] = useState<"" | "preset" | "measure" | "draw">(""),
+    [mouseProfile, setMouseProfile] = useState<MouseProfile>(() => {
+      try {
+        const saved = localStorage.getItem("pacs_mouse_profile");
+        if (
+          saved === "pacs" ||
+          saved === "ohif_slicer" ||
+          saved === "sectra_radiant"
+        )
+          return saved;
+      } catch {
+        /* ignore */
+      }
+      return "pacs";
+    }),
+    [drawColor, setDrawColor] = useState<string>(() => {
+      try {
+        const saved = localStorage.getItem("pacs_draw_color");
+        if (saved && /^#[0-9a-fA-F]{6}$/.test(saved)) return saved;
+      } catch {
+        /* ignore */
+      }
+      return "#f43f5e";
+    }),
     [overlays, setOverlays] = useState(true),
     [scoutEnabled, setScoutEnabled] = useState(true),
     [cine, setCine] = useState(false),
@@ -884,6 +914,18 @@ export default function App() {
     }));
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
   }
+  function updateDrawing(drawing: DrawingOverlay) {
+    if (!frame) return;
+    pushHistory(frame);
+    const nextDrawings = (frame.drawings || []).map((d) =>
+      d.id === drawing.id ? drawing : d,
+    );
+    updateFrame(refKey(frame.ref), (f) => ({
+      ...f,
+      drawings: nextDrawings,
+    }));
+    void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
+  }
   function eraseById(targetId: string) {
     if (!frame) return;
     pushHistory(frame);
@@ -1237,13 +1279,7 @@ export default function App() {
   }
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        document.querySelector("dialog[open]") ||
-        !state.current.session
-      )
+      if (document.querySelector("dialog[open]") || !state.current.session)
         return;
       const target = event.target as HTMLElement;
       if (target.closest('input,textarea,select,[contenteditable="true"]'))
@@ -1254,26 +1290,44 @@ export default function App() {
           void takeSnapshot();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && k === "z") {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && k === "z") {
         event.preventDefault();
         if (event.shiftKey) redoFrame();
         else undoFrame();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && k === "y") {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && k === "y") {
         event.preventDefault();
         redoFrame();
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (k === "escape") {
+        setOpenToolMenu("");
+        if (tool !== "select") {
+          setTool("select");
+        } else if (pane?.selected) {
+          setPanes((old) =>
+            old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
+          );
+        }
+        return;
+      }
       const tools: Record<string, Tool> = {
+        q: "select",
+        v: "select",
         w: "window",
         z: "zoom",
         p: "pan",
         o: "rotate",
         m: "loupe",
         l: "line",
+        b: "bidirectional",
+        u: "probe",
         r: "rectangle",
+        y: "polygon",
+        d: "freehand_roi",
+        n: "polyline",
         e: "ellipse",
         a: "angle",
         c: "cobb",
@@ -1283,7 +1337,6 @@ export default function App() {
         t: "note",
         x: "eraser",
         h: "profile",
-        v: "select",
       };
       if (tools[k]) setTool(tools[k]);
       else if (k === "s" && pane) void takeSnapshot();
@@ -1298,7 +1351,7 @@ export default function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active, mode]);
+  }, [frame, pane, active, mode, tool]);
   useEffect(() => {
     const closeMenus = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -1315,6 +1368,7 @@ export default function App() {
     };
   }, []);
   const primaryNavTools = [
+    ["select", "선택", MousePointer2],
     ["window", "W/L", Contrast],
     ["zoom", "확대", ZoomIn],
     ["pan", "이동", Hand],
@@ -1322,7 +1376,12 @@ export default function App() {
   ] as const;
   const measureTools = [
     ["line", "선/길이 (L)", Ruler],
+    ["bidirectional", "양방향 RECIST (B)", MoveHorizontal],
+    ["probe", "HU 스팟 프로브 (U)", Crosshair],
     ["rectangle", "사각형 ROI (R)", Square],
+    ["polygon", "다각형 ROI (Y)", Hexagon],
+    ["freehand_roi", "자유곡선 ROI (D)", PenTool],
+    ["polyline", "꺾은선 길이 (N)", Activity],
     ["angle", "각도기 (A)", Compass],
     ["cobb", "Cobb 각도 (C)", ScanLine],
     ["ctr", "심흉비 CTR (K)", HeartPulse],
@@ -1330,31 +1389,35 @@ export default function App() {
   ] as const;
   const drawTools = [
     ["pen", "펜 그리기 (F)", PenTool],
-    ["ellipse", "원/타원 (E)", Circle],
+    ["ellipse", "원/타원 ROI (E)", Circle],
     ["arrow", "화살표 (G)", ArrowUpRight],
     ["note", "직접 메모 (T)", Type],
     ["loupe", "돋보기 (M)", Search],
-    ["select", "선택 (V)", MousePointer2],
     ["eraser", "지우개 (X)", Eraser],
   ] as const;
   const toolGuideText: Record<Tool, string> = {
-    window: "W/L (W): 좌클릭 드래그 밝기/대비 조절 | 우클릭 드래그로 언제든 W/L 조절",
-    zoom: "확대 (Z): 위/아래 드래그로 확대 및 축소 | 휠: 슬라이스 이동",
-    pan: "이동 (P): 드래그로 영상 위치 이동 | 가운데 버튼 드래그로도 즉시 이동",
-    rotate: "자유 회전 (O): 드래그로 0°~360° 자유 회전 | 0 키로 초기화",
-    loupe: "돋보기 (M): 영상 위를 누른 채 움직여 2.5배 국소 확대 관찰",
-    line: "선/길이 (L): 시작점에서 끝점까지 드래그 (B 서버 검증 길이 계산)",
-    rectangle: "사각형 ROI (R): 드래그로 영역 지정 (B 서버 면적 및 통계 계산)",
-    ellipse: "원/타원 (E): 드래그로 타원 영역 표시 (3D 볼륨에도 자동 투영)",
-    angle: "각도기 (A): 영상 위 3점(시작점 → 꼭짓점 → 끝점)을 차례로 클릭",
-    cobb: "Cobb 각도 (C): 첫 직선 2점 클릭 후 두 번째 직선 2점 클릭 (총 4클릭)",
-    ctr: "심흉비 CTR (K): 심장 폭 2점 클릭 후 흉곽 폭 2점 클릭 (총 4클릭)",
-    arrow: "화살표 (G): 꼬리에서 병변 방향으로 드래그하여 지시선 표시",
-    pen: "펜 그리기 (F): 마우스 드래그로 자유 곡선 표시 (3D 볼륨에도 투영)",
-    note: "직접 메모 (T): 원하는 위치 클릭 후 텍스트 입력하고 Enter",
-    select: "선택 (V): 주석이나 그림을 클릭해 선택 후 Delete 키로 삭제",
-    eraser: "지우개 (X): 지울 주석이나 그림을 클릭해 즉시 삭제 (Ctrl+Z 복구)",
-    profile: "HU 프로파일 (H): 시작점에서 끝점까지 드래그해 단면 HU 그래프 조회",
+    select: "선택 (Q/V/Esc): 클릭 선택, 더블클릭 인라인 수정, 핸들 드래그 미세 조정 | 우클릭: 빠른 도구 메뉴",
+    window: "W/L (W): 좌/우클릭 드래그 밝기 및 대비 조절 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
+    zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
+    pan: "이동 (P): 드래그로 영상 이동 | 가운데 버튼 또는 Shift+좌클릭 드래그로 즉시 이동 | 휠 더블클릭: 초기화",
+    rotate: "자유 회전 (O): 드래그로 0°~360° 자유 회전 | 0 키로 초기화 | Esc/Q: 선택 모드",
+    loupe: "돋보기 (M): 영상 위를 누른 채 움직여 2.5배 국소 확대 관찰 | Esc/Q: 선택 모드",
+    line: "선/길이 (L): 시작점에서 끝점까지 드래그 (B 서버 검증 길이 계산) | Esc: 선택 모드",
+    bidirectional: "양방향 RECIST (B): 장경을 드래그하면 수직 단경 자동 생성, 핸들을 끌어 미세 조정 | Esc: 선택 모드",
+    probe: "HU 스팟 프로브 (U): 원하는 위치를 클릭해 좌표와 HU/픽셀 강도 고정 표시 | Esc: 선택 모드",
+    rectangle: "사각형 ROI (R): 드래그로 영역 지정 (B 서버 면적 및 통계 계산) | Esc: 선택 모드",
+    polygon: "다각형 ROI (Y): 꼭짓점을 클릭하고 더블클릭 또는 Enter로 닫아 면적과 HU 통계 표시 | Esc: 취소",
+    freehand_roi: "자유곡선 ROI (D): 병변 둘레를 드래그해 닫힌 영역의 면적과 HU 통계 계산 | Esc: 선택 모드",
+    polyline: "꺾은선 길이 (N): 지점을 차례로 클릭하고 더블클릭 또는 Enter로 누적 길이 계산 | Esc: 취소",
+    ellipse: "원/타원 ROI (E): 드래그로 타원 영역 면적과 HU 통계 표시 (3D 볼륨에도 투영) | Esc: 선택 모드",
+    angle: "각도기 (A): 영상 위 3점(시작점 → 꼭짓점 → 끝점)을 차례로 클릭 | Esc: 취소 및 선택 모드",
+    cobb: "Cobb 각도 (C): 첫 직선 2점 클릭 후 두 번째 직선 2점 클릭 (총 4클릭) | Esc: 취소 및 선택 모드",
+    ctr: "심흉비 CTR (K): 심장 폭 2점 클릭 후 흉곽 폭 2점 클릭 (총 4클릭) | Esc: 취소 및 선택 모드",
+    arrow: "화살표 (G): 드래그 후 커서 옆 팝업에서 색상, 의미 태그, 설명 지정 (더블클릭 수정) | Esc: 선택 모드",
+    pen: "펜 그리기 (F): 마우스 드래그로 자유 곡선 표시 (3D 볼륨에도 투영) | Esc: 선택 모드",
+    note: "직접 메모 (T): 클릭 후 커서 옆 팝업에서 색상, 의미 태그, 메모 입력 (더블클릭 수정) | Esc: 선택 모드",
+    eraser: "지우개 (X): 지울 주석이나 그림을 클릭해 즉시 삭제 (Ctrl+Z 복구) | Esc: 선택 모드",
+    profile: "HU 프로파일 (H): 시작점에서 끝점까지 드래그해 단면 HU 그래프 조회 | Esc: 선택 모드",
     crosshair: "교차선: 3면 MPR 교차 위치 확인",
   };
   const activeMeasureItem = measureTools.find(([k]) => k === tool);
@@ -2550,6 +2613,7 @@ export default function App() {
                   source={pane.source}
                   frames={pane.frames}
                   api={api}
+                  onBackTo2D={() => setMode("stack")}
                   onError={fail}
                 />
               </Suspense>
@@ -2639,16 +2703,73 @@ export default function App() {
                         onDrawing={(drawing) => {
                           if (index === active) addDrawing(drawing);
                         }}
+                        onUpdateDrawing={(drawing) => {
+                          if (index === active) updateDrawing(drawing);
+                        }}
+                        drawColor={drawColor}
+                        onDrawColorChange={(nextColor) => {
+                          setDrawColor(nextColor);
+                          try {
+                            localStorage.setItem("pacs_draw_color", nextColor);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
                         onErase={(targetId) => {
                           if (index === active) eraseById(targetId);
                         }}
                         onSelect={(selected) =>
                           setPanes((old) =>
                             old.map((p, i) =>
-                              i === index && p ? { ...p, selected } : p,
+                              i === index && p
+                                ? { ...p, selected: selected || null }
+                                : p,
                             ),
                           )
                         }
+                        onToolChange={(nextTool) => {
+                          setTool(nextTool);
+                          setOpenToolMenu("");
+                        }}
+                        onResetView={() => {
+                          if (index === active) reset();
+                        }}
+                        onUndo={() => {
+                          if (index === active) undoFrame();
+                        }}
+                        focusMode={!leftVisible && !rightVisible}
+                        mouseProfile={mouseProfile}
+                        onMouseProfileChange={(nextProfile) => {
+                          setMouseProfile(nextProfile);
+                          try {
+                            localStorage.setItem("pacs_mouse_profile", nextProfile);
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                        seriesOptions={series.map((item, sIdx) => ({
+                          id: item.series.series_id,
+                          label: `S${sIdx + 1} · ${item.series.modality || "DICOM"} ${item.series.body_region || ""}`.trim(),
+                          active:
+                            panes[index]?.source.series.series_id ===
+                            item.series.series_id,
+                        }))}
+                        onSwitchSeries={(targetSeriesId) => {
+                          const found = series.find(
+                            (item) => item.series.series_id === targetSeriesId,
+                          );
+                          if (!found) return;
+                          if (found.instances.length > 0) {
+                            chooseInstance(found.series, found.instances[0], index);
+                          } else if (study) {
+                            void loadInstances(found.series, study, true);
+                          }
+                        }}
+                        onToggleFocus={() => {
+                          const focusOn = leftVisible || rightVisible;
+                          setLeftVisible(!focusOn);
+                          setRightVisible(!focusOn);
+                        }}
                         onError={(text) => setNotice(text)}
                       />
                     ) : (
@@ -2890,14 +3011,11 @@ export default function App() {
                               }}
                             >
                               [Im {frameIndex + 1}]{" "}
-                              {d.kind === "note"
-                                ? `메모: ${d.text}`
-                                : d.kind === "arrow"
-                                  ? `화살표: ${d.text}`
-                                  : d.kind === "angle"
-                                    ? `각도기 ${d.degrees}°`
-                                    : d.label}{" "}
-                              (화면 주석)
+                              <span
+                                className="record-color-dot"
+                                style={{ backgroundColor: d.color }}
+                              />{" "}
+                              {formatDrawingLabel(d)} (화면 주석)
                             </button>
                           </article>
                         ))}
@@ -3338,22 +3456,24 @@ function Login({
 function Help({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="조작 안내와 연결 상태" onClose={onClose}>
-      <h3>뷰어 단축키</h3>
+      <h3>뷰어 단축키 및 마우스 조작</h3>
       <p>
-        W 밝기/대비 · Z 확대 · P 이동 · L 길이 · R 사각형 · H 선 프로파일 · V
-        선택 · I 명암 반전 · 0 보기 초기화 · Delete 주석 삭제 · Space Cine · 1~4
-        CT 프리셋
+        Q/V/Esc 선택 모드 (취소 및 선택 해제), W 밝기 및 대비(W/L), Z 확대, P 이동,
+        O 회전, L 선 길이, R 사각형 ROI, A 각도기, C Cobb 각도, K 심흉비,
+        H 선 프로파일, G 화살표, F 펜, T 메모, X 지우개, I 명암 반전, 0 보기 초기화,
+        Delete 선택 객체 삭제, Ctrl+Z 실행 취소, Space Cine, 1~4 CT 프리셋
       </p>
       <p>
-        휠은 프레임 이동, 우클릭 드래그는 W/L, 중클릭 드래그는 이동입니다. 입력
-        중에는 단축키가 실행되지 않습니다. Esc로 이 창을 닫습니다.
+        마우스: 짧은 우클릭 빠른 도구 메뉴, 우클릭 드래그 W/L 조절,
+        가운데 버튼 또는 Shift+좌클릭 드래그 이동(Pan), 가운데 버튼 더블클릭 보기 초기화,
+        휠 슬라이스 이동 (단일 프레임 또는 Ctrl+휠 확대 및 축소). 입력 중에는 단축키가 실행되지 않습니다. Esc로 이 창을 닫습니다.
       </p>
       <h3>지원 범위</h3>
       <p>
-        원본 DICOM, 멀티프레임, 보고서·PDF, 서버 계측, MPR/3D, Orthanc 연결을
-        제공합니다. 검토 / 처리 탭에서 B 서버의 ROI 통계와 처리 결과를 저장하고
-        복원합니다. 보류 / 해결 이력과 역할 관리는 서버가 확인한 목록과 권한을
-        사용합니다. 각도·타원 도구는 제공하지 않습니다.
+        원본 DICOM, 멀티프레임, 보고서와 PDF, 서버 계측, MPR/3D, Orthanc 연결을
+        제공합니다. 검토 및 처리 탭에서 B 서버의 ROI 통계와 처리 결과를 저장하고
+        복원합니다. 보류 해결 이력과 역할 관리는 서버가 확인한 목록과 권한을
+        사용합니다.
       </p>
       <h3>교육용 고지</h3>
       <p>

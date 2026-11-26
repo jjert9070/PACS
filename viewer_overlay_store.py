@@ -17,7 +17,20 @@ from patient_study_store import _collection_for
 
 MAX_SOURCE_REF_JSON = 4096
 MAX_DRAWINGS_JSON = 60000
-VALID_KINDS = frozenset({"pen", "ellipse", "angle", "note", "arrow", "cobb", "ctr"})
+VALID_KINDS = frozenset({
+    "pen",
+    "ellipse",
+    "angle",
+    "note",
+    "arrow",
+    "cobb",
+    "ctr",
+    "probe",
+    "bidirectional",
+    "polygon",
+    "freehand_roi",
+    "polyline",
+})
 
 
 def canonical_source_ref_json(source_ref: dict[str, Any], owner_uid: str) -> str:

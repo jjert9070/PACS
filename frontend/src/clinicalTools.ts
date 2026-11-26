@@ -1,6 +1,6 @@
 import dicomParser from "dicom-parser";
 import type { Pane } from "./types";
-import { formatMeasurement } from "./model";
+import { formatDrawingLabel, formatMeasurement } from "./model";
 
 export type DicomTagEntry = {
   tag: string;
@@ -158,14 +158,37 @@ export function buildMeasurementsCsv(pane: Pane): string {
           ? `${d.degrees} deg`
           : d.kind === "ctr"
             ? `CTR ${d.ratio} (${(d.ratio * 100).toFixed(1)}%)`
-            : d.kind === "note" || d.kind === "arrow"
-              ? d.text
-              : d.label;
+            : d.kind === "probe"
+              ? d.value !== null
+                ? `${d.value} ${d.unit} (${d.point[0]}, ${d.point[1]})`
+                : `(${d.point[0]}, ${d.point[1]})`
+              : d.kind === "bidirectional"
+                ? d.longMm !== null && d.shortMm !== null
+                  ? `${d.longMm} x ${d.shortMm} mm`
+                  : `${d.longPx} x ${d.shortPx} px`
+                : d.kind === "polygon" || d.kind === "freehand_roi" || d.kind === "ellipse"
+                  ? [
+                      d.areaMm2 !== undefined && d.areaMm2 !== null
+                        ? `${d.areaMm2} mm2`
+                        : d.areaPx !== undefined
+                          ? `${d.areaPx} px2`
+                          : d.label,
+                      d.stats
+                        ? `Mean ${d.stats.mean} SD ${d.stats.std} Min ${d.stats.min} Max ${d.stats.max}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" | ")
+                  : d.kind === "polyline"
+                    ? d.lengthMm !== null
+                      ? `${d.lengthMm} mm`
+                      : `${d.lengthPx} px`
+                    : `${formatDrawingLabel(d)} (${d.color})`;
       rows.push([
         im,
         "VIEWER_OVERLAY",
         d.kind,
-        d.kind === "note" || d.kind === "arrow" ? d.text : d.label,
+        formatDrawingLabel(d),
         val,
         "client_overlay",
       ]);

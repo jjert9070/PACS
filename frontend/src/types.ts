@@ -51,6 +51,13 @@ export type Annotation = Geometry & {
   calibration: Record<string, unknown>;
   measurement: Measurement;
 };
+export type RoiPixelStats = {
+  count: number;
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+};
 export type DrawingOverlay =
   | {
       id: string;
@@ -63,6 +70,11 @@ export type DrawingOverlay =
       id: string;
       kind: "ellipse";
       bounds: [number, number, number, number];
+      areaPx?: number;
+      perimeterPx?: number;
+      areaMm2?: number | null;
+      perimeterMm?: number | null;
+      stats?: RoiPixelStats | null;
       color: string;
       label: string;
     }
@@ -79,6 +91,7 @@ export type DrawingOverlay =
       kind: "note";
       point: Point;
       text: string;
+      meaning?: string;
       color: string;
     }
   | {
@@ -86,6 +99,7 @@ export type DrawingOverlay =
       kind: "arrow";
       points: [Point, Point];
       text: string;
+      meaning?: string;
       color: string;
     }
   | {
@@ -103,6 +117,60 @@ export type DrawingOverlay =
       heartPx: number;
       thoraxPx: number;
       ratio: number;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "probe";
+      point: Point;
+      value: number | null;
+      unit: string;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "bidirectional";
+      longAxis: [Point, Point];
+      shortAxis: [Point, Point];
+      longPx: number;
+      shortPx: number;
+      longMm: number | null;
+      shortMm: number | null;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "polygon";
+      points: Point[];
+      areaPx: number;
+      perimeterPx: number;
+      areaMm2: number | null;
+      perimeterMm: number | null;
+      stats?: RoiPixelStats | null;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "freehand_roi";
+      points: Point[];
+      areaPx: number;
+      perimeterPx: number;
+      areaMm2: number | null;
+      perimeterMm: number | null;
+      stats?: RoiPixelStats | null;
+      color: string;
+      label: string;
+    }
+  | {
+      id: string;
+      kind: "polyline";
+      points: Point[];
+      lengthPx: number;
+      lengthMm: number | null;
       color: string;
       label: string;
     };
@@ -274,6 +342,11 @@ export type Tool =
   | "angle"
   | "cobb"
   | "ctr"
+  | "probe"
+  | "bidirectional"
+  | "polygon"
+  | "freehand_roi"
+  | "polyline"
   | "arrow"
   | "pen"
   | "note"

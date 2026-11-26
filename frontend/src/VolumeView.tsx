@@ -45,17 +45,23 @@ export function VolumeView({
   source,
   api,
   frames,
+  onBackTo2D,
   onError,
 }: {
   source: DicomSource;
   api: ApiClient;
   frames?: Record<number, FrameDraft>;
+  onBackTo2D?: () => void;
   onError: (error: Error) => void;
 }) {
   const rootRef = useRef<HTMLElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
-    clipPlanesRef = useRef<any[]>([]);
+    clipPlanesRef = useRef<any[]>([]),
+    rightDownPos = useRef<[number, number] | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
+    null,
+  );
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
     [loading, setLoading] = useState(true),
     [fallback, setFallback] = useState(false),
@@ -482,6 +488,35 @@ export function VolumeView({
       ref={rootRef}
       className="volume-view"
       aria-label="MPR 및 3D 파생 영상"
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement)?.closest(".viewport-context-menu")) return;
+        setContextMenu(null);
+        if (e.button === 2) {
+          rightDownPos.current = [e.clientX, e.clientY];
+        }
+      }}
+      onPointerUp={(e) => {
+        if (e.button === 2 && rightDownPos.current) {
+          const [sx, sy] = rightDownPos.current;
+          rightDownPos.current = null;
+          if (Math.hypot(e.clientX - sx, e.clientY - sy) < 5) {
+            const box = rootRef.current?.getBoundingClientRect();
+            const rawX = box ? e.clientX - box.left : 24;
+            const rawY = box ? e.clientY - box.top : 24;
+            const clampedX = box
+              ? Math.max(8, Math.min(rawX, Math.max(8, box.width - 248)))
+              : rawX;
+            const clampedY = box
+              ? Math.max(8, Math.min(rawY, Math.max(8, box.height - 260)))
+              : rawY;
+            setContextMenu({ x: clampedX, y: clampedY });
+          }
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && contextMenu) setContextMenu(null);
+      }}
     >
       <div className="volume-toolbar">
         <strong>MPR / 3D</strong>
@@ -844,6 +879,119 @@ export function VolumeView({
               )}
             </div>
           ))}
+        </div>
+      )}
+      {contextMenu && (
+        <div
+          className="viewport-context-menu"
+          role="menu"
+          aria-label="3D 및 MPR 우클릭 빠른 도구 메뉴"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="vcm-section">
+            <span className="vcm-title">3D 시점 및 프리셋</span>
+            <div className="vcm-grid">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const v3 = views.current[3];
+                  if (v3?.renderer && v3?.rw) {
+                    v3.renderer.resetCamera();
+                    v3.rw.getRenderWindow().render();
+                  }
+                  setContextMenu(null);
+                }}
+              >
+                시점 초기화
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={renderMode === "volume" && volumePreset === "ct_bone" ? "selected" : ""}
+                onClick={() => {
+                  setRenderMode("volume");
+                  setVolumePreset("ct_bone");
+                  setContextMenu(null);
+                }}
+              >
+                CT-Bone
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={renderMode === "volume" && volumePreset === "ct_soft" ? "selected" : ""}
+                onClick={() => {
+                  setRenderMode("volume");
+                  setVolumePreset("ct_soft");
+                  setContextMenu(null);
+                }}
+              >
+                CT-Soft
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={renderMode === "volume" && volumePreset === "default" ? "selected" : ""}
+                onClick={() => {
+                  setRenderMode("volume");
+                  setVolumePreset("default");
+                  setContextMenu(null);
+                }}
+              >
+                Full Range
+              </button>
+            </div>
+          </div>
+          <div className="vcm-section">
+            <span className="vcm-title">표시 및 전환</span>
+            <div className="vcm-grid">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowCrosshairs((v) => !v);
+                  setContextMenu(null);
+                }}
+              >
+                교차선 {showCrosshairs ? "OFF" : "ON"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShow2DOverlays((v) => !v);
+                  setContextMenu(null);
+                }}
+              >
+                2D 주석 투영 {show2DOverlays ? "OFF" : "ON"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={renderMode !== "volume"}
+                onClick={() => {
+                  setShowCrop((v) => !v);
+                  setContextMenu(null);
+                }}
+              >
+                3D 절단 {showCrop ? "OFF" : "ON"}
+              </button>
+              {onBackTo2D && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onBackTo2D();
+                    setContextMenu(null);
+                  }}
+                >
+                  2D 뷰어 복귀
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
       <details className="provenance">
