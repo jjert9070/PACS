@@ -441,7 +441,7 @@ it("supports inline callout color and meaning editing, double-click note edit, a
     // 1. Double-click existing note on canvas to edit inline (meaning + text + color)
     fireEvent.doubleClick(area, { clientX: 30, clientY: 30 });
     const editor = await waitFor(() => {
-      const el = container.querySelector<HTMLFormElement>(".callout-editor");
+      const el = document.querySelector<HTMLFormElement>(".callout-editor");
       expect(el).not.toBeNull();
       return el!;
     });

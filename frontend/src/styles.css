@@ -2628,10 +2628,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  max-width: calc(100% - 20px);
-  padding: 5px 10px;
-  border-radius: 999px;
+  max-width: calc(100% - 16px);
+  padding: 6px 10px;
+  border-radius: 10px;
   background: rgba(11, 18, 32, 0.92);
   border: 1px solid rgba(56, 189, 248, 0.5);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
@@ -2788,4 +2789,39 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .drawing-row-del:hover {
   background: rgba(239, 68, 68, 0.18);
   color: #f87171;
+}
+
+/* Adaptive tool bars and overlays for narrow / split viewports */
+.tool-inline-bar,
+.selected-object-hud {
+  width: max-content;
+  max-width: calc(100% - 12px);
+}
+
+@media (max-width: 900px) {
+  .ribbon-compact {
+    gap: 3px;
+    padding: 4px 6px;
+  }
+  .ribbon-compact > button,
+  .ribbon-compact > select,
+  .tool-flyout > button {
+    height: 27px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .tool-inline-bar,
+  .selected-object-hud {
+    top: 6px;
+    padding: 4px 7px;
+    gap: 4px;
+    font-size: 10.5px;
+    border-radius: 8px;
+  }
+  .tool-inline-bar input[type="range"] {
+    width: 58px;
+  }
+  .inline-note-box.callout-editor {
+    width: min(280px, calc(100vw - 16px));
+  }
 }

@@ -933,14 +933,13 @@ export function Viewport({
     return d;
   };
   const clampPopoverScreen = (rawX: number, rawY: number): Point => {
-    const box = wrapper.current?.getBoundingClientRect();
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
     const popW = 290;
-    const popH = 185;
+    const popH = 190;
     return [
-      box ? Math.max(10, Math.min(rawX, Math.max(10, box.width - popW))) : rawX,
-      box
-        ? Math.max(10, Math.min(rawY, Math.max(10, box.height - popH)))
-        : rawY,
+      Math.max(10, Math.min(rawX, Math.max(10, vw - popW - 10))),
+      Math.max(10, Math.min(rawY, Math.max(10, vh - popH - 10))),
     ];
   };
   const openCalloutEditorFor = (d: DrawingOverlay, screenOverride?: Point) => {
@@ -949,10 +948,14 @@ export function Viewport({
     if (screenOverride) {
       screen = clampPopoverScreen(screenOverride[0], screenOverride[1]);
     } else {
+      const box = wrapper.current?.getBoundingClientRect();
       const anchor = d.kind === "note" ? d.point : d.points[0];
       const pt =
         status === "ready" && !processed ? canvasPoint(anchor) : [40, 40];
-      screen = clampPopoverScreen(pt[0] + 10, pt[1] + 10);
+      screen = clampPopoverScreen(
+        (box?.left ?? 0) + pt[0] + 10,
+        (box?.top ?? 0) + pt[1] + 10,
+      );
     }
     setCalloutEditor({
       kind: d.kind,
@@ -1468,13 +1471,10 @@ export function Viewport({
       return;
     }
     if (effective === "note") {
-      const box = wrapper.current?.getBoundingClientRect();
-      const sx = box ? event.clientX - box.left : 20;
-      const sy = box ? event.clientY - box.top : 20;
       setCalloutEditor({
         kind: "note",
         point,
-        screen: clampPopoverScreen(sx + 8, sy + 8),
+        screen: clampPopoverScreen(event.clientX + 8, event.clientY + 8),
         text: "",
         meaning: "",
         color: drawColor,
@@ -2008,13 +2008,10 @@ export function Viewport({
       }
     } else if (g.tool === "arrow") {
       if (Math.hypot(point[0] - g.start[0], point[1] - g.start[1]) >= 4) {
-        const box = wrapper.current?.getBoundingClientRect();
-        const sx = box ? event.clientX - box.left : 24;
-        const sy = box ? event.clientY - box.top : 24;
         setCalloutEditor({
           kind: "arrow",
           points: [g.start, point],
-          screen: clampPopoverScreen(sx + 8, sy + 8),
+          screen: clampPopoverScreen(event.clientX + 8, event.clientY + 8),
           text: "",
           meaning: "",
           color: drawColor,
@@ -3470,14 +3467,18 @@ export function Viewport({
             {renderLiveDrafts()}
           </svg>
         )}
-        {frameReady && calloutEditor && (
-          <form
-            className="inline-note-box callout-editor"
-            style={{
-              left: calloutEditor.screen[0],
-              top: calloutEditor.screen[1],
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
+        {frameReady &&
+          calloutEditor &&
+          createPortal(
+            <form
+              className="inline-note-box callout-editor"
+              style={{
+                position: "fixed",
+                zIndex: 1200,
+                left: calloutEditor.screen[0],
+                top: calloutEditor.screen[1],
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               const text = calloutEditor.text.trim();
@@ -3630,7 +3631,8 @@ export function Viewport({
                 취소
               </button>
             </div>
-          </form>
+          </form>,
+          document.body,
         )}
         {frameReady && calibrateDraft && (
           <form
@@ -3681,7 +3683,8 @@ export function Viewport({
             </div>
           </form>
         )}
-        {frameReady &&
+        {active &&
+          frameReady &&
           (tool === "stamp" ||
             tool === "magic_wand" ||
             tool === "seg_brush") && (
