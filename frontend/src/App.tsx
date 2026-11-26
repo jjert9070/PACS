@@ -270,7 +270,13 @@ export default function App() {
       (error instanceof ApiError && error.status === 401 && !api.getSession())
     )
       return;
-    setNotice((error as Error).message || "작업에 실패했습니다.");
+    const detailMsg =
+      error instanceof ApiError &&
+      typeof error.payload?.message === "string" &&
+      error.payload.message.trim()
+        ? error.payload.message.trim()
+        : "";
+    setNotice(detailMsg || (error as Error).message || "작업에 실패했습니다.");
   }
   function persistDrafts() {
     let saved = true;
@@ -1134,6 +1140,18 @@ export default function App() {
           fail(loadError);
           return;
         }
+      }
+      if (
+        error instanceof ApiError &&
+        error.status === 422 &&
+        error.payload?.retryable === false
+      ) {
+        const clearedReport = { ...frame.report, pending: null };
+        updateFrame(key, (f) => ({
+          ...f,
+          report: { ...f.report, pending: null },
+        }));
+        store.current.save(frame.ref, clearedReport);
       }
       fail(error);
     } finally {
