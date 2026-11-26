@@ -35,6 +35,7 @@
 | **보고서 불변 이력 및 PDF 산출물 (`pdfcraft` 검수)** | `Rev 1` -> `Rev 2` 저장, 과거 `Rev 1` 불변 스냅샷 재열기, `저장 버전 PDF` 다운로드 및 `pdfcraft` 검수 | **PASS** | JCloud `fonts-nanum` 설치 후 `report-23aba9c7-rev2.pdf` (`19,775` bytes, A4 1페이지)에서 비진단 면책 문구, 계측 3건(`verified`), 한글 `소견`/`결론` 깨짐 없이 렌더링 확인 |
 | **Orthanc DICOMweb (QIDO-RS, STOW-RS, WADO-RS)** | 상태 점검, 검사/시리즈/24인스턴스 조회, 비식별 DICOM 업로드 후 즉시 재조회, WADO 가져오기 및 타 발행처 충돌 보호 | **PASS** | 상태/QIDO/STOW/WADO 전 구간 `200 OK`, `DEID-3927440b11d6` 업로드 직후 목록 3건 -> 4건 반영, 불일치 발행처 `409` 및 연결 보류 차단 |
 | **잔여 경계 시나리오 (보류 큐, RBAC, 악성/초과 업로드, 동일 환자 필터)** | `GET /api/v1/holds`, `GET /api/v1/admin/roles`, `fake_not_dicom.dcm`(53 B) 및 `oversize_21mb.dcm`(21 MB) 업로드 차단, 동일 환자 Prior 조회 | **PASS** | 보류/역할 API `200 OK`, 21 MB 초과 파일 즉시 차단 및 안내, 비-DICOM 파일 차단(문자열 예외 무음 비활성화 결함 추가 수정) |
+| **실제 임상, RLE 압축 및 3프레임 다중 프레임 DICOM** | 실 CT(`128x128`), RLE 무손실 압축 MR(`64x64`, `0.3125 mm/px`), 3프레임 CT(`1CT-MF3`), `IssuerOfPatientID` 누락 및 미지원 초음파 SOP Class 차단, 1시간 Firebase 토큰 만료(`401`) 복구 | **PASS** | 실 CT `ReconstructionDiameter` 불일치 거짓 `mm` 차단, RLE MR `9.0625 mm / 29 px` (`0.3125 mm/px` 오차 0%), 3프레임 CT `1/3 -> 2/3 -> 3/3` 탐색 및 프레임별 캔버스/초안 완전 격리, `missing_tag`/`unsupported`/`401` 안전 차단 (콘솔 에러 0건) |
 
 ---
 
