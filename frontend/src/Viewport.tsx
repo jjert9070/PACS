@@ -1053,7 +1053,7 @@ export function Viewport({
         (tool === "polygon" || tool === "polyline") &&
         polyDraft.length >= (tool === "polygon" ? 3 : 2) &&
         !(e.target as HTMLElement)?.closest(
-          'input,textarea,select,[contenteditable="true"]',
+          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
         )
       ) {
         e.preventDefault();
@@ -1062,7 +1062,7 @@ export function Viewport({
         (e.key === "Delete" || e.key === "Backspace") &&
         multiSelected.length > 0 &&
         !(e.target as HTMLElement)?.closest(
-          'input,textarea,select,[contenteditable="true"]',
+          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
         )
       ) {
         e.preventDefault();
@@ -1309,8 +1309,6 @@ export function Viewport({
       lastMiddleClick.current = now;
     }
     if (!active || !frameReady) return;
-    const point = original(event);
-    if (!point) return;
     const rightDragTool: Tool =
       mouseProfile === "pacs" ? "window" : "zoom";
     const middleDragTool: Tool =
@@ -1323,6 +1321,46 @@ export function Viewport({
           : event.button === 0 && event.shiftKey
             ? "pan"
             : tool;
+    const rawPoint = original(event);
+    const isViewNavTool =
+      effective === "window" ||
+      effective === "zoom" ||
+      effective === "pan" ||
+      effective === "rotate";
+    if (!rawPoint) {
+      if (isViewNavTool || event.button === 2) {
+        let startAngle: number | undefined;
+        if (effective === "rotate" && wrapper.current) {
+          const box = wrapper.current.getBoundingClientRect();
+          startAngle =
+            (Math.atan2(
+              event.clientY - (box.top + box.height / 2),
+              event.clientX - (box.left + box.width / 2),
+            ) *
+              180) /
+            Math.PI;
+        }
+        gesture.current = {
+          start: [0, 0],
+          client: [event.clientX, event.clientY],
+          view: structuredClone(view),
+          revision: pane.viewRevision,
+          ref: JSON.stringify(frame.ref),
+          button: event.button,
+          tool: effective,
+          startAngle,
+          moved: false,
+          rightClickHitId: null,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      } else if (effective === "select" && event.button === 0) {
+        setMultiSelected([]);
+        onSelect("");
+      }
+      return;
+    }
+    const point = rawPoint;
     if (effective === "eraser") {
       if (annotationsLocked) {
         onError("주석이 잠금 상태입니다. 잠금을 해제한 뒤 삭제하세요.");

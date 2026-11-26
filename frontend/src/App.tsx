@@ -1338,7 +1338,11 @@ export default function App() {
       if (document.querySelector("dialog[open]") || !state.current.session)
         return;
       const target = event.target as HTMLElement;
-      if (target.closest('input,textarea,select,[contenteditable="true"]'))
+      if (
+        target.closest(
+          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
+        )
+      )
         return;
       const k = event.key.toLowerCase();
       if (mode !== "stack") {
