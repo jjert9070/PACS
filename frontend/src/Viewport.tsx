@@ -139,6 +139,8 @@ export function Viewport({
     );
   const renderQueue = useRef(Promise.resolve()),
     renderSerial = useRef(0);
+  const renderGpuFrame = useRef<((index: number) => void) | null>(null);
+  const requestServerFrame = useRef<((reason: string) => void) | null>(null);
   const gesture = useRef<{
     start: Point;
     client: Point;
@@ -160,6 +162,7 @@ export function Viewport({
       ? "data:image/png;base64," + frame.evaluation.result_png_base64
       : "";
   const [processedFailed, setProcessedFailed] = useState(false);
+  const [decodedImageUrl, setDecodedImageUrl] = useState("");
   useEffect(() => setProcessedFailed(false), [processedUrl]);
   const frameKey = JSON.stringify(frame.ref),
     fallbackKey = JSON.stringify([
@@ -176,8 +179,17 @@ export function Viewport({
     : (currentServerFrame?.url ?? "");
   const fallbackError =
     !processed && status === "fallback" ? currentServerFrame?.error : undefined;
-  const loadingFallback =
-    !processed && status === "fallback" && !visibleFallbackUrl && !fallbackError;
+  const gpuFrameReady =
+    status === "ready" && !processed && displayedFrame === pane.frame;
+  const serverFrameReady =
+    status === "fallback" &&
+    visibleFallbackUrl !== "" &&
+    decodedImageUrl === visibleFallbackUrl;
+  const frameReady = gpuFrameReady || serverFrameReady;
+  const waitingForImage =
+    !frameReady &&
+    !fallbackError &&
+    (!processed || (processedUrl && !processedFailed));
   const bump = () => setPaint((n) => n + 1);
   useEffect(() => {
     if (!wrapper.current) return;
@@ -201,14 +213,34 @@ export function Viewport({
     let fileId: string | undefined;
     let imageIds: string[] = [];
     let observer: ResizeObserver | undefined;
+    let expectedFrame: number | null = null;
+    let renderDeadline: number | undefined;
+
+    function confirmGpuFrame() {
+      const frameIndex = expectedFrame;
+      if (
+        frameIndex === null ||
+        viewport.current?.getCurrentImageIdIndex() !== frameIndex
+      )
+        return;
+      window.clearTimeout(renderDeadline);
+      expectedFrame = null;
+      setDisplayedFrame(frameIndex);
+      setLoadedFrames((old) => new Set(old).add(frameIndex));
+      bump();
+    }
 
     function releaseGpu() {
+      window.clearTimeout(renderDeadline);
+      expectedFrame = null;
+      renderGpuFrame.current = null;
+      requestServerFrame.current = null;
       observer?.disconnect();
       gpuCanvas?.removeEventListener("webglcontextlost", handleContextLoss);
       if (renderHost && runtime.current)
         renderHost.removeEventListener(
           runtime.current.core.Enums.Events.IMAGE_RENDERED,
-          bump,
+          confirmGpuFrame,
         );
       viewport.current = null;
       renderSerial.current += 1;
@@ -234,7 +266,9 @@ export function Viewport({
     }
 
     setStatus("loading");
+    setDisplayedFrame(null);
     setLoadedFrames(new Set());
+    requestServerFrame.current = showServerImage;
     gesture.current = null;
     (async () => {
       try {
@@ -283,8 +317,9 @@ export function Viewport({
         );
         imageIds = ids;
         setLoadingStage("DICOM 픽셀 디코딩 중…");
+        const initialFrame = current.current.pane.frame;
         await Promise.race([
-          vp.setStack(ids, current.current.pane.frame),
+          vp.setStack(ids, initialFrame),
           new Promise<never>((_, reject) =>
             setTimeout(
               () => reject(new Error("GPU DICOM 디코딩 시간 초과")),
@@ -295,19 +330,30 @@ export function Viewport({
         if (disposed || usingServer) return;
         observer = new ResizeObserver(() => {
           if (!disposed && !usingServer) {
-            engine.resize(true, false);
-            bump();
+            try {
+              engine.resize(true, false);
+              bump();
+            } catch {
+              showServerImage("GPU 화면 크기 변경에 실패했습니다.");
+            }
           }
         });
         observer.observe(renderHost);
         renderHost.addEventListener(
           lib.core.Enums.Events.IMAGE_RENDERED,
-          bump,
+          confirmGpuFrame,
         );
-        setDisplayedFrame(current.current.pane.frame);
-        setLoadedFrames((old) => new Set(old).add(current.current.pane.frame));
+        renderGpuFrame.current = (index) => {
+          expectedFrame = index;
+          window.clearTimeout(renderDeadline);
+          renderDeadline = window.setTimeout(
+            () => showServerImage("GPU 프레임의 표시 완료를 확인하지 못했습니다."),
+            3000,
+          );
+          vp.render();
+        };
         setStatus("ready");
-        vp.render();
+        renderGpuFrame.current(initialFrame);
       } catch (error) {
         showServerImage((error as Error).message);
       }
@@ -341,7 +387,8 @@ export function Viewport({
     setQuadDraft([]);
     setQuadHover(null);
     setNoteDraft(null);
-    if (status !== "ready") setDisplayedFrame(null);
+    setDisplayedFrame(null);
+    setProbe(null);
   }, [frameKey]);
   useEffect(() => {
     if (tool !== "angle") {
@@ -411,13 +458,10 @@ export function Viewport({
                   }
                 : {}),
           });
-          vp.render();
-          setDisplayedFrame(pane.frame);
-          setLoadedFrames((old) => new Set(old).add(pane.frame));
-          bump();
+          renderGpuFrame.current?.(pane.frame);
         } catch {
           if (!cancelled && serial === renderSerial.current)
-            setStatus("fallback");
+            requestServerFrame.current?.("GPU 프레임을 표시하지 못했습니다.");
         }
       });
     return () => {
@@ -483,7 +527,7 @@ export function Viewport({
     clientX: number;
     clientY: number;
   }): Point | null => {
-    if (!wrapper.current) return null;
+    if (!frameReady || !wrapper.current) return null;
     const box = wrapper.current.getBoundingClientRect();
     let xy: Point;
     if (status === "ready" && viewport.current && !processed) {
@@ -609,11 +653,7 @@ export function Viewport({
   function pointerDown(event: React.PointerEvent) {
     if ((event.target as HTMLElement)?.closest(".inline-note-box")) return;
     onActive();
-    if (!active || status === "loading") return;
-    if (processed && (!processedUrl || processedFailed)) return;
-    if (status === "fallback" && !visibleFallbackUrl) return;
-    if (!processed && status === "ready" && displayedFrame !== pane.frame)
-      return;
+    if (!active || !frameReady) return;
     const point = original(event);
     if (!point) return;
     const effective =
@@ -1301,7 +1341,7 @@ export function Viewport({
     ];
   };
   const orientation =
-    verified && pane.source.frameCount === 1
+    frameReady && verified && pane.source.frameCount === 1
       ? orientationLabels(
           pane.source.metadata.orientation,
           project([0, 0]),
@@ -1309,7 +1349,7 @@ export function Viewport({
           project([0, 1]),
         )
       : null;
-  const scaleMm = spacing
+  const scaleMm = frameReady && spacing
     ? [100, 50, 10, 5, 1].find((n) => n <= (w * spacing) / 4)
     : undefined;
   const scaleStart = project([0, 0]),
@@ -1352,17 +1392,14 @@ export function Viewport({
           ref={host}
           className="cornerstone-host"
           style={{
-            visibility:
-              status === "ready" && displayedFrame === pane.frame && !processed
-                ? "visible"
-                : "hidden",
+            visibility: gpuFrameReady ? "visible" : "hidden",
           }}
         />
-        {(status === "loading" || loadingFallback) && (
+        {waitingForImage && (
           <div className="viewport-message" role="status">
-            {loadingFallback
-              ? "현재 프레임의 서버 2D 영상을 불러오는 중입니다."
-              : loadingStage}
+            {status === "loading"
+              ? loadingStage
+              : "현재 프레임을 표시하는 중입니다."}
           </div>
         )}
         {fallbackError && (
@@ -1394,9 +1431,10 @@ export function Viewport({
           >
             <g data-image-plane transform={fallbackTransform}>
               <image
-                key={processed ? "processed" : visibleFallbackUrl}
+                key={visibleFallbackUrl}
                 href={visibleFallbackUrl}
                 onLoad={() => {
+                  setDecodedImageUrl(visibleFallbackUrl);
                   if (!processed)
                     setLoadedFrames((old) => new Set(old).add(pane.frame));
                 }}
@@ -1426,24 +1464,26 @@ export function Viewport({
                       : undefined,
                 }}
               />
-              <g>
-                {frame.annotations.map((a) =>
-                  renderAnnotation(a, a.annotation_id),
-                )}
-                {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
-              </g>
-              {renderLiveDrafts()}
+              {serverFrameReady && (
+                <g>
+                  {frame.annotations.map((a) =>
+                    renderAnnotation(a, a.annotation_id),
+                  )}
+                  {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+                  {renderLiveDrafts()}
+                </g>
+              )}
             </g>
           </svg>
         )}
-        {status === "ready" && (
+        {gpuFrameReady && (
           <svg className="canvas-overlay">
             {frame.annotations.map((a) => renderAnnotation(a, a.annotation_id))}
             {(frame.drawings || []).map((d) => renderDrawing(d, d.id))}
             {renderLiveDrafts()}
           </svg>
         )}
-        {noteDraft && (
+        {frameReady && noteDraft && (
           <form
             className="inline-note-box"
             style={{ left: noteDraft.screen[0], top: noteDraft.screen[1] }}
@@ -1482,7 +1522,7 @@ export function Viewport({
             ⚠ FLIPPED ({view.flipH && view.flipV ? "좌우 및 상하 반전" : view.flipH ? "좌우 반전" : "상하 반전"})
           </div>
         )}
-        {Math.abs(ratio - 1) > 0.02 &&
+        {frameReady && Math.abs(ratio - 1) > 0.02 &&
           (frame.drawings || []).some(
             (d) => d.kind === "angle" || d.kind === "cobb" || d.kind === "ctr",
           ) && (
@@ -1490,7 +1530,7 @@ export function Viewport({
               비등방성 픽셀 (행/열 간격 상이): 화면 각도와 CTR은 참고용
             </div>
           )}
-        {scoutRatio !== null && scoutRatio !== undefined && (
+        {frameReady && scoutRatio !== null && scoutRatio !== undefined && (
           <div
             className="scout-line"
             style={{ top: `${Math.max(2, Math.min(98, scoutRatio * 100))}%` }}
@@ -1505,7 +1545,7 @@ export function Viewport({
           height={144}
           className="loupe-lens"
           style={
-            loupePos
+            frameReady && loupePos
               ? {
                   display: "block",
                   left: Math.max(8, loupePos[0] - 72),
@@ -1539,11 +1579,11 @@ export function Viewport({
               {w} × {h} · 회전 {Math.round(rotationDeg)}°{" "}
               {view.flipH ? "좌우 반전" : ""} {view.flipV ? "상하 반전" : ""}
               <br />
-              {status === "ready"
+              {gpuFrameReady
                 ? "Cornerstone3D · WebGL 2"
                 : fallbackError
                   ? "영상 표시 실패"
-                  : status === "fallback" && visibleFallbackUrl
+                  : serverFrameReady
                     ? "WebGL 미사용 · 서버 2D 표시"
                     : "영상 준비 중"}
             </div>
@@ -1551,7 +1591,7 @@ export function Viewport({
               ZOOM {Math.round(view.zoom * 100)}%<br />
               WL {view.center ?? "기본"} / WW {view.width ?? "기본"}
               <br />
-              {probe
+              {frameReady && probe
                 ? `XY (${probe.x}, ${probe.y})${probe.value !== null ? ` | Val ${probe.value}` : ""}`
                 : "미확인 물리 단위는 표시하지 않음"}
             </div>
