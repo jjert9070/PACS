@@ -25,6 +25,7 @@ export function Dialog({
     <dialog
       ref={dialog}
       className={wide ? "wide" : ""}
+      aria-modal="true"
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();

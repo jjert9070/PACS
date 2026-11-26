@@ -1947,7 +1947,7 @@ dialog > header button {
 
 .flip-safety-badge {
   position: absolute;
-  top: 8px;
+  top: 26px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;
@@ -2682,7 +2682,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .viewport-status-pills {
   position: absolute;
-  top: 44px;
+  top: 78px;
   right: 10px;
   z-index: 20;
   display: flex;

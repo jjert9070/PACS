@@ -995,6 +995,10 @@ export default function App() {
   }
   function eraseById(targetId: string) {
     if (!frame) return;
+    if (annotationsLocked) {
+      setNotice("주석 잠금 상태입니다. 삭제하려면 잠금을 해제하세요.");
+      return;
+    }
     pushHistory(frame);
     const nextDrawings = (frame.drawings || []).filter(
       (d) => d.id !== targetId,
@@ -1523,6 +1527,10 @@ export default function App() {
   const activeAdvancedItem = advancedTools.find(([k]) => k === tool);
   const clearAllFrameAnnotations = () => {
     if (!frame) return;
+    if (annotationsLocked) {
+      setNotice("주석 잠금 상태입니다. 초기화하려면 잠금을 해제하세요.");
+      return;
+    }
     if (!frame.annotations.length && !(frame.drawings && frame.drawings.length))
       return;
     setGuard({
@@ -3075,9 +3083,34 @@ export default function App() {
           </section>
           {rightVisible && (
             <aside className="reading-panel" aria-label="판독 패널">
-              <div className="tabs" role="tablist" aria-label="판독 기능">
+              <div
+                className="tabs"
+                role="tablist"
+                aria-label="판독 기능"
+                onKeyDown={(e) => {
+                  const order = ["measure", "report", "audit", "processing"] as const;
+                  const idx = order.indexOf(rightTab as (typeof order)[number]);
+                  if (idx < 0) return;
+                  let nextIdx = -1;
+                  if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
+                  else if (e.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + order.length) % order.length;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = order.length - 1;
+                  if (nextIdx >= 0) {
+                    e.preventDefault();
+                    setRightTab(order[nextIdx]);
+                    const tabButtons =
+                      e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                        'button[role="tab"]',
+                      );
+                    tabButtons[nextIdx]?.focus();
+                  }
+                }}
+              >
                 <button
                   role="tab"
+                  tabIndex={rightTab === "measure" ? 0 : -1}
                   aria-selected={rightTab === "measure"}
                   className={rightTab === "measure" ? "selected" : ""}
                   onClick={() => setRightTab("measure")}
@@ -3086,6 +3119,7 @@ export default function App() {
                 </button>
                 <button
                   role="tab"
+                  tabIndex={rightTab === "report" ? 0 : -1}
                   aria-selected={rightTab === "report"}
                   className={rightTab === "report" ? "selected" : ""}
                   onClick={() => setRightTab("report")}
@@ -3094,6 +3128,7 @@ export default function App() {
                 </button>
                 <button
                   role="tab"
+                  tabIndex={rightTab === "audit" ? 0 : -1}
                   aria-selected={rightTab === "audit"}
                   className={rightTab === "audit" ? "selected" : ""}
                   onClick={() => setRightTab("audit")}
@@ -3102,6 +3137,7 @@ export default function App() {
                 </button>
                 <button
                   role="tab"
+                  tabIndex={rightTab === "processing" ? 0 : -1}
                   aria-selected={rightTab === "processing"}
                   className={rightTab === "processing" ? "selected" : ""}
                   onClick={() => setRightTab("processing")}
@@ -3306,8 +3342,19 @@ export default function App() {
                               type="button"
                               className="drawing-row-del"
                               aria-label={`${formatDrawingLabel(d)} 삭제`}
-                              title="삭제"
+                              title={
+                                annotationsLocked
+                                  ? "주석 잠금 상태에서는 삭제할 수 없습니다"
+                                  : "삭제"
+                              }
+                              disabled={annotationsLocked}
                               onClick={() => {
+                                if (annotationsLocked) {
+                                  setNotice(
+                                    "주석 잠금 상태입니다. 삭제하려면 잠금을 해제하세요.",
+                                  );
+                                  return;
+                                }
                                 if (pane && pane.frame !== frameIndex) {
                                   const targetRef = makeRef(
                                     pane.source,
