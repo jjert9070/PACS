@@ -103,10 +103,15 @@ export function Viewport({
     onSelect,
     onErase,
   };
-  const [status, setStatus] = useState<
-    "loading" | "ready" | "fallback" | "failed"
-  >("loading");
-  const [fallback, setFallback] = useState({ key: "", url: "" }),
+  const [status, setStatus] = useState<"loading" | "ready" | "fallback">(
+    "loading",
+  );
+  const [fallback, setFallback] = useState<{
+    key: string;
+    url: string;
+    error?: string;
+  }>({ key: "", url: "" }),
+    [fallbackAttempt, setFallbackAttempt] = useState(0),
     [draw, setDraw] = useState<{ a: Point; b: Point } | null>(null),
     [penDraft, setPenDraft] = useState<Point[] | null>(null),
     [angleDraft, setAngleDraft] = useState<Point[]>([]),
@@ -162,6 +167,16 @@ export function Viewport({
       view.width,
       view.invert,
     ]);
+  const currentServerFrame = fallback.key === fallbackKey ? fallback : null;
+  const visibleFallbackUrl = processed
+    ? processedFailed
+      ? ""
+      : processedUrl
+    : (currentServerFrame?.url ?? "");
+  const fallbackError =
+    !processed && status === "fallback" ? currentServerFrame?.error : undefined;
+  const loadingFallback =
+    !processed && status === "fallback" && !visibleFallbackUrl && !fallbackError;
   const bump = () => setPaint((n) => n + 1);
   useEffect(() => {
     if (!wrapper.current) return;
@@ -178,10 +193,45 @@ export function Viewport({
       return;
     }
     let disposed = false;
+    let usingServer = false;
     let engine: any;
+    let renderHost: HTMLDivElement | null = null;
+    let gpuCanvas: HTMLCanvasElement | undefined;
     let fileId: string | undefined;
     let imageIds: string[] = [];
     let observer: ResizeObserver | undefined;
+
+    function releaseGpu() {
+      observer?.disconnect();
+      gpuCanvas?.removeEventListener("webglcontextlost", handleContextLoss);
+      if (renderHost && runtime.current)
+        renderHost.removeEventListener(
+          runtime.current.core.Enums.Events.IMAGE_RENDERED,
+          bump,
+        );
+      viewport.current = null;
+      renderSerial.current += 1;
+      const activeEngine = engine;
+      engine = undefined;
+      try {
+        activeEngine?.destroy();
+      } catch {
+        /* the browser may already have invalidated the rendering context */
+      }
+    }
+
+    function showServerImage(reason: string) {
+      if (disposed || usingServer) return;
+      usingServer = true;
+      releaseGpu();
+      setFallbackReason(reason);
+      setStatus("fallback");
+    }
+
+    function handleContextLoss() {
+      showServerImage("그래픽 연결이 끊겼습니다. 서버 2D 표시로 전환했습니다.");
+    }
+
     setStatus("loading");
     gesture.current = null;
     (async () => {
@@ -201,15 +251,22 @@ export function Viewport({
         ]);
         if (disposed || !host.current) return;
         runtime.current = lib;
+        renderHost = host.current;
         engine = new lib.core.RenderingEngine(
           `pacs-${pane.id}-${pane.generation}`,
         );
         engine.enableElement({
           viewportId: pane.id,
           type: lib.core.Enums.ViewportType.STACK,
-          element: host.current,
+          element: renderHost,
           defaultOptions: { background: [0, 0, 0] },
         });
+        // Cornerstone draws to its offscreen canvas, which is separate from the displayed canvas.
+        gpuCanvas = engine
+          .getOffscreenMultiRenderWindow(pane.id)
+          ?.getOpenGLRenderWindow()
+          ?.getCanvas();
+        gpuCanvas?.addEventListener("webglcontextlost", handleContextLoss);
         const vp = engine.getViewport(pane.id);
         viewport.current = vp;
         fileId = lib.loader.wadouri.fileManager.add(
@@ -233,15 +290,15 @@ export function Viewport({
             ),
           ),
         ]);
-        if (disposed) return;
+        if (disposed || usingServer) return;
         observer = new ResizeObserver(() => {
-          if (!disposed) {
+          if (!disposed && !usingServer) {
             engine.resize(true, false);
             bump();
           }
         });
-        observer.observe(host.current);
-        host.current.addEventListener(
+        observer.observe(renderHost);
+        renderHost.addEventListener(
           lib.core.Enums.Events.IMAGE_RENDERED,
           bump,
         );
@@ -249,33 +306,13 @@ export function Viewport({
         setStatus("ready");
         vp.render();
       } catch (error) {
-        if (!disposed) {
-          viewport.current = null;
-          try {
-            engine?.destroy();
-          } catch {
-            /* render setup already failed */
-          }
-          setFallbackReason((error as Error).message);
-          setStatus("fallback");
-        }
+        showServerImage((error as Error).message);
       }
     })();
     return () => {
       disposed = true;
       gesture.current = null;
-      observer?.disconnect();
-      if (host.current && runtime.current)
-        host.current.removeEventListener(
-          runtime.current.core.Enums.Events.IMAGE_RENDERED,
-          bump,
-        );
-      viewport.current = null;
-      try {
-        engine?.destroy();
-      } catch {
-        /* already disposed */
-      }
+      releaseGpu();
       if (fileId && runtime.current)
         runtime.current.loader.wadouri.fileManager.remove(
           Number(fileId.split(":")[1]),
@@ -337,7 +374,7 @@ export function Viewport({
       .catch(() => {})
       .then(async () => {
         try {
-          if (cancelled) return;
+          if (cancelled || serial !== renderSerial.current) return;
           if (vp.getCurrentImageIdIndex() !== pane.frame)
             await vp.setImageIdIndex(pane.frame);
           if (cancelled || serial !== renderSerial.current) return;
@@ -375,7 +412,8 @@ export function Viewport({
           setDisplayedFrame(pane.frame);
           bump();
         } catch {
-          if (!cancelled) setStatus("fallback");
+          if (!cancelled && serial === renderSerial.current)
+            setStatus("fallback");
         }
       });
     return () => {
@@ -385,6 +423,7 @@ export function Viewport({
 
   useEffect(() => {
     if (status !== "fallback" || processed) return;
+    setFallback({ key: "", url: "" });
     let url = "";
     let cancelled = false;
     const src = pane.source;
@@ -406,10 +445,16 @@ export function Viewport({
           if (!cancelled) setFallback({ key: fallbackKey, url });
           else URL.revokeObjectURL(url);
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           if (!cancelled) {
-            setStatus("failed");
-            onError(error.message);
+            setFallback({
+              key: fallbackKey,
+              url: "",
+              error:
+                error instanceof Error && error.message
+                  ? error.message
+                  : "서버 2D 영상 요청에 실패했습니다.",
+            });
           }
         });
     }, 100);
@@ -420,6 +465,9 @@ export function Viewport({
     };
   }, [
     status,
+    processed,
+    fallbackAttempt,
+    fallbackKey,
     pane.source.hash,
     pane.frame,
     view.center,
@@ -563,10 +611,9 @@ export function Viewport({
   function pointerDown(event: React.PointerEvent) {
     if ((event.target as HTMLElement)?.closest(".inline-note-box")) return;
     onActive();
-    if (!active || status === "loading" || status === "failed") return;
+    if (!active || status === "loading") return;
     if (processed && (!processedUrl || processedFailed)) return;
-    if (!processed && status === "fallback" && fallback.key !== fallbackKey)
-      return;
+    if (status === "fallback" && !visibleFallbackUrl) return;
     if (!processed && status === "ready" && displayedFrame !== pane.frame)
       return;
     const point = original(event);
@@ -1313,14 +1360,24 @@ export function Viewport({
                 : "hidden",
           }}
         />
-        {status === "loading" && (
+        {(status === "loading" || loadingFallback) && (
           <div className="viewport-message" role="status">
-            {loadingStage}
+            {loadingFallback
+              ? "현재 프레임의 서버 2D 영상을 불러오는 중입니다."
+              : loadingStage}
           </div>
         )}
-        {status === "failed" && (
+        {fallbackError && (
           <div className="viewport-message error" role="alert">
-            영상 읽기 실패 · 다른 원본으로 대체하지 않았습니다.
+            <div>
+              <p>현재 프레임을 읽지 못했습니다. {fallbackError}</p>
+              <button
+                type="button"
+                onClick={() => setFallbackAttempt((attempt) => attempt + 1)}
+              >
+                현재 프레임 다시 시도
+              </button>
+            </div>
           </div>
         )}
         {processed && (!processedUrl || processedFailed) && (
@@ -1331,35 +1388,42 @@ export function Viewport({
             · 원본 보기를 선택하세요.
           </div>
         )}
-        {status === "fallback" && (
+        {status === "fallback" && visibleFallbackUrl && (
           <svg
             className="canvas-overlay"
             viewBox={`0 0 ${w} ${h * ratio}`}
             preserveAspectRatio="xMidYMid meet"
           >
             <g data-image-plane transform={fallbackTransform}>
-              {(processed
-                ? !!processedUrl && !processedFailed
-                : fallback.key === fallbackKey) && (
-                <image
-                  href={processed ? processedUrl : fallback.url}
-                  onError={() => {
-                    if (processed) setProcessedFailed(true);
-                    else setStatus("failed");
-                    onError(
-                      "B 표시용 PNG를 읽지 못했습니다. 원본을 다시 열어 재시도하세요.",
+              <image
+                key={processed ? "processed" : visibleFallbackUrl}
+                href={visibleFallbackUrl}
+                onError={() => {
+                  if (processed) {
+                    setProcessedFailed(true);
+                    onError("B 처리 결과 PNG를 읽지 못했습니다.");
+                  } else {
+                    setFallback((current) =>
+                      current.key === fallbackKey &&
+                      current.url === visibleFallbackUrl
+                        ? {
+                            key: fallbackKey,
+                            url: "",
+                            error: "서버 2D 영상의 PNG를 읽지 못했습니다.",
+                          }
+                        : current,
                     );
-                  }}
-                  width={w}
-                  height={h}
-                  style={{
-                    filter:
-                      view.invert && (processed || view.center === null)
-                        ? "invert(1)"
-                        : undefined,
-                  }}
-                />
-              )}
+                  }
+                }}
+                width={w}
+                height={h}
+                style={{
+                  filter:
+                    view.invert && (processed || view.center === null)
+                      ? "invert(1)"
+                      : undefined,
+                }}
+              />
               <g>
                 {frame.annotations.map((a) =>
                   renderAnnotation(a, a.annotation_id),
@@ -1473,12 +1537,12 @@ export function Viewport({
               {w} × {h} · 회전 {Math.round(rotationDeg)}°{" "}
               {view.flipH ? "좌우 반전" : ""} {view.flipV ? "상하 반전" : ""}
               <br />
-              {status === "fallback"
-                ? "WebGL 미사용 · 서버 2D 표시"
-                : status === "ready"
-                  ? "Cornerstone3D · WebGL 2"
-                  : status === "failed"
-                    ? "영상 표시 실패"
+              {status === "ready"
+                ? "Cornerstone3D · WebGL 2"
+                : fallbackError
+                  ? "영상 표시 실패"
+                  : status === "fallback" && visibleFallbackUrl
+                    ? "WebGL 미사용 · 서버 2D 표시"
                     : "영상 준비 중"}
             </div>
             <div className="dicom-overlay bottom-right">

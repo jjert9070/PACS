@@ -49,10 +49,10 @@
    PACS_DATA_DIR=/var/lib/pacs-data PACS_BACKUP_DIR=/var/backups/pacs \
      /opt/pacs/deploy/jcloud/backup_and_restore.sh backup
    ```
-2. 별도 격리 임시 디렉터리 복구 검증 (SHA-256 해시 + SQLite `PRAGMA integrity_check`):
+2. 격리된 임시 디렉터리에서 SHA-256 해시, SQLite `PRAGMA integrity_check`, 재시도 기록이 참조하는 원본의 존재 여부를 확인합니다.
    ```bash
    /opt/pacs/deploy/jcloud/backup_and_restore.sh verify-restore \
-     /var/backups/pacs/pacs-backup-YYYYMMDDTHHMMSSZ.tar.gz
+     /var/backups/pacs/pacs-backup-YYYYMMDDTHHMMSSZ-RUN_ID.tar.gz
    ```
 3. 별도 테스트 VM 또는 임시 `PACS_DATA_DIR`로 앱을 기동해 기존 등록 DICOM, 검토 기록, 보고서 스냅샷이 정상 재열기되는지 확인합니다.
 

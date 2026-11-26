@@ -126,7 +126,17 @@ export function VolumeView({
   useEffect(() => {
     if (!bundle || fallback) return;
     let disposed = false;
+    let contextLost = false;
+    const root = rootRef.current;
     const cleanups: (() => void)[] = [];
+    const handleContextLoss = () => {
+      if (contextLost) return;
+      contextLost = true;
+      setFailed("그래픽 연결이 끊겼습니다. 서버 2D MPR로 전환했습니다.");
+      setFallback(true);
+    };
+    // Context loss does not bubble from vtk.js's canvases.
+    root?.addEventListener("webglcontextlost", handleContextLoss, true);
     (async () => {
       try {
         const [
@@ -144,7 +154,7 @@ export function VolumeView({
           Mapper,
           Actor,
         ] = await vtk();
-        if (disposed) return;
+        if (disposed || contextLost) return;
         const p = bundle.vtk_image_data,
           image = Image.newInstance();
         image.setDimensions(...p.dimensions);
@@ -318,7 +328,7 @@ export function VolumeView({
           rw.resize();
           rw.getRenderWindow().render();
           const observer = new ResizeObserver(() => {
-            if (!disposed) rw.resize();
+            if (!disposed && !contextLost) rw.resize();
           });
           observer.observe(element);
           cleanups.push(() => {
@@ -336,6 +346,7 @@ export function VolumeView({
     })();
     return () => {
       disposed = true;
+      root?.removeEventListener("webglcontextlost", handleContextLoss, true);
       views.current = [];
       cleanups.reverse().forEach((fn) => {
         try {

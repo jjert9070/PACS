@@ -181,7 +181,7 @@ export default function App() {
   const [role, setRole] = useState("조회 중");
   if (!apiRef.current)
     apiRef.current = new ApiClient(() => {
-      persistDrafts();
+      const draftsSaved = persistDrafts();
       localEpoch.current++;
       studyEpoch.current++;
       generations.current = generations.current.map((n) => n + 1);
@@ -197,7 +197,9 @@ export default function App() {
       setPrior(null);
       retryOpen.current = null;
       setNotice(
-        "로그인이 만료됐습니다. 소유자별 초안은 이 기기에 보존했습니다. 다시 로그인하세요.",
+        draftsSaved
+          ? "로그인이 만료됐습니다. 다시 로그인하세요."
+          : "로그인이 만료됐습니다. 기기에 저장하지 못한 초안이 있습니다. 다시 로그인한 뒤 저장 상태를 확인하세요.",
       );
     });
   const api = apiRef.current,
@@ -206,14 +208,21 @@ export default function App() {
     dirty = panes.some(paneDirty),
     count = layout === "2x2" ? 4 : layout === "1x2" ? 2 : 1;
   function fail(error: unknown) {
-    if ((error as Error).name !== "AbortError")
-      setNotice((error as Error).message || "작업에 실패했습니다.");
+    if (
+      (error as Error).name === "AbortError" ||
+      (error instanceof ApiError && error.status === 401 && !api.getSession())
+    )
+      return;
+    setNotice((error as Error).message || "작업에 실패했습니다.");
   }
   function persistDrafts() {
+    let saved = true;
     for (const p of state.current.panes)
       if (p)
         for (const f of Object.values(p.frames))
-          store.current.save(f.ref, f.report, f.annotations, f.baseline, f);
+          if (!store.current.save(f.ref, f.report, f.annotations, f.baseline, f))
+            saved = false;
+    return saved;
   }
   useEffect(() => {
     if (!session) {

@@ -229,6 +229,7 @@ class CThirdRoundFeatureTests(unittest.TestCase):
             if req.method == "POST":
                 return FakeHttpResponse(200, b'{"stored": true}')
             if "/instances/" in req.full_url:
+                self.assertEqual(req.get_header("Accept"), 'multipart/related; type="application/dicom"; transfer-syntax=*')
                 return FakeHttpResponse(200, multipart, f'multipart/related; type="application/dicom"; boundary={boundary}')
             return FakeHttpResponse(200, qido_json)
 
@@ -243,6 +244,33 @@ class CThirdRoundFeatureTests(unittest.TestCase):
         self.assertEqual(stored["status"], 200)
         with self.assertRaises(ValueError):
             client.stow_store_instance(b"not-a-dicom")
+
+    def test_wado_multipart_preserves_binary_payload(self):
+        content_type = 'multipart/related; boundary="a:b"'
+        payload = CT[:-14] + b"--a:b\r\n\xff\r\n\r\n\r\n"
+        part = b"--a:b\r\nContent-Type: application/dicom\r\n\r\n" + payload
+        complete = part + b"\r\n--a:b--\r\n"
+
+        def retrieve(body):
+            client = DicomWebClient(
+                "https://dicom.example.org", transport=lambda *a, **kw: FakeHttpResponse(200, body, content_type),
+            )
+            return client.wado_retrieve_instance("1.2.3", "1.2.4", "1.2.5")
+
+        self.assertEqual(retrieve(complete).raw_bytes, payload)
+        self.assertEqual(retrieve(complete).sha256_hex, sha256(payload).hexdigest())
+        with self.assertRaises(DicomWebError):
+            retrieve(part)
+
+    def test_wado_rejects_incomplete_http_response(self):
+        for status, declared_length in ((200, len(CT) + 256), (206, len(CT))):
+            with self.subTest(status=status):
+                response = FakeHttpResponse(status, CT, "application/dicom")
+                response.headers["Content-Length"] = str(declared_length)
+                client = DicomWebClient("https://dicom.example.org", transport=lambda *a, **kw: response)
+                with self.assertRaises(DicomWebError) as caught:
+                    client.wado_retrieve_instance("1.2.3", "1.2.4", "1.2.5")
+                self.assertEqual(caught.exception.stage, "wado_retrieve")
 
     def test_c_d07_c_d12_handoff_and_deploy_artifacts_exist(self):
         for rel in (

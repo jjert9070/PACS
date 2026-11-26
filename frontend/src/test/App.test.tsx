@@ -282,6 +282,21 @@ it("clears the workspace on 401 but restores drafts only to the same owner", asy
   await loginAndOpen();
   expect(screen.getByLabelText("소견")).toHaveValue("owner A draft");
 });
+it("reports an unsuccessful draft write when the session expires during report save", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Draft storage full", "QuotaExceededError");
+  });
+  await user.type(screen.getByLabelText("소견"), "unsaved findings");
+  expire = true;
+  await user.click(screen.getByRole("button", { name: "보고서 저장" }));
+  await screen.findByRole("heading", { name: "워크스테이션 로그인" });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "기기에 저장하지 못한 초안이 있습니다",
+  );
+});
+
 it("opens real menu dropdown actions and allows one-click representative frame pinning", async () => {
   render(<App />);
   const user = await loginAndOpen();

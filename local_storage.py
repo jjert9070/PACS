@@ -27,6 +27,18 @@ def _cleanup_temporary(path: Path | None) -> None:
         logger.warning("original_temp_cleanup_failed errno=%s", error.errno)
 
 
+def _sync_original_location(directory: Path) -> None:
+    if os.name != "posix":
+        return
+    # Persist the original entry and the owner directory entry before acknowledging a save.
+    for path in (directory, directory.parent):
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def storage_root() -> Path:
     default = Path(__file__).parent / ".local-data" / "originals"
     return Path(os.environ.get("PACS_LOCAL_STORAGE_DIR") or default).resolve()
@@ -85,6 +97,9 @@ def save_original(root: Path, uid: str, name: str, data: bytes) -> str:
             existing = open_original(root, uid, key)
             if existing.original_bytes != data:
                 raise LocalStorageError("기존 원본과 충돌했습니다. 덮어쓰지 않았습니다.")
+        _cleanup_temporary(temporary)
+        temporary = None
+        _sync_original_location(target.parent)
     except OSError:
         raise LocalStorageError("원본 파일을 저장하지 못했습니다. 저장 공간과 권한을 확인하세요.") from None
     finally:

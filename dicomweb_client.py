@@ -6,16 +6,18 @@ Separates connectivity verification into explicit stages:
 3. Study/Series/Instance query listing (QIDO-RS)
 4. Actual DICOM Part 10 object retrieval (WADO-RS) and storage (STOW-RS)
 
-Every retrieved DICOM payload preserves original bytes, verifies SHA-256 hash and
-Part 10 preamble ('DICM'), and delegates identity/UID conflict checks to the
-existing C/B storage rules.
+Every retrieved DICOM payload preserves original bytes, calculates its SHA-256
+digest, checks the Part 10 preamble ('DICM'), and delegates identity/UID conflict
+checks to the existing C/B storage rules.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import base64
+from email.message import Message
 from hashlib import sha256
+from http.client import IncompleteRead
 import json
 import re
 import socket
@@ -25,6 +27,7 @@ from urllib.request import Request, urlopen
 
 
 _UID = re.compile(r"(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*))+")
+_PART_HEADER_END = re.compile(rb"\r?\n\r?\n")
 _MAX_OBJECT_BYTES = 20 * 1024 * 1024
 
 
@@ -84,21 +87,28 @@ def _extract_part10_from_multipart(content_type: str, body: bytes) -> bytes:
     """Extract the first DICOM Part 10 payload from a WADO-RS multipart/related response."""
     if len(body) >= 132 and body[128:132] == b"DICM":
         return body
-    match = re.search(r'boundary="?([^";\s]+)"?', content_type or "", re.IGNORECASE)
-    if not match:
+    headers = Message()
+    headers["Content-Type"] = content_type
+    boundary = headers.get_boundary()
+    if not boundary or not re.fullmatch(r"[A-Za-z0-9'()+_,./:=? -]{1,70}", boundary):
         raise DicomWebError("wado_retrieve", "WADO-RS 응답에 DICOM Part 10 또는 multipart 경계가 없습니다.")
-    boundary = b"--" + match.group(1).encode("ascii")
-    for part in body.split(boundary)[1:]:
-        if part.startswith(b"--"):
-            continue
-        sep = b"\r\n\r\n" if b"\r\n\r\n" in part else b"\n\n"
-        if sep not in part:
-            continue
-        _, payload = part.split(sep, 1)
-        payload = payload.rstrip(b"\r\n")
-        if len(payload) >= 132 and payload[128:132] == b"DICM":
-            return payload
-    raise DicomWebError("wado_retrieve", "multipart 응답에서 유효한 DICOM Part 10 객체를 찾지 못했습니다.")
+    # The newline before the delimiter belongs to the MIME wrapper, not the image.
+    delimiter = re.compile(rb"(?:\A|\r?\n)--" + re.escape(boundary.encode("ascii")) + rb"(--)?[ \t]*(?:\r?\n|\Z)")
+    part_start = None
+    part10 = None
+    for match in delimiter.finditer(body):
+        if part_start is not None and part10 is None:
+            separator = _PART_HEADER_END.search(body, part_start, match.start())
+            if separator:
+                start = separator.end()
+                if start + 132 <= match.start() and body[start + 128:start + 132] == b"DICM":
+                    part10 = (start, match.start())
+        if match.group(1):
+            if part10 is not None:
+                return body[part10[0]:part10[1]]
+            break
+        part_start = match.end()
+    raise DicomWebError("wado_retrieve", "multipart 응답에 유효한 DICOM Part 10 객체 또는 닫는 경계가 없습니다.")
 
 
 def check_tcp_connection(host: str, port: int, timeout: float = 3.0) -> StageProbeResult:
@@ -151,15 +161,33 @@ class DicomWebClient:
         try:
             with self._transport(req, timeout=self.timeout) as resp:
                 status = getattr(resp, "status", 200)
-                ctype = resp.headers.get("Content-Type", "") if getattr(resp, "headers", None) else ""
+                headers = getattr(resp, "headers", None) or {}
+                ctype = headers.get("Content-Type", "")
+                lengths = (
+                    headers.get_all("Content-Length", []) if isinstance(headers, Message)
+                    else [headers["Content-Length"]] if "Content-Length" in headers else []
+                )
+                declared_length = None
+                if lengths:
+                    length = lengths[0].strip()
+                    if len(lengths) != 1 or not re.fullmatch(r"[0-9]+", length) or headers.get("Transfer-Encoding"):
+                        raise DicomWebError(stage, "응답 길이 헤더가 올바르지 않습니다.", status=status)
+                    length = length.lstrip("0") or "0"
+                    if len(length) > len(str(_MAX_OBJECT_BYTES)) or int(length) > _MAX_OBJECT_BYTES:
+                        raise DicomWebError(stage, "응답 크기가 20 MB 제한을 초과했습니다.", status=status)
+                    declared_length = int(length)
                 body = resp.read(_MAX_OBJECT_BYTES + 1)
                 if len(body) > _MAX_OBJECT_BYTES:
                     raise DicomWebError(stage, "응답 크기가 20 MB 제한을 초과했습니다.", status=status)
+                if declared_length is not None and len(body) != declared_length:
+                    raise DicomWebError(stage, "응답이 전송 중 끊겨 선언된 길이와 다릅니다.", status=status)
                 return status, ctype, body
         except HTTPError as error:
             raise DicomWebError(stage, f"HTTP 오류 응답({error.code})", status=error.code) from None
         except URLError as error:
             raise DicomWebError(stage, f"네트워크 연결 실패: {type(error.reason).__name__}") from None
+        except (IncompleteRead, OSError) as error:
+            raise DicomWebError(stage, f"응답 수신 실패: {type(error).__name__}") from None
 
     def probe_tcp(self) -> StageProbeResult:
         parsed = urlparse(self.base_url)
@@ -269,7 +297,7 @@ class DicomWebClient:
         return rows
 
     def wado_retrieve_instance(self, study_uid: str, series_uid: str, sop_uid: str) -> RetrievedDicomObject:
-        """Stage 4: Retrieve one DICOM Part 10 object via WADO-RS with byte-level SHA-256 verification."""
+        """Stage 4: Retrieve one complete DICOM Part 10 object and calculate its SHA-256 digest."""
         study_uid = _validate_uid(study_uid, "StudyInstanceUID")
         series_uid = _validate_uid(series_uid, "SeriesInstanceUID")
         sop_uid = _validate_uid(sop_uid, "SOPInstanceUID")
@@ -278,7 +306,12 @@ class DicomWebClient:
             f"/series/{quote(series_uid, safe='')}"
             f"/instances/{quote(sop_uid, safe='')}"
         )
-        _, ctype, body = self._send("wado_retrieve", url, accept='multipart/related; type="application/dicom"')
+        # Avoid asking the archive to transcode to the default uncompressed transfer syntax.
+        status, ctype, body = self._send(
+            "wado_retrieve", url, accept='multipart/related; type="application/dicom"; transfer-syntax=*',
+        )
+        if status != 200:
+            raise DicomWebError("wado_retrieve", "WADO-RS가 완전한 원본 응답을 반환하지 않았습니다.", status=status)
         part10 = _extract_part10_from_multipart(ctype, body)
         return RetrievedDicomObject(
             study_uid=study_uid,

@@ -2,7 +2,10 @@
 
 from contextlib import ExitStack
 from copy import deepcopy
+import errno
+import os
 from pathlib import Path
+import stat
 import tempfile
 import time
 import unittest
@@ -108,6 +111,27 @@ class DicomStorageTests(unittest.TestCase):
             read_dicom_original(self.root, "owner", key)
         with self.assertRaises(LocalStorageError):
             save_dicom_original(self.root, "owner", self.data)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory synchronization")
+    def test_dicom_registration_waits_for_durable_original(self):
+        sync = os.fsync
+
+        def fail_directory_sync(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO, "directory synchronization failed")
+            sync(fd)
+
+        with patch("os.fsync", side_effect=fail_directory_sync):
+            with self.assertRaises(LocalStorageError):
+                self.register()
+        self.assertFalse(any("/dicom_instances/" in name for name in self.documents))
+        original, = self.root.rglob("*.dcm")
+        self.assertEqual(original.read_bytes(), self.data)
+
+        instance = self.register()
+        self.assertEqual(instance.original_key, original.name)
+        self.assertEqual(list(self.root.rglob("*.dcm")), [original])
+        self.assertEqual(get_dicom_instance("p", self.session, self.metadata.sop_uid), instance)
 
     def test_cleanup_failure_preserves_published_dicom_original(self):
         with self.assertLogs("local_storage", level="WARNING") as logs:
