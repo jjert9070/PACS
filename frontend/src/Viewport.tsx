@@ -1132,12 +1132,14 @@ export function Viewport({
         )
       ) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         current.current.onErase?.(multiSelected);
         setMultiSelected([]);
+        current.current.onSelect("");
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [multiSelected, tool, polyDraft]);
   const pointInPolygon = (pt: Point, poly: Point[]): boolean => {
     let inside = false;
@@ -1925,6 +1927,24 @@ export function Viewport({
       return;
     }
     if (g.button === 2 && !g.moved) {
+      if (
+        polyDraft.length > 0 ||
+        angleDraft.length > 0 ||
+        quadDraft.length > 0 ||
+        circle3Draft.length > 0 ||
+        calibrateDraft !== null
+      ) {
+        setPolyDraft([]);
+        setPolyHover(null);
+        setAngleDraft([]);
+        setAngleHover(null);
+        setQuadDraft([]);
+        setQuadHover(null);
+        setCircle3Draft([]);
+        setCircle3Hover(null);
+        setCalibrateDraft(null);
+        return;
+      }
       const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
       const vh = typeof window !== "undefined" ? window.innerHeight : 768;
       const menuW = 252;
@@ -2354,7 +2374,7 @@ export function Viewport({
     const d =
       handlePreview && handlePreview.id === rawD.id ? handlePreview : rawD;
     const selected = d.id === pane.selected || multiSelected.includes(d.id);
-    const color = selected ? "#38bdf8" : d.color;
+    const color = d.color || "#38bdf8";
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     const labelFontSize = toScreenPx(12);
@@ -2422,9 +2442,9 @@ export function Viewport({
             rx={rx}
             ry={ry}
             transform={`rotate(${ellipseAngle} ${c[0]} ${c[1]})`}
-            fill="rgba(56, 189, 248, 0.08)"
+            fill={hexToRgba(color, 0.12)}
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={selected ? 2.6 : 2}
             vectorEffect="non-scaling-stroke"
           />
           {areaLabel && (
@@ -2763,13 +2783,20 @@ export function Viewport({
         <g key={key}>
           <polygon
             points={pts.map((p) => p.join(",")).join(" ")}
-            fill={hexToRgba(color, 0.16)}
+            fill={hexToRgba(color, 0.22)}
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={selected ? 2.6 : 2}
             strokeDasharray="4 2"
             vectorEffect="non-scaling-stroke"
           />
-          <circle cx={seedPt[0]} cy={seedPt[1]} r={toScreenPx(3)} fill={color} />
+          <circle
+            cx={seedPt[0]}
+            cy={seedPt[1]}
+            r={toScreenPx(selected ? 4.5 : 3)}
+            fill={color}
+            stroke={selected ? "#ffffff" : "none"}
+            strokeWidth={selected ? toScreenPx(1.5) : 0}
+          />
           <text
             x={seedPt[0] + toScreenPx(8)}
             y={seedPt[1] - toScreenPx(4)}
@@ -4113,19 +4140,50 @@ export function Viewport({
         {(annotationsHidden ||
           annotationsLocked ||
           view.shutter ||
-          manualSpacingMm) && (
+          manualSpacingMm ||
+          frame.annotations.length > 0 ||
+          (frame.drawings?.length ?? 0) > 0 ||
+          !["select", "window", "pan", "zoom", "rotate"].includes(tool)) && (
           <div
             className="viewport-status-pills"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            {annotationsHidden && (
+            {!["select", "window", "pan", "zoom", "rotate"].includes(tool) && (
               <button
                 type="button"
-                onClick={() => onToggleAnnotationsHidden?.()}
+                onClick={() => {
+                  setDraw(null);
+                  setPenDraft(null);
+                  setFreehandDraft(null);
+                  setPolyDraft([]);
+                  setPolyHover(null);
+                  setAngleDraft([]);
+                  setAngleHover(null);
+                  setQuadDraft([]);
+                  setQuadHover(null);
+                  setCircle3Draft([]);
+                  setCircle3Hover(null);
+                  setCalibrateDraft(null);
+                  setCalloutEditor(null);
+                  onToolChange?.("select");
+                }}
               >
-                주석 숨김 (표시)
+                ✕ 명령 취소 (선택 모드 / Esc)
               </button>
             )}
+            {(annotationsHidden ||
+              frame.annotations.length > 0 ||
+              (frame.drawings?.length ?? 0) > 0) &&
+              onToggleAnnotationsHidden && (
+                <button
+                  type="button"
+                  onClick={() => onToggleAnnotationsHidden()}
+                >
+                  {annotationsHidden
+                    ? `주석 숨김 중 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개 다시 표시)`
+                    : `주석 잠시 숨기기 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개)`}
+                </button>
+              )}
             {annotationsLocked && (
               <button
                 type="button"
@@ -4267,24 +4325,6 @@ export function Viewport({
               <>
                 <span className="soh-badge">다중 선택</span>
                 <strong>{multiSelected.length}개 객체 선택됨</strong>
-                <button
-                  type="button"
-                  className="soh-del"
-                  disabled={annotationsLocked}
-                  onClick={() => {
-                    current.current.onErase?.(multiSelected);
-                    setMultiSelected([]);
-                  }}
-                >
-                  일괄 삭제 (Del)
-                </button>
-                <button
-                  type="button"
-                  className="soh-close"
-                  onClick={() => setMultiSelected([])}
-                >
-                  선택 해제
-                </button>
               </>
             ) : selectedAnnotation ? (
               <>
@@ -4367,12 +4407,13 @@ export function Viewport({
                       aria-label={`색상 변경: ${preset.label}`}
                       title={preset.label}
                       className={`color-swatch ${selectedDrawing.color === preset.color ? "selected" : ""}`}
-                      onClick={() =>
+                      onClick={() => {
                         onUpdateDrawing({
                           ...selectedDrawing,
                           color: preset.color,
-                        })
-                      }
+                        });
+                        onDrawColorChange?.(preset.color);
+                      }}
                     >
                       <span
                         className="color-dot"
@@ -4394,21 +4435,28 @@ export function Viewport({
                     수정
                   </button>
                 )}
-              {selectedAnnotation?.kind === "rectangle" && onOpenRoiTools && (
-                <button
-                  type="button"
-                  className="roi-action"
-                  onClick={() => onOpenRoiTools()}
-                >
-                  ROI 통계/처리
-                </button>
-              )}
+              {(selectedAnnotation?.kind === "rectangle" ||
+                selectedDrawing?.kind === "ellipse" ||
+                selectedDrawing?.kind === "polygon" ||
+                selectedDrawing?.kind === "freehand_roi" ||
+                selectedDrawing?.kind === "magic_wand" ||
+                selectedDrawing?.kind === "circle3") &&
+                onOpenRoiTools && (
+                  <button
+                    type="button"
+                    className="roi-action"
+                    onClick={() => onOpenRoiTools()}
+                  >
+                    ROI 통계/처리
+                  </button>
+                )}
               <button
                 type="button"
                 className="danger"
+                disabled={annotationsLocked}
                 onClick={() => {
                   if (multiSelected.length > 1) {
-                    multiSelected.forEach((tid) => onErase?.(tid));
+                    onErase?.(multiSelected);
                     setMultiSelected([]);
                     onSelect("");
                   } else {
@@ -4453,26 +4501,39 @@ export function Viewport({
               onPointerDown={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}
             >
-            {(contextMenu.hitId || pane.selected) && (
+            {(multiSelected.length > 0 || contextMenu.hitId || pane.selected) && (
               <div className="vcm-section vcm-object-section">
-                <span className="vcm-title">선택 객체</span>
+                <span className="vcm-title">
+                  {multiSelected.length > 1
+                    ? `다중 선택 (${multiSelected.length}개)`
+                    : "선택 객체"}
+                </span>
                 <div className="vcm-grid">
                   <button
                     type="button"
                     role="menuitem"
                     className="danger"
                     onClick={() => {
-                      const target = contextMenu.hitId || pane.selected;
-                      if (target) onErase?.(target);
+                      if (multiSelected.length > 1) {
+                        onErase?.(multiSelected);
+                        setMultiSelected([]);
+                        onSelect("");
+                      } else {
+                        const target = contextMenu.hitId || pane.selected;
+                        if (target) onErase?.(target);
+                      }
                       setContextMenu(null);
                     }}
                   >
-                    객체 삭제 (Del)
+                    {multiSelected.length > 1
+                      ? `${multiSelected.length}개 모두 삭제 (Del)`
+                      : "객체 삭제 (Del)"}
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
+                      setMultiSelected([]);
                       onSelect("");
                       setContextMenu(null);
                     }}

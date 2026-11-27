@@ -11,11 +11,57 @@ import {
   reviewSignature,
 } from "./model";
 import type {
+  DrawingOverlay,
   FrameDraft,
   RoiEvaluation,
   ReviewSnapshot,
   SaveResult,
 } from "./types";
+
+function clampRoiBounds(
+  raw: [number, number, number, number],
+  maxW: number,
+  maxH: number,
+): [number, number, number, number] {
+  const x0 = Math.max(0, Math.min(maxW - 1, Math.floor(Math.min(raw[0], raw[2]))));
+  const y0 = Math.max(0, Math.min(maxH - 1, Math.floor(Math.min(raw[1], raw[3]))));
+  const x1 = Math.max(x0 + 1, Math.min(maxW, Math.ceil(Math.max(raw[0], raw[2]))));
+  const y1 = Math.max(y0 + 1, Math.min(maxH, Math.ceil(Math.max(raw[1], raw[3]))));
+  return [x0, y0, x1, y1];
+}
+
+function getDrawingRoiBounds(
+  d: DrawingOverlay,
+  maxW: number,
+  maxH: number,
+): [number, number, number, number] | null {
+  if (d.kind === "ellipse") {
+    return clampRoiBounds(d.bounds, maxW, maxH);
+  }
+  if (
+    d.kind === "polygon" ||
+    d.kind === "freehand_roi" ||
+    d.kind === "magic_wand"
+  ) {
+    if (!d.points.length) return null;
+    const xs = d.points.map((p) => p[0]);
+    const ys = d.points.map((p) => p[1]);
+    return clampRoiBounds(
+      [Math.min(...xs), Math.min(...ys), Math.max(...xs) + 1, Math.max(...ys) + 1],
+      maxW,
+      maxH,
+    );
+  }
+  if (d.kind === "circle3") {
+    const r = Math.max(1, d.radiusPx);
+    return clampRoiBounds(
+      [d.center[0] - r, d.center[1] - r, d.center[0] + r, d.center[1] + r],
+      maxW,
+      maxH,
+    );
+  }
+  return null;
+}
 
 const algorithms = {
   gaussian_blur: {
@@ -371,7 +417,33 @@ export function ProcessingPanel({
                 setMessage(
                   "마지막 사각형의 원본 좌표를 입력했습니다. 적용을 눌러 계산하세요.",
                 );
-              } else setMessage("먼저 원본에 사각형을 그리세요.");
+                return;
+              }
+              const roiDrawing = [...(frame.drawings || [])]
+                .reverse()
+                .find((d) =>
+                  ["ellipse", "polygon", "freehand_roi", "magic_wand", "circle3"].includes(
+                    d.kind,
+                  ),
+                );
+              if (roiDrawing) {
+                const b = getDrawingRoiBounds(
+                  roiDrawing,
+                  frame.ref.width,
+                  frame.ref.height,
+                );
+                if (b) {
+                  setEnabled(true);
+                  setBounds(b);
+                  setMessage(
+                    `그린 ROI 도형(${roiDrawing.kind})의 영역 좌표를 입력했습니다. 적용을 눌러 계산하세요.`,
+                  );
+                  return;
+                }
+              }
+              setMessage(
+                "먼저 원본에 ROI 도형(사각형, 타원, 다각형, 자유곡선, 매직완드)을 그리세요.",
+              );
             }}
           >
             그린 사각형 사용
@@ -393,6 +465,93 @@ export function ProcessingPanel({
             ROI / 처리 해제
           </button>
         </div>
+        {(() => {
+          const rectShapes = frame.annotations
+            .filter((a) => a.kind === "rectangle")
+            .map((a, idx) => ({
+              id: a.annotation_id,
+              title: `사각형 ROI #${idx + 1}`,
+              bounds: a.bounds as [number, number, number, number],
+              statsText:
+                a.measurement.physical_value !== null &&
+                a.measurement.physical_unit
+                  ? `${a.measurement.physical_value.toFixed(1)} ${a.measurement.physical_unit}`
+                  : `${a.measurement.pixel_value.toFixed(0)} ${a.measurement.pixel_unit}`,
+            }));
+          const drawShapes = (frame.drawings || [])
+            .map((d, idx) => {
+              const b = getDrawingRoiBounds(d, frame.ref.width, frame.ref.height);
+              if (!b) return null;
+              const kindLabel =
+                d.kind === "ellipse"
+                  ? "타원 ROI"
+                  : d.kind === "polygon"
+                    ? "다각형 ROI"
+                    : d.kind === "freehand_roi"
+                      ? "자유곡선 ROI"
+                      : d.kind === "magic_wand"
+                        ? "매직완드 ROI"
+                        : "원형 ROI";
+              const st =
+                "stats" in d && d.stats
+                  ? `Mean ${d.stats.mean} / SD ${d.stats.std} (N=${d.stats.count})`
+                  : "label" in d && d.label
+                    ? d.label
+                    : "";
+              return {
+                id: d.id,
+                title: `${kindLabel} #${idx + 1}`,
+                bounds: b,
+                statsText: st,
+              };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null);
+          const allRois = [...rectShapes, ...drawShapes];
+          if (allRois.length === 0) return null;
+          return (
+            <div
+              className="roi-shape-picker"
+              style={{
+                marginTop: 8,
+                padding: "8px 10px",
+                borderRadius: 8,
+                background: "rgba(15, 23, 42, 0.65)",
+                border: "1px solid rgba(56, 189, 248, 0.25)",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: "#94a3b8",
+                  marginBottom: 6,
+                  fontWeight: 600,
+                }}
+              >
+                그린 ROI 도형 선택 (사각형, 타원, 다각형, 자유곡선, 매직완드 모두 지원)
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {allRois.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="preset-pill"
+                    style={{ fontSize: 11.5, textAlign: "left" }}
+                    onClick={() => {
+                      setEnabled(true);
+                      setBounds([...item.bounds]);
+                      setMessage(
+                        `${item.title} 범위 [${item.bounds.join(", ")}]를 ROI로 선택했습니다.`,
+                      );
+                    }}
+                  >
+                    <strong>{item.title}</strong>
+                    {item.statsText ? ` (${item.statsText})` : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </form>
       <div className="actions wrap">
         <button onClick={() => onDisplay("original")}>원본 보기</button>
