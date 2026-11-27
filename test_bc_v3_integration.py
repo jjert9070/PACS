@@ -457,14 +457,14 @@ class BCThirdRoundIntegrationTests(unittest.TestCase):
         self.assertTrue(meta_pffg["z_spacing_verified"])
         self.assertAlmostEqual(vol_pffg.spacing_mm[0], 1.5, places=6)
 
-        # 2. SpacingBetweenSlices takes priority over SliceThickness
+        # 2. SpacingBetweenSlices takes priority over SliceThickness, but assumes +normal direction (unverified)
         raw_sbs = self._make_multiframe_bytes(
             frames=3, spacing_between_slices=2.5, slice_thickness=5.0,
         )
         slices_sbs, meta_sbs = _expand_multiframe_slices("sbs.dcm", raw_sbs, 3, 64)
         vol_sbs = build_volume(slices_sbs)
-        self.assertEqual(meta_sbs["z_spacing_source"], "spacing_between_slices")
-        self.assertTrue(meta_sbs["z_spacing_verified"])
+        self.assertEqual(meta_sbs["z_spacing_source"], "spacing_between_slices_assumed_normal")
+        self.assertFalse(meta_sbs["z_spacing_verified"])
         self.assertAlmostEqual(vol_sbs.spacing_mm[0], 2.5, places=6)
 
         # 3. SliceThickness fallback is explicitly flagged as unverified

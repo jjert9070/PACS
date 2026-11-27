@@ -40,7 +40,13 @@ vi.mock("@cornerstonejs/dicom-image-loader", () => ({
 }));
 vi.mock("@cornerstonejs/tools", () => ({ init: async () => {} }));
 
-it("shows geometry only after GPU render or successful server PNG decode", async () => {
+it.each([
+  ["classic CT", "1.2.840.10008.5.1.4.1.1.2", false],
+  ["Enhanced CT", "1.2.840.10008.5.1.4.1.1.2.1", true],
+  ["Enhanced MR", "1.2.840.10008.5.1.4.1.1.4.1", true],
+])("%s shows geometry only after a trusted frame is displayed", async (_name, sopClassUid, serverOnly) => {
+  gpu.render.mockClear();
+  gpu.setStack.mockClear();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
     {} as WebGL2RenderingContext,
   );
@@ -85,7 +91,7 @@ it("shows geometry only after GPU render or successful server PNG decode", async
       frameCount: 1,
       columns: 16,
       rows: 16,
-      metadata: { center: "0", width: "10" },
+      metadata: { center: "0", width: "10", sopClassUid },
       study: { study_id: "2.25.1", issuer: "QA", patient_id: "P1" },
       modality: "CT",
       series: {
@@ -143,20 +149,23 @@ it("shows geometry only after GPU render or successful server PNG decode", async
       container.getElementsByClassName("image-area")[0] as HTMLElement,
     );
     const host = container.querySelector<HTMLElement>(".cornerstone-host")!;
-    await waitFor(() => expect(gpu.render).toHaveBeenCalled());
-    expect(host.style.visibility).toBe("hidden");
-    expect(container.querySelector(".canvas-overlay")).toBeNull();
+    if (!serverOnly) {
+      await waitFor(() => expect(gpu.render).toHaveBeenCalled());
+      expect(host.style.visibility).toBe("hidden");
+      expect(container.querySelector(".canvas-overlay")).toBeNull();
 
-    fireEvent(host, new Event("frame-rendered"));
-    await waitFor(() => expect(host.style.visibility).toBe("visible"));
-    expect(container.querySelector(".canvas-overlay")).not.toBeNull();
+      fireEvent(host, new Event("frame-rendered"));
+      await waitFor(() => expect(host.style.visibility).toBe("visible"));
+      expect(container.querySelector(".canvas-overlay")).not.toBeNull();
 
-    fireEvent(gpu.canvas, new Event("webglcontextlost"));
+      fireEvent(gpu.canvas, new Event("webglcontextlost"));
+    }
     let image: SVGImageElement;
     await waitFor(() => {
       image = container.querySelector("svg image")!;
       expect(image).not.toBeNull();
     });
+    if (serverOnly) expect(gpu.setStack).not.toHaveBeenCalled();
     expect(host.style.visibility).toBe("hidden");
     expect(
       viewport.getByText("현재 프레임을 표시하는 중입니다."),
@@ -220,6 +229,17 @@ it("shows selected object quick HUD and opens right-click quick toolbox on short
       },
     },
   ];
+  frame.drawings = [{
+    id: "polygon-1",
+    kind: "polygon",
+    points: [[23, 18], [33, 18], [29, 24]],
+    areaPx: 30,
+    perimeterPx: 25,
+    areaMm2: null,
+    perimeterMm: null,
+    color: "#f43f5e",
+    label: "다각형 ROI",
+  }];
   const pane: Pane = {
     id: "qa-hud",
     source: {
@@ -265,10 +285,10 @@ it("shows selected object quick HUD and opens right-click quick toolbox on short
       disconnect() {}
     },
   );
-  (gpu as any).canvasToWorld = () => [20, 20, 0];
+  (gpu as any).canvasToWorld = (p: number[]) => [p[0], p[1], 0];
   (gpu as any).getImageData = () => ({
     imageData: {
-      worldToIndex: () => [20, 20, 0],
+      worldToIndex: (p: number[]) => p,
       indexToWorld: (p: number[]) => p,
     },
   });
@@ -316,6 +336,27 @@ it("shows selected object quick HUD and opens right-click quick toolbox on short
     });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "이동 (P)" }));
     expect(onToolChange).toHaveBeenCalledWith("pan");
+
+    const pointer = (x: number, y: number) => ({
+      button: 0, clientX: x, clientY: y, pointerId: 1, altKey: true,
+    });
+    const lasso = () => {
+      fireEvent.pointerDown(area, pointer(5, 5));
+      fireEvent.pointerMove(area, pointer(42, 5));
+      fireEvent.pointerMove(area, pointer(42, 30));
+      fireEvent.pointerMove(area, pointer(5, 30));
+    };
+    lasso();
+    expect(container.querySelectorAll('[data-selection="preview"]')).toHaveLength(2);
+    fireEvent.pointerCancel(area, pointer(5, 5));
+    expect(container.querySelectorAll('[data-selection="preview"]')).toHaveLength(0);
+
+    lasso();
+    fireEvent.pointerUp(area, pointer(5, 5));
+    expect(container.querySelectorAll('[data-selection="selected"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-vertex-state="selected"] circle')).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(onErase).toHaveBeenLastCalledWith(["ann-line-1", "polygon-1"]);
     unmount();
   } finally {
     resizeObserver.unstubAllGlobals();

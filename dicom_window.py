@@ -15,7 +15,9 @@ import math
 import numpy as np
 from PIL import Image
 
-from dicom_input import DicomImport, DicomInvalidValueError, DicomUnsupportedError, DisplayMapping, display_values
+from dicom_input import (
+    ENHANCED_CT_SOP_CLASS, DicomImport, DicomInvalidValueError, DicomUnsupportedError, DisplayMapping, display_values,
+)
 
 # Common CT presets in Hounsfield units (center, width). Teaching defaults, not a clinical protocol.
 WINDOW_PRESETS = {
@@ -86,10 +88,10 @@ def apply_dicom_window(imported: DicomImport, center, width, inverted=None) -> D
 
 
 def apply_window_preset(imported: DicomImport, preset: str, inverted=None) -> DicomImport:
-    """A named CT preset. Presets are HU values, so only CT Image Storage is accepted."""
+    """A named HU preset for classic CT or Enhanced CT with a validated HU transform."""
     if preset not in WINDOW_PRESETS:
         raise DicomInvalidValueError(f"알 수 없는 윈도우 프리셋입니다: {preset!r}. 지원: {', '.join(WINDOW_PRESETS)}")
-    if imported.sop_class_uid != CT_IMAGE_STORAGE:
+    if imported.sop_class_uid not in (CT_IMAGE_STORAGE, ENHANCED_CT_SOP_CLASS):
         raise DicomUnsupportedError("윈도우 프리셋은 HU 기준이라 CT 영상에만 적용합니다. 수동 윈도우나 자동 맞춤을 사용하세요.")
     center, width = WINDOW_PRESETS[preset]
     return _rewindowed(imported, center, width, _inverted(imported, inverted), "preset_window", preset=preset)

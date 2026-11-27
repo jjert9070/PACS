@@ -92,6 +92,50 @@ export function VolumeView({
       startScale: number;
     } | null>(null),
     rightDownPos = useRef<[number, number] | null>(null);
+  useEffect(() => {
+    const onCollectWebgl = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        captures?: Array<{ canvas: HTMLCanvasElement; promise: Promise<string> }>;
+      }>).detail;
+      if (!detail?.captures) return;
+      for (let i = 0; i < views.current.length; i++) {
+        const rw = views.current[i]?.rw;
+        const canvas =
+          rw?.getOpenGLRenderWindow?.()?.getCanvas?.() ??
+          hosts.current[i]?.querySelector("canvas");
+        if (!rw || !canvas) continue;
+        try {
+          const rwCore = rw.getRenderWindow();
+          if (typeof rwCore?.captureImages === "function") {
+            const captures = rwCore.captureImages("image/png");
+            if (Array.isArray(captures) && captures[0]) {
+              detail.captures.push({ canvas, promise: captures[0] });
+            }
+          }
+        } catch {
+          /* ignore disposed WebGL context */
+        }
+      }
+    };
+    const onPrepareSnapshot = () => {
+      for (let i = 0; i < views.current.length; i++) {
+        const rw = views.current[i]?.rw;
+        if (!rw) continue;
+        try {
+          rw.getRenderWindow()?.render();
+          rw.getOpenGLRenderWindow?.()?.getContext?.()?.finish?.();
+        } catch {
+          /* ignore disposed WebGL context */
+        }
+      }
+    };
+    window.addEventListener("pacs:collect-webgl-snapshots", onCollectWebgl);
+    window.addEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
+    return () => {
+      window.removeEventListener("pacs:collect-webgl-snapshots", onCollectWebgl);
+      window.removeEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
+    };
+  }, []);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -690,7 +734,7 @@ export function VolumeView({
     [ratios[0], 1 - ratios[2]],
     [ratios[0], ratios[1]],
   ];
-  const derivation =
+  const bundleDeriv =
     bundle?.vtk_image_data?.derivation &&
     typeof bundle.vtk_image_data.derivation === "object"
       ? (bundle.vtk_image_data.derivation as {
@@ -698,7 +742,26 @@ export function VolumeView({
           z_spacing_source?: string;
         })
       : null;
-  const zSpacingUnverified = derivation?.z_spacing_verified === false;
+  const fallbackDeriv =
+    fallbackInfo && typeof fallbackInfo === "object"
+      ? (fallbackInfo as {
+          z_spacing_verified?: boolean;
+          z_spacing_source?: string;
+        })
+      : null;
+  const activeDeriv = bundleDeriv ?? fallbackDeriv;
+  const zSpacingUnverified = activeDeriv?.z_spacing_verified === false;
+  const zSpacingSource = activeDeriv?.z_spacing_source;
+  const zWarningLabel =
+    zSpacingSource === "slice_thickness_fallback"
+      ? "Z축 간격 미확인 (SliceThickness 참고)"
+      : zSpacingSource === "spacing_between_slices_assumed_normal"
+        ? "Z축 방향(+normal) 가정 (SpacingBetweenSlices 참고)"
+        : "Z축 간격/방향 미확인 (참고용)";
+  const zWarningTitle =
+    zSpacingSource === "slice_thickness_fallback"
+      ? "SpacingBetweenSlices 또는 프레임별 위치 정보가 없어 SliceThickness를 참고해 재구성했습니다. 3D Z축 거리(mm)와 방향은 참고용입니다."
+      : "프레임별 위치(ImagePositionPatient)가 없어 +normal 방향으로 적층을 가정했습니다. Z축 방향(머리/발)과 3D 거리는 참고용입니다.";
   return (
     <section
       ref={rootRef}
@@ -738,12 +801,8 @@ export function VolumeView({
         <strong>MPR / 3D</strong>
         <span className="badge">Derived LPS (B 검증 좌표)</span>
         {zSpacingUnverified && (
-          <span
-            className="badge warning"
-            role="status"
-            title="SpacingBetweenSlices 또는 프레임별 위치 정보가 없어 SliceThickness를 참고해 재구성했습니다. 3D Z축 거리(mm)는 참고용입니다."
-          >
-            Z축 간격 미확인 (SliceThickness 참고)
+          <span className="badge warning" role="status" title={zWarningTitle}>
+            {zWarningLabel}
           </span>
         )}
         <span className="badge" role="status">
@@ -777,6 +836,54 @@ export function VolumeView({
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
         </button>
+        {renderMode === "volume" && showCrop && bounds && (
+          <div
+            className="clip-controls-bar"
+            aria-label="3D 클리핑 박스"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+          >
+            {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
+              <label
+                key={axisLabel}
+                className="preset-pill"
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                Crop {axisLabel}
+                <input
+                  aria-label={`3D 클리핑 ${axisLabel}`}
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.01}
+                  value={clipRatio[axis]}
+                  style={{ width: 58 }}
+                  onChange={(e) => {
+                    const r = Number(e.target.value);
+                    const pl = clipPlanesRef.current[axis];
+                    const v3 = views.current[3];
+                    if (pl && v3?.rw) {
+                      const origin = [
+                        (bounds[0][0] + bounds[0][1]) / 2,
+                        (bounds[1][0] + bounds[1][1]) / 2,
+                        (bounds[2][0] + bounds[2][1]) / 2,
+                      ];
+                      origin[axis] =
+                        bounds[axis][0] +
+                        (bounds[axis][1] - bounds[axis][0]) * r;
+                      pl.setOrigin(origin);
+                      v3.rw.getRenderWindow().render();
+                    }
+                    setClipRatio((old) => {
+                      const next: [number, number, number] = [...old];
+                      next[axis] = r;
+                      return next;
+                    });
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           className={scissorsActive ? "preset-pill active" : "preset-pill"}
@@ -852,7 +959,12 @@ export function VolumeView({
             if (val === "points") {
               setRenderMode("points");
               if (!bundle?.vtk_surface_points) {
-                const defaultTh = threshold && Number.isFinite(Number(threshold)) ? Number(threshold) : 400;
+                const [lo, hi] = bundle?.vtk_image_data.data_range ?? [0, 800];
+                const smartDefault = Math.round((lo + hi) / 2);
+                const defaultTh =
+                  threshold && Number.isFinite(Number(threshold))
+                    ? Number(threshold)
+                    : smartDefault;
                 setThreshold(String(defaultTh));
                 setRequestThreshold(defaultTh);
               }
@@ -1255,6 +1367,40 @@ export function VolumeView({
                   <div className="orient-cube" aria-label="3D 해부학 방향 큐브 S A L">
                     S A L
                   </div>
+                  {renderMode === "points" &&
+                    bundle?.vtk_surface_points &&
+                    bundle.vtk_surface_points.count === 0 && (
+                      <div
+                        className="mpr-empty-surface-hint"
+                        role="status"
+                        style={{
+                          position: "absolute",
+                          inset: "44px 12px 44px 12px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          textAlign: "center",
+                          pointerEvents: "none",
+                          zIndex: 12,
+                        }}
+                      >
+                        <span
+                          style={{
+                            background: "rgba(15, 23, 42, 0.88)",
+                            border: "1px solid #f59e0b",
+                            color: "#fde68a",
+                            borderRadius: 6,
+                            padding: "6px 10px",
+                            fontSize: 11,
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          표면 점 0개 — 입력 임계값({requestThreshold ?? threshold})이
+                          볼륨 범위({Math.round(bundle.vtk_image_data.data_range[0])} ~{" "}
+                          {Math.round(bundle.vtk_image_data.data_range[1])})를 벗어났습니다.
+                        </span>
+                      </div>
+                    )}
                 </>
               )}
               <span className="mpr-label">
@@ -1284,45 +1430,6 @@ export function VolumeView({
                     );
                   }}
                 />
-              )}
-              {i === 3 && renderMode === "volume" && showCrop && bounds && (
-                <div className="clip-controls" aria-label="3D 클리핑 박스">
-                  {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
-                    <label key={axisLabel}>
-                      Crop {axisLabel}
-                      <input
-                        aria-label={`3D 클리핑 ${axisLabel}`}
-                        type="range"
-                        min={0.05}
-                        max={1}
-                        step={0.01}
-                        value={clipRatio[axis]}
-                        onChange={(e) => {
-                          const r = Number(e.target.value);
-                          const pl = clipPlanesRef.current[axis];
-                          const v3 = views.current[3];
-                          if (pl && v3?.rw) {
-                            const origin = [
-                              (bounds[0][0] + bounds[0][1]) / 2,
-                              (bounds[1][0] + bounds[1][1]) / 2,
-                              (bounds[2][0] + bounds[2][1]) / 2,
-                            ];
-                            origin[axis] =
-                              bounds[axis][0] +
-                              (bounds[axis][1] - bounds[axis][0]) * r;
-                            pl.setOrigin(origin);
-                            v3.rw.getRenderWindow().render();
-                          }
-                          setClipRatio((old) => {
-                            const next: [number, number, number] = [...old];
-                            next[axis] = r;
-                            return next;
-                          });
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
               )}
             </div>
           ))}

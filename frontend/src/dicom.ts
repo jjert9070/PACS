@@ -64,6 +64,7 @@ export async function readSource(
     width: "x00281051",
     burnedIn: "x00280301",
     transferSyntax: "x00020010",
+    sopClassUid: "x00080016",
   }))
     metadata[name] = value(tag);
   return {

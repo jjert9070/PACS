@@ -201,7 +201,13 @@ export default function App() {
     [linked, setLinked] = useState(false);
   const [dicomTags, setDicomTags] = useState<DicomTagEntry[]>([]),
     [tagFilter, setTagFilter] = useState(""),
-    [keyOnly, setKeyOnly] = useState(false);
+    [keyOnly, setKeyOnly] = useState(false),
+    [pdfPreview, setPdfPreview] = useState<{
+      url: string;
+      filename: string;
+      blob: Blob;
+    } | null>(null);
+  const pdfIframeRef = useRef<HTMLIFrameElement>(null);
   const undoStack = useRef<
       Record<string, { annotations: Annotation[]; drawings: DrawingOverlay[] }[]>
     >({}),
@@ -1000,25 +1006,28 @@ export default function App() {
     }));
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
   }
-  function eraseById(targetId: string) {
+  function eraseById(targetIds: string | string[]) {
     if (!frame) return;
+    const ids = Array.isArray(targetIds) ? targetIds : [targetIds];
+    if (ids.length === 0) return;
     if (annotationsLocked) {
       setNotice("주석 잠금 상태입니다. 삭제하려면 잠금을 해제하세요.");
       return;
     }
+    const idSet = new Set(ids);
     pushHistory(frame);
     const nextDrawings = (frame.drawings || []).filter(
-      (d) => d.id !== targetId,
+      (d) => !idSet.has(d.id),
     );
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
-      annotations: f.annotations.filter((a) => a.annotation_id !== targetId),
-      drawings: nextDrawings,
+      annotations: f.annotations.filter((a) => !idSet.has(a.annotation_id)),
+      drawings: (f.drawings || []).filter((d) => !idSet.has(d.id)),
     }));
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
     setPanes((old) =>
       old.map((p, i) =>
-        p && i === active && p.selected === targetId
+        p && i === active && p.selected && idSet.has(p.selected)
           ? { ...p, selected: null }
           : p,
       ),
@@ -1225,28 +1234,25 @@ export default function App() {
     );
   }
   async function pdf(snapshot: ReportSnapshot, preview = false) {
-    const tab = preview ? window.open("about:blank", "_blank") : null;
-    if (preview && !tab) {
-      setNotice("PDF 보기 창이 차단됐습니다. PDF를 내려받아 인쇄하세요.");
-      return;
-    }
-    if (tab) tab.opener = null;
+    const filename = `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`;
     try {
       const result = await api.binary(
         `/reports/${segment(snapshot.report_id)}/pdf`,
         { source_ref: snapshot.source_ref, revision: snapshot.revision },
       );
-      if (tab && !tab.closed) {
-        const url = URL.createObjectURL(result.blob);
-        tab.location.href = url;
-        setTimeout(() => URL.revokeObjectURL(url), 300000);
-      } else
-        download(
-          result.blob,
-          `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`,
-        );
+      if (preview) {
+        setPdfPreview((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return {
+            url: URL.createObjectURL(result.blob),
+            filename,
+            blob: result.blob,
+          };
+        });
+      } else {
+        download(result.blob, filename);
+      }
     } catch (error) {
-      tab?.close();
       fail(error);
     }
   }
@@ -1508,7 +1514,7 @@ export default function App() {
     ["seg_brush", "세그멘테이션/임계값 브러시", PenTool],
   ] as const;
   const toolGuideText: Record<Tool, string> = {
-    select: "선택 (Q/V/Esc): 클릭 선택, 더블클릭 인라인 수정, 핸들 드래그 미세 조정 | 휠: 커서 기준 확대 | 우클릭: 빠른 도구 메뉴",
+    select: "선택 (Q/V/Esc): 클릭은 도형 선택, 꼭짓점 드래그는 편집 | 박스 → 전체 포함, ← 일부 포함 | Alt+드래그는 올가미",
     window: "W/L (W): 좌/우클릭 드래그 밝기 및 대비 조절 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 커서 기준 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     box_zoom: "영역 확대: 보고 싶은 부위를 사각형으로 드래그해 즉시 화면에 꽉 차게 확대 | 0: 초기화",
@@ -3596,6 +3602,49 @@ export default function App() {
         />
       )}
       {dialog === "help" && <Help onClose={() => setDialog("")} />}
+      {pdfPreview && (
+        <Dialog
+          title="저장된 보고서 PDF 미리보기"
+          onClose={() => {
+            URL.revokeObjectURL(pdfPreview.url);
+            setPdfPreview(null);
+          }}
+        >
+          <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => download(pdfPreview.blob, pdfPreview.filename)}
+            >
+              PDF 내려받기
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  pdfIframeRef.current?.contentWindow?.print();
+                } catch {
+                  download(pdfPreview.blob, pdfPreview.filename);
+                }
+              }}
+            >
+              인쇄
+            </button>
+          </div>
+          <iframe
+            ref={pdfIframeRef}
+            src={pdfPreview.url}
+            title="저장된 보고서 PDF 미리보기"
+            style={{
+              width: "100%",
+              height: "70vh",
+              border: "1px solid #334155",
+              borderRadius: 6,
+              background: "#ffffff",
+            }}
+          />
+        </Dialog>
+      )}
       {dialog === "tags" && (
         <Dialog title="DICOM 태그 인스펙터" onClose={() => setDialog("")}>
           <label>

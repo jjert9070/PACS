@@ -12,9 +12,10 @@ from unittest.mock import patch
 
 import numpy as np
 from pydicom import dcmread
+from pydicom.dataset import Dataset
 from pydicom.encaps import encapsulate, generate_frames
 from pydicom.filewriter import dcmwrite
-from pydicom.uid import JPEG2000Lossless, RLELossless
+from pydicom.uid import EnhancedCTImageStorage, JPEG2000Lossless, RLELossless
 
 import dicom_input
 from dicom_input import (
@@ -23,7 +24,10 @@ from dicom_input import (
     DicomUnsupportedError,
     read_dicom,
     read_dicom_frame,
+    storage_metadata_multiframe,
 )
+from dicom_window import apply_window_preset, modality_values
+from line_profile import line_profile
 from measurement_tools import MeasurementInputError, calibration_from_metadata, measure_annotation
 import test_dicom_input as samples
 
@@ -61,6 +65,53 @@ def ref_for(imported, frame_index):
 
 
 class FrameReadingTests(unittest.TestCase):  # B-D01, B-T01
+    def test_enhanced_ct_uses_frame_hu_for_display_presets_and_profile(self):
+        original, stack = multiframe(frames=2)
+
+        def enhance(ds):
+            ds.SOPClassUID = ds.file_meta.MediaStorageSOPClassUID = EnhancedCTImageStorage
+            del ds.RescaleIntercept, ds.RescaleSlope, ds.WindowCenter, ds.WindowWidth
+            frames = []
+            for slope, intercept in ((1, -1024), (2, 0)):
+                frame = Dataset()
+                values = Dataset()
+                values.RescaleSlope = slope
+                values.RescaleIntercept = intercept
+                values.RescaleType = "HU"
+                frame.PixelValueTransformationSequence = [values]
+                window = Dataset()
+                window.WindowCenter = -400
+                window.WindowWidth = 800
+                frame.FrameVOILUTSequence = [window]
+                frames.append(frame)
+            ds.PerFrameFunctionalGroupsSequence = frames
+
+        data = samples.rewrite(original, enhance)
+        self.assertEqual(storage_metadata_multiframe(data).frame_count, 2)
+        for index, (slope, intercept) in enumerate(((1, -1024), (2, 0))):
+            with self.subTest(frame=index):
+                imported = read_dicom_frame("enhanced.dcm", data, index)
+                expected = stack[index].astype(np.float64) * slope + intercept
+                self.assertEqual((imported.rescale_slope, imported.rescale_intercept), (slope, intercept))
+                self.assertEqual((imported.display.center, imported.display.width), (-400, 800))
+                np.testing.assert_array_equal(imported.stored_pixels, stack[index])
+                np.testing.assert_array_equal(modality_values(imported), expected)
+                rendered = apply_window_preset(imported, "lung")
+                gray, _ = dicom_input.display_values(expected, -600, 1500, False)
+                np.testing.assert_array_equal(np.asarray(rendered.display_image)[:, :, 0], gray)
+                result = line_profile(ref_for(imported, index), {"kind": "line", "points": [[0, 0], [3, 0]]},
+                                      imported, frame_count=2)
+                self.assertEqual((result["unit"], result["values"]), ("HU", expected[0, :4].tolist()))
+
+        def remove_transform(ds):
+            del ds.PerFrameFunctionalGroupsSequence[1].PixelValueTransformationSequence
+
+        incomplete = samples.rewrite(data, remove_transform)
+        with self.assertRaisesRegex(DicomInvalidValueError, "PixelValueTransformationSequence"):
+            storage_metadata_multiframe(incomplete)
+        with self.assertRaisesRegex(DicomInvalidValueError, "PixelValueTransformationSequence"):
+            read_dicom_frame("enhanced.dcm", incomplete, 1)
+
     def test_first_and_last_frames_are_the_requested_frames(self):
         data, stack = multiframe()
         first, last = read_dicom_frame("m.dcm", data, 0), read_dicom_frame("m.dcm", data, FRAMES - 1)
