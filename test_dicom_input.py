@@ -54,7 +54,8 @@ class SampleTests(unittest.TestCase):
                     data = sample(name)
                     self.assertEqual(sha256(data).hexdigest(), entry["sha256"])
                     self.assertEqual((Path(folder) / name).read_bytes(), data)
-            self.assertEqual(regenerated["files"], manifest["files"])
+            # The whole manifest, so a stale "pydicom" version line is caught too.
+            self.assertEqual(regenerated, manifest)
 
     def test_every_sample_has_the_expected_outcome(self):
         manifest = json.loads((SAMPLES / "manifest.json").read_text(encoding="utf-8"))
