@@ -2556,7 +2556,11 @@ dialog > header button {
 .ribbon,
 .tool-flyout {
   position: relative;
-  z-index: 90;
+  z-index: auto;
+}
+
+.tool-flyout:has(.flyout-panel) {
+  z-index: 220;
 }
 
 dialog,
@@ -2573,7 +2577,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .flyout-panel {
-  z-index: 100;
+  z-index: 230;
   max-height: 70vh;
   overflow-y: auto;
   max-width: calc(100vw - 16px);
@@ -2909,6 +2913,41 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     grid-template-rows: none;
     grid-auto-rows: minmax(220px, 1fr);
     overflow-y: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+  }
+  .workstation,
+  .workstation.right-hidden,
+  .workstation.left-hidden,
+  .workstation.left-hidden.right-hidden {
+    grid-template-columns: 1fr;
+    height: auto;
+    overflow: visible;
+  }
+  .viewer-stage {
+    min-height: 360px;
+    height: auto;
+  }
+  .viewport-grid,
+  .pane {
+    min-height: 320px;
+  }
+  .image-area {
+    min-height: 240px;
+  }
+  .reading-panel,
+  .series-panel {
+    height: auto;
+    max-height: none;
+    overflow-y: visible;
+    border-left: 0;
+    border-top: 1px solid #3a506d;
   }
 }
 
