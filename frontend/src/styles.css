@@ -1615,7 +1615,7 @@ dialog > header button {
     font-size: 11px;
     width: calc(100vw - 20px);
   }
-  .volume-toolbar .badge {
+  .volume-toolbar .badge:not(.warning) {
     display: none;
   }
 }

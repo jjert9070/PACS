@@ -690,6 +690,15 @@ export function VolumeView({
     [ratios[0], 1 - ratios[2]],
     [ratios[0], ratios[1]],
   ];
+  const derivation =
+    bundle?.vtk_image_data?.derivation &&
+    typeof bundle.vtk_image_data.derivation === "object"
+      ? (bundle.vtk_image_data.derivation as {
+          z_spacing_verified?: boolean;
+          z_spacing_source?: string;
+        })
+      : null;
+  const zSpacingUnverified = derivation?.z_spacing_verified === false;
   return (
     <section
       ref={rootRef}
@@ -728,6 +737,15 @@ export function VolumeView({
       <div className="volume-toolbar">
         <strong>MPR / 3D</strong>
         <span className="badge">Derived LPS (B 검증 좌표)</span>
+        {zSpacingUnverified && (
+          <span
+            className="badge warning"
+            role="status"
+            title="SpacingBetweenSlices 또는 프레임별 위치 정보가 없어 SliceThickness를 참고해 재구성했습니다. 3D Z축 거리(mm)는 참고용입니다."
+          >
+            Z축 간격 미확인 (SliceThickness 참고)
+          </span>
+        )}
         <span className="badge" role="status">
           로드됨 {loadInfo.loaded}/{loadInfo.total || "확인 중"}
         </span>
