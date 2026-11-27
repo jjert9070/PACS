@@ -2121,6 +2121,7 @@ dialog > header button {
 
 .tool-guide-bar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -2909,4 +2910,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .reading-panel .tabs button {
     font-size: 11px;
   }
+}
+
+/* Prevent iPad / iOS Safari text selection and native callout menu during canvas drag */
+.viewport,
+.viewport-body,
+.viewport-hud,
+.overlay,
+.mpr-cell {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.viewport-body,
+.mpr-cell {
+  touch-action: none;
 }

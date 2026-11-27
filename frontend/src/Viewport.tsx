@@ -617,6 +617,9 @@ export function Viewport({
                 : {}),
           });
           renderGpuFrame.current?.(pane.frame);
+          if (!cancelled && serial === renderSerial.current) {
+            setPaint((n) => n + 1);
+          }
         } catch {
           if (!cancelled && serial === renderSerial.current)
             requestServerFrame.current?.("GPU 프레임을 표시하지 못했습니다.");
@@ -2219,6 +2222,8 @@ export function Viewport({
       const pBottom = convert([(x0 + x1) / 2, y1]);
       const rx = Math.max(1, Math.hypot(pRight[0] - c[0], pRight[1] - c[1]));
       const ry = Math.max(1, Math.hypot(pBottom[0] - c[0], pBottom[1] - c[1]));
+      const ellipseAngle =
+        (Math.atan2(pRight[1] - c[1], pRight[0] - c[0]) * 180) / Math.PI;
       const areaLabel =
         d.areaMm2 !== undefined && d.areaMm2 !== null
           ? `${d.areaMm2} mm²`
@@ -2235,6 +2240,7 @@ export function Viewport({
             cy={c[1]}
             rx={rx}
             ry={ry}
+            transform={`rotate(${ellipseAngle} ${c[0]} ${c[1]})`}
             fill="rgba(56, 189, 248, 0.08)"
             stroke={color}
             strokeWidth={2}
@@ -3225,9 +3231,10 @@ export function Viewport({
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     ctx.fillStyle = "rgba(56, 189, 248, 0.36)";
     const p00 = convert([0, 0]);
-    const p11 = convert([1, 1]);
-    const cellW = Math.max(1.5, Math.abs(p11[0] - p00[0]) + 0.6);
-    const cellH = Math.max(1.5, Math.abs(p11[1] - p00[1]) + 0.6);
+    const p10 = convert([1, 0]);
+    const p01 = convert([0, 1]);
+    const cellW = Math.max(1.5, Math.hypot(p10[0] - p00[0], p10[1] - p00[1]) + 0.6);
+    const cellH = Math.max(1.5, Math.hypot(p01[0] - p00[0], p01[1] - p00[1]) + 0.6);
     for (let y = 0; y < h; y++) {
       const rowOff = y * w;
       for (let x = 0; x < w; x++) {
