@@ -690,7 +690,7 @@ export function VolumeView({
     [ratios[0], 1 - ratios[2]],
     [ratios[0], ratios[1]],
   ];
-  const derivation =
+  const bundleDeriv =
     bundle?.vtk_image_data?.derivation &&
     typeof bundle.vtk_image_data.derivation === "object"
       ? (bundle.vtk_image_data.derivation as {
@@ -698,7 +698,26 @@ export function VolumeView({
           z_spacing_source?: string;
         })
       : null;
-  const zSpacingUnverified = derivation?.z_spacing_verified === false;
+  const fallbackDeriv =
+    fallbackInfo && typeof fallbackInfo === "object"
+      ? (fallbackInfo as {
+          z_spacing_verified?: boolean;
+          z_spacing_source?: string;
+        })
+      : null;
+  const activeDeriv = bundleDeriv ?? fallbackDeriv;
+  const zSpacingUnverified = activeDeriv?.z_spacing_verified === false;
+  const zSpacingSource = activeDeriv?.z_spacing_source;
+  const zWarningLabel =
+    zSpacingSource === "slice_thickness_fallback"
+      ? "Z축 간격 미확인 (SliceThickness 참고)"
+      : zSpacingSource === "spacing_between_slices_assumed_normal"
+        ? "Z축 방향(+normal) 가정 (SpacingBetweenSlices 참고)"
+        : "Z축 간격/방향 미확인 (참고용)";
+  const zWarningTitle =
+    zSpacingSource === "slice_thickness_fallback"
+      ? "SpacingBetweenSlices 또는 프레임별 위치 정보가 없어 SliceThickness를 참고해 재구성했습니다. 3D Z축 거리(mm)와 방향은 참고용입니다."
+      : "프레임별 위치(ImagePositionPatient)가 없어 +normal 방향으로 적층을 가정했습니다. Z축 방향(머리/발)과 3D 거리는 참고용입니다.";
   return (
     <section
       ref={rootRef}
@@ -738,12 +757,8 @@ export function VolumeView({
         <strong>MPR / 3D</strong>
         <span className="badge">Derived LPS (B 검증 좌표)</span>
         {zSpacingUnverified && (
-          <span
-            className="badge warning"
-            role="status"
-            title="SpacingBetweenSlices 또는 프레임별 위치 정보가 없어 SliceThickness를 참고해 재구성했습니다. 3D Z축 거리(mm)는 참고용입니다."
-          >
-            Z축 간격 미확인 (SliceThickness 참고)
+          <span className="badge warning" role="status" title={zWarningTitle}>
+            {zWarningLabel}
           </span>
         )}
         <span className="badge" role="status">

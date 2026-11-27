@@ -36,6 +36,8 @@ from pydicom.uid import (
     CTImageStorage,
     ComputedRadiographyImageStorage,
     DigitalXRayImageStorageForPresentation,
+    EnhancedCTImageStorage,
+    EnhancedMRImageStorage,
     ExplicitVRLittleEndian,
     ImplicitVRLittleEndian,
     JPEG2000,
@@ -81,7 +83,9 @@ COLOR_PHOTOMETRICS = ("RGB", "YBR_FULL", "YBR_FULL_422")
 COLOR_DISPLAY_METHOD = "color_direct"
 SUPPORTED_SOP_CLASSES = {
     str(CTImageStorage): "CT Image Storage",
+    str(EnhancedCTImageStorage): "Enhanced CT Image Storage",
     str(MRImageStorage): "MR Image Storage",
+    str(EnhancedMRImageStorage): "Enhanced MR Image Storage",
     str(ComputedRadiographyImageStorage): "Computed Radiography Image Storage",
     str(DigitalXRayImageStorageForPresentation): "Digital X-Ray Image Storage - For Presentation",
     str(SecondaryCaptureImageStorage): "Secondary Capture Image Storage",

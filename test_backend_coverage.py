@@ -331,20 +331,24 @@ class VtkHandoffBranchTests(unittest.TestCase):
         corrupt = _extract_enhanced_multiframe_geometry(b"not-a-dicom", 3)
         self.assertIsNone(corrupt["per_frame_positions"])
 
-        # Bad PerFrameFunctionalGroupsSequence (missing PlanePositionSequence or invalid IPP)
+        # Bad PerFrameFunctionalGroupsSequence must be explicitly rejected (never silently fall back)
         raw_no_pp = _make_enhanced_multiframe_bytes(
             frames=3, top_ipp=[0, 0, 0], top_iop=list(AXIAL), top_pixel_spacing=[0.5, 0.5],
-            per_frame_z=[0.0, 2.0, 4.0], bad_pffg_mode="no_plane_pos",
+            top_sbs=2.0, per_frame_z=[0.0, 2.0, 4.0], bad_pffg_mode="no_plane_pos",
         )
-        self.assertIsNone(_extract_enhanced_multiframe_geometry(raw_no_pp, 3)["per_frame_positions"])
+        self.assertIsNotNone(_extract_enhanced_multiframe_geometry(raw_no_pp, 3)["per_frame_error"])
+        with self.assertRaises(DicomInvalidValueError):
+            _expand_multiframe_slices("no_pp.dcm", raw_no_pp, 3, 64)
 
         raw_bad_ipp = _make_enhanced_multiframe_bytes(
             frames=3, top_ipp=[0, 0, 0], top_iop=list(AXIAL), top_pixel_spacing=[0.5, 0.5],
-            per_frame_z=[0.0, 2.0, 4.0], bad_pffg_mode="bad_ipp",
+            top_sbs=2.0, per_frame_z=[0.0, 2.0, 4.0], bad_pffg_mode="bad_ipp",
         )
-        self.assertIsNone(_extract_enhanced_multiframe_geometry(raw_bad_ipp, 3)["per_frame_positions"])
+        self.assertIsNotNone(_extract_enhanced_multiframe_geometry(raw_bad_ipp, 3)["per_frame_error"])
+        with self.assertRaises(DicomInvalidValueError):
+            _expand_multiframe_slices("bad_ipp.dcm", raw_bad_ipp, 3, 64)
 
-        # SharedFunctionalGroupsSequence provides orientation, pixel spacing, and SpacingBetweenSlices
+        # SharedFunctionalGroupsSequence provides orientation, pixel spacing, and SpacingBetweenSlices (assumed +normal)
         raw_shared = _make_enhanced_multiframe_bytes(
             frames=3,
             top_ipp=[0.0, 0.0, 5.0],
@@ -355,9 +359,32 @@ class VtkHandoffBranchTests(unittest.TestCase):
         )
         slices_shared, meta_shared = _expand_multiframe_slices("shared.dcm", raw_shared, 3, 64)
         vol_shared = build_volume(slices_shared)
-        self.assertEqual(meta_shared["z_spacing_source"], "spacing_between_slices")
-        self.assertTrue(meta_shared["z_spacing_verified"])
+        self.assertEqual(meta_shared["z_spacing_source"], "spacing_between_slices_assumed_normal")
+        self.assertFalse(meta_shared["z_spacing_verified"])
         self.assertAlmostEqual(vol_shared.spacing_mm[0], 1.25, places=6)
+
+        # Top-level vs SharedFunctionalGroupsSequence orientation/pixel_spacing mismatch -> rejected
+        raw_ori_mismatch = _make_enhanced_multiframe_bytes(
+            frames=3,
+            top_ipp=[0.0, 0.0, 0.0],
+            top_iop=[1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            shared_iop=[0.0, 1.0, 0.0, 0.0, 0.0, -1.0],
+            top_pixel_spacing=[0.5, 0.5],
+            top_sbs=1.0,
+        )
+        with self.assertRaises(DicomInvalidValueError):
+            _expand_multiframe_slices("ori_mismatch.dcm", raw_ori_mismatch, 3, 64)
+
+        raw_ps_mismatch = _make_enhanced_multiframe_bytes(
+            frames=3,
+            top_ipp=[0.0, 0.0, 0.0],
+            top_iop=list(AXIAL),
+            top_pixel_spacing=[0.5, 0.5],
+            shared_pixel_spacing=[0.8, 0.8],
+            top_sbs=1.0,
+        )
+        with self.assertRaises(DicomInvalidValueError):
+            _expand_multiframe_slices("ps_mismatch.dcm", raw_ps_mismatch, 3, 64)
 
         # Per-frame positions with SharedFunctionalGroupsSequence orientation & pixel spacing
         raw_pffg_shared = _make_enhanced_multiframe_bytes(
@@ -455,6 +482,92 @@ class VtkHandoffBranchTests(unittest.TestCase):
             self.assertEqual(bundle["vtk_image_data"]["derivation"]["z_spacing_source"], "slice_thickness_fallback")
             self.assertFalse(bundle["vtk_image_data"]["derivation"]["z_spacing_verified"])
             self.assertFalse(bundle["vtk_surface_points"]["derivation"]["z_spacing_verified"])
+
+            # Item 1: 2D mpr-fallback endpoint also surfaces z_spacing_source and z_spacing_verified
+            app = create_app(
+                settings=ApiSettings(firebase_project_id="p", firebase_api_key="k", local_storage_dir=root),
+                token_verifier=lambda _k, _t: session,
+            )
+            client = TestClient(app)
+            r_fb = client.post(
+                f"/api/v1/studies/{imp.study_uid}/series/{imp.series_uid}/mpr-fallback",
+                headers={"Authorization": "Bearer tok"},
+                json={"issuer": imp.patient_issuer, "patient_id": imp.patient_id, "mode": "orthogonal", "plane": "axial", "index": 1},
+            )
+            self.assertEqual(r_fb.status_code, 200, r_fb.text)
+            fb_deriv = r_fb.json()["derivation"]
+            self.assertEqual(fb_deriv["z_spacing_source"], "slice_thickness_fallback")
+            self.assertFalse(fb_deriv["z_spacing_verified"])
+
+    def test_enhanced_ct_mr_sop_classes_and_per_frame_orientation_measures_checks(self):
+        from pydicom.uid import EnhancedCTImageStorage, EnhancedMRImageStorage
+
+        for sop_uid, modality in ((EnhancedCTImageStorage, "CT"), (EnhancedMRImageStorage, "MR")):
+            meta = FileMetaDataset()
+            meta.MediaStorageSOPClassUID = sop_uid
+            meta.MediaStorageSOPInstanceUID = generate_uid()
+            meta.TransferSyntaxUID = ExplicitVRLittleEndian
+            meta.ImplementationClassUID = generate_uid()
+
+            ds = FileDataset("enh.dcm", {}, file_meta=meta, preamble=b"\0" * 128)
+            ds.SOPClassUID = sop_uid
+            ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+            ds.StudyInstanceUID = generate_uid()
+            ds.SeriesInstanceUID = generate_uid()
+            ds.FrameOfReferenceUID = generate_uid()
+            ds.Modality = modality
+            ds.PatientID = "ENH-01"
+            ds.IssuerOfPatientID = "HOSP"
+            ds.PatientName = "ENH^TEST"
+            ds.Rows = 4
+            ds.Columns = 4
+            ds.NumberOfFrames = "3"
+            ds.SamplesPerPixel = 1
+            ds.PhotometricInterpretation = "MONOCHROME2"
+            ds.BitsAllocated = 16
+            ds.BitsStored = 16
+            ds.HighBit = 15
+            ds.PixelRepresentation = 1
+
+            pffg = []
+            for k in range(3):
+                fg = Dataset()
+                pos_item = Dataset()
+                pos_item.ImagePositionPatient = [0.0, 0.0, float(k) * 1.5]
+                fg.PlanePositionSequence = Sequence([pos_item])
+                ori_item = Dataset()
+                ori_item.ImageOrientationPatient = list(AXIAL)
+                fg.PlaneOrientationSequence = Sequence([ori_item])
+                pm_item = Dataset()
+                pm_item.PixelSpacing = [0.5, 0.5]
+                fg.PixelMeasuresSequence = Sequence([pm_item])
+                pffg.append(fg)
+            ds.PerFrameFunctionalGroupsSequence = Sequence(pffg)
+            ds.PixelData = np.zeros((3, 4, 4), dtype=np.int16).tobytes()
+            buf = BytesIO()
+            pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+
+            slices, meta_out = _expand_multiframe_slices("enh.dcm", buf.getvalue(), 3, 64)
+            vol = build_volume(slices)
+            self.assertEqual(meta_out["z_spacing_source"], "per_frame_position")
+            self.assertTrue(meta_out["z_spacing_verified"])
+            self.assertAlmostEqual(vol.spacing_mm[0], 1.5, places=6)
+
+            # Frame-level PixelSpacing mismatch -> rejected by build_volume
+            ds.PerFrameFunctionalGroupsSequence[1].PixelMeasuresSequence[0].PixelSpacing = [0.9, 0.9]
+            buf_bad_ps = BytesIO()
+            pydicom.dcmwrite(buf_bad_ps, ds, enforce_file_format=True)
+            slices_bad_ps, _ = _expand_multiframe_slices("enh_bad_ps.dcm", buf_bad_ps.getvalue(), 3, 64)
+            with self.assertRaises(DicomInvalidValueError):
+                build_volume(slices_bad_ps)
+
+            # Frame-level PlaneOrientationSequence mismatch vs top-level -> rejected
+            ds.PerFrameFunctionalGroupsSequence[1].PixelMeasuresSequence[0].PixelSpacing = [0.5, 0.5]
+            ds.ImageOrientationPatient = [0.0, 1.0, 0.0, 0.0, 0.0, -1.0]
+            buf_bad_ori = BytesIO()
+            pydicom.dcmwrite(buf_bad_ori, ds, enforce_file_format=True)
+            with self.assertRaises(DicomInvalidValueError):
+                _expand_multiframe_slices("enh_bad_ori.dcm", buf_bad_ori.getvalue(), 3, 64)
 
 
 class ApiMainBranchTests(unittest.TestCase):

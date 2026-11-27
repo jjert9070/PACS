@@ -73,7 +73,12 @@ from review_store import load_review, save_review
 from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
 from series_store import Series, list_study_series, save_series
 from viewer import MAX_FILE_BYTES
-from vtk_handoff import load_series_volume, load_series_vtk_bundle, slice_to_2d_fallback
+from vtk_handoff import (
+    load_series_volume,
+    load_series_volume_with_meta,
+    load_series_vtk_bundle,
+    slice_to_2d_fallback,
+)
 
 
 def _execute_b_algorithm(image, algorithm_id: str, parameters: dict):
@@ -667,7 +672,7 @@ def create_app(
     ) -> dict:
         try:
             selected = StudyIdentity(study_id, PatientIdentity(body.issuer, body.patient_id))
-            vol, _ = load_series_volume(
+            vol, _, z_meta = load_series_volume_with_meta(
                 cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
             )
             if body.mode == "orthogonal":
@@ -678,9 +683,11 @@ def create_app(
                 if None in (body.center_mm, body.normal, body.up, body.size, body.step_mm):
                     raise ValueError("사선 단면(oblique)에는 center_mm, normal, up, size, step_mm가 필요합니다.")
                 sl = oblique_slice(vol, body.center_mm, body.normal, body.up, body.size, body.step_mm)
-            return slice_to_2d_fallback(
+            payload = slice_to_2d_fallback(
                 sl, center=body.window_center, width=body.window_width, inverted=body.inverted,
             )
+            payload["derivation"].update(z_meta)
+            return payload
         except Exception as error:
             raise _http_from_error(error) from None
 
