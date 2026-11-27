@@ -836,6 +836,54 @@ export function VolumeView({
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
         </button>
+        {renderMode === "volume" && showCrop && bounds && (
+          <div
+            className="clip-controls-bar"
+            aria-label="3D 클리핑 박스"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+          >
+            {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
+              <label
+                key={axisLabel}
+                className="preset-pill"
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                Crop {axisLabel}
+                <input
+                  aria-label={`3D 클리핑 ${axisLabel}`}
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.01}
+                  value={clipRatio[axis]}
+                  style={{ width: 58 }}
+                  onChange={(e) => {
+                    const r = Number(e.target.value);
+                    const pl = clipPlanesRef.current[axis];
+                    const v3 = views.current[3];
+                    if (pl && v3?.rw) {
+                      const origin = [
+                        (bounds[0][0] + bounds[0][1]) / 2,
+                        (bounds[1][0] + bounds[1][1]) / 2,
+                        (bounds[2][0] + bounds[2][1]) / 2,
+                      ];
+                      origin[axis] =
+                        bounds[axis][0] +
+                        (bounds[axis][1] - bounds[axis][0]) * r;
+                      pl.setOrigin(origin);
+                      v3.rw.getRenderWindow().render();
+                    }
+                    setClipRatio((old) => {
+                      const next: [number, number, number] = [...old];
+                      next[axis] = r;
+                      return next;
+                    });
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           className={scissorsActive ? "preset-pill active" : "preset-pill"}
@@ -1382,45 +1430,6 @@ export function VolumeView({
                     );
                   }}
                 />
-              )}
-              {i === 3 && renderMode === "volume" && showCrop && bounds && (
-                <div className="clip-controls" aria-label="3D 클리핑 박스">
-                  {(["X", "Y", "Z"] as const).map((axisLabel, axis) => (
-                    <label key={axisLabel}>
-                      Crop {axisLabel}
-                      <input
-                        aria-label={`3D 클리핑 ${axisLabel}`}
-                        type="range"
-                        min={0.05}
-                        max={1}
-                        step={0.01}
-                        value={clipRatio[axis]}
-                        onChange={(e) => {
-                          const r = Number(e.target.value);
-                          const pl = clipPlanesRef.current[axis];
-                          const v3 = views.current[3];
-                          if (pl && v3?.rw) {
-                            const origin = [
-                              (bounds[0][0] + bounds[0][1]) / 2,
-                              (bounds[1][0] + bounds[1][1]) / 2,
-                              (bounds[2][0] + bounds[2][1]) / 2,
-                            ];
-                            origin[axis] =
-                              bounds[axis][0] +
-                              (bounds[axis][1] - bounds[axis][0]) * r;
-                            pl.setOrigin(origin);
-                            v3.rw.getRenderWindow().render();
-                          }
-                          setClipRatio((old) => {
-                            const next: [number, number, number] = [...old];
-                            next[axis] = r;
-                            return next;
-                          });
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
               )}
             </div>
           ))}
