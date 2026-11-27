@@ -83,20 +83,29 @@ export async function captureElementSnapshot(
     }
   }
 
-  // 2) Draw fallback <img> elements if present
+  // 2) Draw fallback <img> elements if present (preserving object-fit: contain aspect ratio)
   const imgs = Array.from(container.querySelectorAll("img"));
   for (const img of imgs) {
     if (!img.complete || img.naturalWidth === 0) continue;
     const iRect = img.getBoundingClientRect();
     if (iRect.width <= 0 || iRect.height <= 0) continue;
-    try {
-      ctx.drawImage(
-        img,
-        iRect.left - rect.left,
-        iRect.top - rect.top,
-        iRect.width,
-        iRect.height,
+    let dx = iRect.left - rect.left;
+    let dy = iRect.top - rect.top;
+    let dw = iRect.width;
+    let dh = iRect.height;
+    const fit = window.getComputedStyle(img).objectFit;
+    if (fit === "contain" && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const scale = Math.min(
+        iRect.width / img.naturalWidth,
+        iRect.height / img.naturalHeight,
       );
+      dw = img.naturalWidth * scale;
+      dh = img.naturalHeight * scale;
+      dx += (iRect.width - dw) / 2;
+      dy += (iRect.height - dh) / 2;
+    }
+    try {
+      ctx.drawImage(img, dx, dy, dw, dh);
     } catch {
       /* Ignore tainted images */
     }

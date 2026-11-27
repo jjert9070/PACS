@@ -2146,19 +2146,58 @@ export function Viewport({
         : "#f59e0b";
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
+    const [colMm, rowMm] = getVerifiedSpacing();
+    const savedLabel =
+      "measurement" in annotation && annotation.measurement
+        ? annotation.measurement.physical_value !== null &&
+          annotation.measurement.physical_unit
+          ? `${annotation.measurement.physical_value.toFixed(1)} ${annotation.measurement.physical_unit}`
+          : `${annotation.measurement.pixel_value.toFixed(1)} ${annotation.measurement.pixel_unit}`
+        : null;
     if (annotation.kind === "line") {
       const pts = annotation.points!.map(convert);
+      const rawA = annotation.points![0];
+      const rawB = annotation.points![1];
+      const dx = rawB[0] - rawA[0];
+      const dy = rawB[1] - rawA[1];
+      const livePx = Math.hypot(dx, dy);
+      const liveMm =
+        colMm !== null && rowMm !== null
+          ? Math.hypot(dx * colMm, dy * rowMm)
+          : null;
+      const lineLabel =
+        savedLabel ??
+        (liveMm !== null ? `${liveMm.toFixed(1)} mm` : `${livePx.toFixed(1)} px`);
+      const midX = (pts[0][0] + pts[1][0]) / 2;
+      const topY = Math.min(pts[0][1], pts[1][1]) - 8;
       return (
-        <line
-          key={key}
-          x1={pts[0][0]}
-          y1={pts[0][1]}
-          x2={pts[1][0]}
-          y2={pts[1][1]}
-          stroke={color}
-          strokeWidth={2}
-          vectorEffect="non-scaling-stroke"
-        />
+        <g key={key}>
+          <line
+            x1={pts[0][0]}
+            y1={pts[0][1]}
+            x2={pts[1][0]}
+            y2={pts[1][1]}
+            stroke={color}
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+          {livePx > 0.5 && (
+            <text
+              x={midX}
+              y={topY}
+              textAnchor="middle"
+              fill={color}
+              stroke="#020617"
+              strokeWidth={3}
+              paintOrder="stroke"
+              fontSize={12}
+              fontWeight={700}
+              pointerEvents="none"
+            >
+              {lineLabel}
+            </text>
+          )}
+        </g>
       );
     }
     const b = annotation.bounds!;
@@ -2168,18 +2207,41 @@ export function Viewport({
       [b[2] - 1, b[3] - 1],
       [b[0], b[3] - 1],
     ];
+    const screenCorners = corners.map(convert);
+    const liveW = Math.max(0, b[2] - b[0]);
+    const liveH = Math.max(0, b[3] - b[1]);
+    const rectLabel =
+      savedLabel ??
+      (colMm !== null && rowMm !== null
+        ? `${(liveW * colMm * liveH * rowMm).toFixed(1)} mm²`
+        : `${Math.round(liveW * liveH)} px²`);
+    const labelX = Math.min(...screenCorners.map((p) => p[0]));
+    const labelY = Math.min(...screenCorners.map((p) => p[1])) - 6;
     return (
-      <polygon
-        key={key}
-        points={corners
-          .map(convert)
-          .map((p) => p.join(","))
-          .join(" ")}
-        stroke={color}
-        fill="none"
-        strokeWidth={2}
-        vectorEffect="non-scaling-stroke"
-      />
+      <g key={key}>
+        <polygon
+          points={screenCorners.map((p) => p.join(",")).join(" ")}
+          stroke={color}
+          fill="none"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+        />
+        {liveW > 0 && liveH > 0 && (
+          <text
+            x={labelX}
+            y={labelY}
+            fill={color}
+            stroke="#020617"
+            strokeWidth={3}
+            paintOrder="stroke"
+            fontSize={12}
+            fontWeight={700}
+            pointerEvents="none"
+          >
+            {rectLabel}
+          </text>
+        )}
+      </g>
     );
   };
   const renderDrawing = (rawD: DrawingOverlay, key: string) => {
@@ -2994,16 +3056,52 @@ export function Viewport({
                   fit.center[1],
                 ]);
                 const rC = Math.max(1, Math.hypot(e[0] - c[0], e[1] - c[1]));
+                const hoverC = convert(circle3Hover);
+                const [colMm, rowMm] = getVerifiedSpacing();
+                const rMm =
+                  colMm !== null && rowMm !== null
+                    ? Math.round(fit.radiusPx * ((colMm + rowMm) / 2) * 10) / 10
+                    : null;
+                const liveRadiusText =
+                  rMm !== null
+                    ? `R ${rMm.toFixed(1)} mm (D ${(rMm * 2).toFixed(1)} mm)`
+                    : `R ${fit.radiusPx.toFixed(1)} px`;
                 return (
-                  <circle
-                    cx={c[0]}
-                    cy={c[1]}
-                    r={rC}
-                    fill="none"
-                    stroke={drawColor}
-                    strokeWidth={1.8}
-                    strokeDasharray="4 3"
-                  />
+                  <>
+                    <circle
+                      cx={c[0]}
+                      cy={c[1]}
+                      r={rC}
+                      fill="none"
+                      stroke={drawColor}
+                      strokeWidth={1.8}
+                      strokeDasharray="4 3"
+                    />
+                    <line
+                      x1={c[0]}
+                      y1={c[1]}
+                      x2={hoverC[0]}
+                      y2={hoverC[1]}
+                      stroke={drawColor}
+                      strokeWidth={1.2}
+                      strokeDasharray="3 3"
+                      opacity={0.85}
+                    />
+                    <text
+                      x={c[0]}
+                      y={c[1] - rC - 8}
+                      textAnchor="middle"
+                      fill={drawColor}
+                      stroke="#020617"
+                      strokeWidth={3}
+                      paintOrder="stroke"
+                      fontSize={12}
+                      fontWeight={700}
+                      pointerEvents="none"
+                    >
+                      {liveRadiusText}
+                    </text>
+                  </>
                 );
               })()}
           </g>
