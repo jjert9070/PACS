@@ -210,34 +210,160 @@ def slice_to_2d_fallback(
     }
 
 
-def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> list:
+def _finite_real_list(value, expected_len: int) -> list[float] | None:
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)):
+        return None
+    try:
+        items = list(value)
+    except TypeError:
+        return None
+    if len(items) != expected_len:
+        return None
+    result: list[float] = []
+    for item in items:
+        try:
+            fval = float(item)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(fval):
+            return None
+        result.append(fval)
+    return result
+
+
+def _extract_enhanced_multiframe_geometry(raw: bytes, frame_count: int) -> dict:
+    """Extract Enhanced DICOM Per-Frame / Shared Functional Groups geometry when present."""
+    import pydicom
+
+    info: dict = {
+        "per_frame_positions": None,
+        "shared_orientation": None,
+        "shared_pixel_spacing": None,
+        "shared_spacing_between_slices": None,
+        "shared_slice_thickness": None,
+    }
+    try:
+        ds = pydicom.dcmread(BytesIO(raw), stop_before_pixels=True)
+    except Exception:
+        return info
+
+    per_frame = getattr(ds, "PerFrameFunctionalGroupsSequence", None)
+    if per_frame is not None and len(per_frame) == frame_count:
+        positions: list[list[float]] = []
+        for fg in per_frame:
+            plane_pos_seq = getattr(fg, "PlanePositionSequence", None)
+            if not plane_pos_seq:
+                positions = []
+                break
+            ipp = _finite_real_list(getattr(plane_pos_seq[0], "ImagePositionPatient", None), 3)
+            if ipp is None:
+                positions = []
+                break
+            positions.append(ipp)
+        if len(positions) == frame_count:
+            info["per_frame_positions"] = positions
+
+    shared = getattr(ds, "SharedFunctionalGroupsSequence", None)
+    if shared:
+        s0 = shared[0]
+        ori_seq = getattr(s0, "PlaneOrientationSequence", None)
+        if ori_seq:
+            info["shared_orientation"] = _finite_real_list(
+                getattr(ori_seq[0], "ImageOrientationPatient", None), 6,
+            )
+        pm_seq = getattr(s0, "PixelMeasuresSequence", None)
+        if pm_seq:
+            pm = pm_seq[0]
+            info["shared_pixel_spacing"] = _finite_real_list(getattr(pm, "PixelSpacing", None), 2)
+            sbs = getattr(pm, "SpacingBetweenSlices", None)
+            if sbs is not None:
+                try:
+                    fval = float(sbs)
+                    if math.isfinite(fval):
+                        info["shared_spacing_between_slices"] = fval
+                except (TypeError, ValueError):
+                    pass
+            st = getattr(pm, "SliceThickness", None)
+            if st is not None:
+                try:
+                    fval = float(st)
+                    if math.isfinite(fval):
+                        info["shared_slice_thickness"] = fval
+                except (TypeError, ValueError):
+                    pass
+
+    return info
+
+
+def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> tuple[list, dict]:
     from dicom_input import DicomInvalidValueError, read_dicom_frame
 
     if frame_count > max_slices:
         raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
     frames = [read_dicom_frame(name, raw, k) for k in range(frame_count)]
+    enhanced = _extract_enhanced_multiframe_geometry(raw, frame_count)
     base_geom = frames[0].plane_geometry or {}
+    ori = base_geom.get("image_orientation_patient") or enhanced["shared_orientation"]
+    pixel_spacing = base_geom.get("pixel_spacing") or enhanced["shared_pixel_spacing"]
+
+    per_frame_positions = enhanced["per_frame_positions"]
+    if per_frame_positions is not None:
+        if ori is None:
+            raise DicomInvalidValueError(
+                "다중 프레임 볼륨 재구성에 필요한 방향(ImageOrientationPatient)이 없습니다."
+            )
+        expanded = []
+        for k, item in enumerate(frames):
+            geom = deepcopy(item.plane_geometry or {})
+            geom["image_position_patient"] = per_frame_positions[k]
+            if geom.get("image_orientation_patient") is None:
+                geom["image_orientation_patient"] = list(ori)
+            if geom.get("pixel_spacing") is None and pixel_spacing is not None:
+                geom["pixel_spacing"] = list(pixel_spacing)
+            expanded.append(replace(item, plane_geometry=geom))
+        return expanded, {"z_spacing_source": "per_frame_position", "z_spacing_verified": True}
+
     pos = base_geom.get("image_position_patient")
-    ori = base_geom.get("image_orientation_patient")
-    dz = base_geom.get("spacing_between_slices") or base_geom.get("slice_thickness")
-    if pos is None or ori is None or not _is_finite_real(dz) or float(dz) <= 0:
+    sbs = base_geom.get("spacing_between_slices")
+    if not (_is_finite_real(sbs) and float(sbs) > 0):
+        sbs = enhanced["shared_spacing_between_slices"]
+    st = base_geom.get("slice_thickness")
+    if not (_is_finite_real(st) and float(st) > 0):
+        st = enhanced["shared_slice_thickness"]
+
+    if _is_finite_real(sbs) and float(sbs) > 0:
+        dz = float(sbs)
+        z_meta = {"z_spacing_source": "spacing_between_slices", "z_spacing_verified": True}
+    elif _is_finite_real(st) and float(st) > 0:
+        dz = float(st)
+        z_meta = {"z_spacing_source": "slice_thickness_fallback", "z_spacing_verified": False}
+    else:
+        dz = None
+        z_meta = {}
+
+    if pos is None or ori is None or dz is None:
         raise DicomInvalidValueError(
-            "다중 프레임 볼륨 재구성에 필요한 위치/방향 또는 슬라이스 간격(SpacingBetweenSlices/SliceThickness)이 없습니다."
+            "다중 프레임 볼륨 재구성에 필요한 위치/방향 또는 슬라이스 간격(PerFrameFunctionalGroups/SpacingBetweenSlices/SliceThickness)이 없습니다."
         )
     row_dir = np.asarray(ori[:3], dtype=np.float64)
     col_dir = np.asarray(ori[3:], dtype=np.float64)
     normal = np.cross(row_dir, col_dir)
     base_pos = np.asarray(pos, dtype=np.float64)
-    step = float(dz)
     expanded = []
     for k, item in enumerate(frames):
         geom = deepcopy(item.plane_geometry or {})
-        geom["image_position_patient"] = [float(v) for v in (base_pos + k * step * normal)]
+        geom["image_position_patient"] = [float(v) for v in (base_pos + k * dz * normal)]
+        if geom.get("image_orientation_patient") is None:
+            geom["image_orientation_patient"] = list(ori)
+        if geom.get("pixel_spacing") is None and pixel_spacing is not None:
+            geom["pixel_spacing"] = list(pixel_spacing)
         expanded.append(replace(item, plane_geometry=geom))
-    return expanded
+    return expanded, z_meta
 
 
-def load_series_volume(
+def _load_series_volume_with_meta(
     project_id: str,
     session,
     root: Path,
@@ -245,8 +371,8 @@ def load_series_volume(
     series_uid: str,
     *,
     max_slices: int = MAX_SERIES_SLICES,
-) -> tuple[Volume, int]:
-    """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume."""
+) -> tuple[Volume, int, dict]:
+    """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume with Z-spacing metadata."""
     from dicom_input import read_dicom, storage_metadata, storage_metadata_multiframe
     from dicom_instance_store import list_series_instances, open_dicom_original
     from mpr_volume import build_volume
@@ -280,13 +406,13 @@ def load_series_volume(
             inst.metadata.sop_uid,
             storage_metadata_multiframe,
         )
-        slices = _expand_multiframe_slices(
+        slices, z_meta = _expand_multiframe_slices(
             inst.metadata.sop_uid + ".dcm",
             raw,
             int(inst.metadata.frame_count),
             max_slices,
         )
-        return build_volume(slices), len(slices)
+        return build_volume(slices), len(slices), z_meta
 
     def _load_one(inst):
         raw = open_dicom_original(
@@ -301,7 +427,23 @@ def load_series_volume(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             slices = list(pool.map(_load_one, instances))
 
-    return build_volume(slices), len(slices)
+    return build_volume(slices), len(slices), {"z_spacing_source": "slice_positions", "z_spacing_verified": True}
+
+
+def load_series_volume(
+    project_id: str,
+    session,
+    root: Path,
+    selected,
+    series_uid: str,
+    *,
+    max_slices: int = MAX_SERIES_SLICES,
+) -> tuple[Volume, int]:
+    """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume."""
+    volume, slice_count, _ = _load_series_volume_with_meta(
+        project_id, session, root, selected, series_uid, max_slices=max_slices,
+    )
+    return volume, slice_count
 
 
 def load_series_vtk_bundle(
@@ -322,13 +464,15 @@ def load_series_vtk_bundle(
     if threshold is not None and not _is_finite_real(threshold):
         raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
 
-    volume, slice_count = load_series_volume(
+    volume, slice_count, z_meta = _load_series_volume_with_meta(
         project_id, session, root, selected, series_uid, max_slices=max_slices,
     )
     image_data = volume_to_vtk_image_data(volume, dtype=dtype, include_scalars=include_scalars)
+    image_data["derivation"].update(z_meta)
     surface_payload = None
     if threshold is not None:
         surface_payload = surface_points_to_vtk_polydata(surface_points(volume, float(threshold)))
+        surface_payload["derivation"].update(z_meta)
     return {
         "series_uid": volume.series_uid,
         "slice_count": slice_count,

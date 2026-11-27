@@ -380,6 +380,101 @@ class BCThirdRoundIntegrationTests(unittest.TestCase):
         png_bytes = base64.b64decode(fb["png_b64"])
         self.assertTrue(png_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
 
+    def _make_multiframe_bytes(
+        self,
+        *,
+        frames: int = 3,
+        spacing_between_slices: float | None = None,
+        slice_thickness: float | None = None,
+        per_frame_z: list[float] | None = None,
+    ) -> bytes:
+        from io import BytesIO
+        import pydicom
+        from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
+        from pydicom.sequence import Sequence
+        from pydicom.uid import ExplicitVRLittleEndian, CTImageStorage, generate_uid
+
+        meta = FileMetaDataset()
+        meta.MediaStorageSOPClassUID = CTImageStorage
+        meta.MediaStorageSOPInstanceUID = generate_uid()
+        meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        meta.ImplementationClassUID = generate_uid()
+
+        ds = FileDataset("mf.dcm", {}, file_meta=meta, preamble=b"\0" * 128)
+        ds.SOPClassUID = CTImageStorage
+        ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+        ds.StudyInstanceUID = generate_uid()
+        ds.SeriesInstanceUID = generate_uid()
+        ds.FrameOfReferenceUID = generate_uid()
+        ds.Modality = "CT"
+        ds.PatientID = "MF-TEST-01"
+        ds.IssuerOfPatientID = "TEST-HOSP"
+        ds.PatientName = "TEST^MF"
+        ds.Rows = 4
+        ds.Columns = 4
+        ds.NumberOfFrames = str(frames)
+        ds.SamplesPerPixel = 1
+        ds.PhotometricInterpretation = "MONOCHROME2"
+        ds.BitsAllocated = 16
+        ds.BitsStored = 16
+        ds.HighBit = 15
+        ds.PixelRepresentation = 1
+        ds.PixelSpacing = [0.5, 0.5]
+        ds.ImageOrientationPatient = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        if per_frame_z is not None:
+            pffg = []
+            for z in per_frame_z:
+                pos_item = Dataset()
+                pos_item.ImagePositionPatient = [0.0, 0.0, float(z)]
+                fg = Dataset()
+                fg.PlanePositionSequence = Sequence([pos_item])
+                pffg.append(fg)
+            ds.PerFrameFunctionalGroupsSequence = Sequence(pffg)
+        else:
+            ds.ImagePositionPatient = [0.0, 0.0, 10.0]
+        if spacing_between_slices is not None:
+            ds.SpacingBetweenSlices = spacing_between_slices
+        if slice_thickness is not None:
+            ds.SliceThickness = slice_thickness
+        arr = np.zeros((frames, 4, 4), dtype=np.int16)
+        for k in range(frames):
+            arr[k, 1, 1] = 100 + k * 50
+        ds.PixelData = arr.tobytes()
+        buf = BytesIO()
+        pydicom.dcmwrite(buf, ds, enforce_file_format=True)
+        return buf.getvalue()
+
+    def test_multiframe_z_spacing_priority_and_verification_flags(self):
+        from vtk_handoff import _expand_multiframe_slices
+
+        # 1. PerFrameFunctionalGroupsSequence takes priority over SliceThickness
+        raw_pffg = self._make_multiframe_bytes(
+            frames=3, slice_thickness=5.0, per_frame_z=[10.0, 11.5, 13.0],
+        )
+        slices_pffg, meta_pffg = _expand_multiframe_slices("pffg.dcm", raw_pffg, 3, 64)
+        vol_pffg = build_volume(slices_pffg)
+        self.assertEqual(meta_pffg["z_spacing_source"], "per_frame_position")
+        self.assertTrue(meta_pffg["z_spacing_verified"])
+        self.assertAlmostEqual(vol_pffg.spacing_mm[0], 1.5, places=6)
+
+        # 2. SpacingBetweenSlices takes priority over SliceThickness
+        raw_sbs = self._make_multiframe_bytes(
+            frames=3, spacing_between_slices=2.5, slice_thickness=5.0,
+        )
+        slices_sbs, meta_sbs = _expand_multiframe_slices("sbs.dcm", raw_sbs, 3, 64)
+        vol_sbs = build_volume(slices_sbs)
+        self.assertEqual(meta_sbs["z_spacing_source"], "spacing_between_slices")
+        self.assertTrue(meta_sbs["z_spacing_verified"])
+        self.assertAlmostEqual(vol_sbs.spacing_mm[0], 2.5, places=6)
+
+        # 3. SliceThickness fallback is explicitly flagged as unverified
+        raw_st = self._make_multiframe_bytes(frames=3, slice_thickness=3.0)
+        slices_st, meta_st = _expand_multiframe_slices("st.dcm", raw_st, 3, 64)
+        vol_st = build_volume(slices_st)
+        self.assertEqual(meta_st["z_spacing_source"], "slice_thickness_fallback")
+        self.assertFalse(meta_st["z_spacing_verified"])
+        self.assertAlmostEqual(vol_st.spacing_mm[0], 3.0, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()
