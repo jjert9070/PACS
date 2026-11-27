@@ -16,13 +16,17 @@ export async function captureElementSnapshot(
   const rect = container.getBoundingClientRect();
   const width = Math.max(1, Math.round(rect.width));
   const height = Math.max(1, Math.round(rect.height));
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const minTargetDim = 1280;
+  const adaptiveScale = Math.max(1, minTargetDim / Math.max(width, height));
+  const dpr = Math.max(2, Math.min(4, (window.devicePixelRatio || 1) * adaptiveScale));
   const out = document.createElement("canvas");
   out.width = Math.round(width * dpr);
   out.height = Math.round(height * dpr);
   const ctx = out.getContext("2d");
   if (!ctx) return false;
   ctx.scale(dpr, dpr);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, width, height);
 
@@ -119,8 +123,14 @@ export async function captureElementSnapshot(
     if (sRect.width <= 0 || sRect.height <= 0) continue;
     const clone = svg.cloneNode(true) as SVGSVGElement;
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    clone.setAttribute("width", String(Math.round(sRect.width)));
-    clone.setAttribute("height", String(Math.round(sRect.height)));
+    if (!clone.hasAttribute("viewBox")) {
+      clone.setAttribute(
+        "viewBox",
+        `0 0 ${Math.round(sRect.width)} ${Math.round(sRect.height)}`,
+      );
+    }
+    clone.setAttribute("width", String(Math.round(sRect.width * dpr)));
+    clone.setAttribute("height", String(Math.round(sRect.height * dpr)));
     const xml = serializer.serializeToString(clone);
     const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);

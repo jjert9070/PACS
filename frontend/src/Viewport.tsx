@@ -69,6 +69,26 @@ async function cornerstone(progress: (text: string) => void) {
 
 export type MouseProfile = "pacs" | "ohif_slicer" | "sectra_radiant";
 
+function hexToRgba(color: string, alpha: number): string {
+  if (!color || typeof color !== "string") return `rgba(244, 63, 94, ${alpha})`;
+  if (color.startsWith("#")) {
+    const h = color.slice(1);
+    if (h.length === 3) {
+      const r = parseInt(h[0] + h[0], 16);
+      const g = parseInt(h[1] + h[1], 16);
+      const b = parseInt(h[2] + h[2], 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+    if (h.length === 6) {
+      const r = parseInt(h.slice(0, 2), 16);
+      const g = parseInt(h.slice(2, 4), 16);
+      const b = parseInt(h.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+  }
+  return color;
+}
+
 export const DRAW_COLOR_PRESETS = [
   { color: "#f43f5e", label: "빨강 (병변/주의)" },
   { color: "#fde047", label: "노랑 (일반/메모)" },
@@ -222,6 +242,13 @@ export function Viewport({
   }>({ key: "", url: "" }),
     [fallbackAttempt, setFallbackAttempt] = useState(0),
     [draw, setDraw] = useState<{ a: Point; b: Point } | null>(null),
+    [pendingMeasure, setPendingMeasure] = useState<{
+      kind: "line" | "rectangle";
+      points?: Point[];
+      bounds?: [number, number, number, number];
+      label: string;
+      timestamp: number;
+    } | null>(null),
     [penDraft, setPenDraft] = useState<Point[] | null>(null),
     [freehandDraft, setFreehandDraft] = useState<Point[] | null>(null),
     [polyDraft, setPolyDraft] = useState<Point[]>([]),
@@ -309,6 +336,7 @@ export function Viewport({
       : "";
   const [processedFailed, setProcessedFailed] = useState(false);
   const [decodedImageUrl, setDecodedImageUrl] = useState("");
+  const lastValidFallbackUrl = useRef("");
   useEffect(() => setProcessedFailed(false), [processedUrl]);
   const frameKey = JSON.stringify(frame.ref),
     fallbackKey = JSON.stringify([
@@ -318,11 +346,15 @@ export function Viewport({
       view.invert,
     ]);
   const currentServerFrame = fallback.key === fallbackKey ? fallback : null;
+  const hasDecodedSameFrame =
+    !processed &&
+    decodedImageUrl !== "" &&
+    lastValidFallbackUrl.current === frameKey;
   const visibleFallbackUrl = processed
     ? processedFailed
       ? ""
       : processedUrl
-    : (currentServerFrame?.url ?? "");
+    : (currentServerFrame?.url || (hasDecodedSameFrame ? decodedImageUrl : ""));
   const fallbackError =
     !processed && status === "fallback" ? currentServerFrame?.error : undefined;
   const gpuFrameReady =
@@ -330,7 +362,7 @@ export function Viewport({
   const serverFrameReady =
     status === "fallback" &&
     visibleFallbackUrl !== "" &&
-    decodedImageUrl === visibleFallbackUrl;
+    (decodedImageUrl === visibleFallbackUrl || hasDecodedSameFrame);
   const frameReady = gpuFrameReady || serverFrameReady;
   const waitingForImage =
     !frameReady &&
@@ -338,10 +370,21 @@ export function Viewport({
     (!processed || (processedUrl && !processedFailed));
   const bump = () => setPaint((n) => n + 1);
   useEffect(() => {
-    if (!wrapper.current) return;
+    setPendingMeasure(null);
+  }, [frame.annotations]);
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el) return;
     const observer = new ResizeObserver(bump);
-    observer.observe(wrapper.current);
-    return () => observer.disconnect();
+    observer.observe(el);
+    const blockPageScrollOnWheel = (e: WheelEvent) => {
+      e.preventDefault();
+    };
+    el.addEventListener("wheel", blockPageScrollOnWheel, { passive: false });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("wheel", blockPageScrollOnWheel);
+    };
   }, []);
 
   useEffect(() => {
@@ -1909,6 +1952,39 @@ export function Viewport({
     if (!point) return;
     if (["line", "rectangle", "profile"].includes(g.tool)) {
       try {
+        if (g.tool === "line" || g.tool === "rectangle") {
+          const dx = point[0] - g.start[0];
+          const dy = point[1] - g.start[1];
+          const [colMm, rowMm] = getVerifiedSpacing();
+          let optLabel = "";
+          if (g.tool === "line") {
+            const livePx = Math.hypot(dx, dy);
+            const liveMm =
+              colMm !== null && rowMm !== null
+                ? Math.hypot(dx * colMm, dy * rowMm)
+                : null;
+            optLabel = liveMm !== null ? `${liveMm.toFixed(1)} mm` : `${livePx.toFixed(1)} px`;
+          } else {
+            const liveW = Math.abs(dx);
+            const liveH = Math.abs(dy);
+            optLabel =
+              colMm !== null && rowMm !== null
+                ? `${(liveW * colMm * liveH * rowMm).toFixed(1)} mm²`
+                : `${Math.round(liveW * liveH)} px²`;
+          }
+          setPendingMeasure({
+            kind: g.tool,
+            points: [g.start, point],
+            bounds: [
+              Math.min(g.start[0], point[0]),
+              Math.min(g.start[1], point[1]),
+              Math.max(g.start[0], point[0]) + 1,
+              Math.max(g.start[1], point[1]) + 1,
+            ],
+            label: optLabel,
+            timestamp: Date.now(),
+          });
+        }
         onGeometry(
           geometryFor(
             g.tool as "line" | "rectangle" | "profile",
@@ -2150,12 +2226,17 @@ export function Viewport({
       }
     }
   }
+  const toScreenPx = (px: number) => {
+    if (status === "ready" && !processed) return px;
+    const currentScale = Math.max(0.0001, fallbackScale * Math.abs(view.zoom));
+    return px / currentScale;
+  };
   const renderAnnotation = (
     annotation:
       | Annotation
       | {
           kind: "line" | "rectangle";
-          points?: [Point, Point];
+          points?: [Point, Point] | Point[];
           bounds?: number[];
         },
     key: string,
@@ -2176,6 +2257,9 @@ export function Viewport({
           ? `${annotation.measurement.physical_value.toFixed(1)} ${annotation.measurement.physical_unit}`
           : `${annotation.measurement.pixel_value.toFixed(1)} ${annotation.measurement.pixel_unit}`
         : null;
+    const strokeW = toScreenPx(2);
+    const textStrokeW = toScreenPx(3);
+    const fontSize = toScreenPx(12);
     if (annotation.kind === "line") {
       const pts = annotation.points!.map(convert);
       const rawA = annotation.points![0];
@@ -2191,7 +2275,7 @@ export function Viewport({
         savedLabel ??
         (liveMm !== null ? `${liveMm.toFixed(1)} mm` : `${livePx.toFixed(1)} px`);
       const midX = (pts[0][0] + pts[1][0]) / 2;
-      const topY = Math.min(pts[0][1], pts[1][1]) - 8;
+      const topY = Math.min(pts[0][1], pts[1][1]) - toScreenPx(8);
       return (
         <g key={key}>
           <line
@@ -2200,7 +2284,7 @@ export function Viewport({
             x2={pts[1][0]}
             y2={pts[1][1]}
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={strokeW}
             vectorEffect="non-scaling-stroke"
           />
           {livePx > 0.5 && (
@@ -2210,9 +2294,9 @@ export function Viewport({
               textAnchor="middle"
               fill={color}
               stroke="#020617"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
               paintOrder="stroke"
-              fontSize={12}
+              fontSize={fontSize}
               fontWeight={700}
               pointerEvents="none"
             >
@@ -2238,14 +2322,14 @@ export function Viewport({
         ? `${(liveW * colMm * liveH * rowMm).toFixed(1)} mm²`
         : `${Math.round(liveW * liveH)} px²`);
     const labelX = Math.min(...screenCorners.map((p) => p[0]));
-    const labelY = Math.min(...screenCorners.map((p) => p[1])) - 6;
+    const labelY = Math.min(...screenCorners.map((p) => p[1])) - toScreenPx(6);
     return (
       <g key={key}>
         <polygon
           points={screenCorners.map((p) => p.join(",")).join(" ")}
           stroke={color}
           fill="none"
-          strokeWidth={2}
+          strokeWidth={strokeW}
           vectorEffect="non-scaling-stroke"
         />
         {liveW > 0 && liveH > 0 && (
@@ -2254,9 +2338,9 @@ export function Viewport({
             y={labelY}
             fill={color}
             stroke="#020617"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
             paintOrder="stroke"
-            fontSize={12}
+            fontSize={fontSize}
             fontWeight={700}
             pointerEvents="none"
           >
@@ -2273,8 +2357,11 @@ export function Viewport({
     const color = selected ? "#38bdf8" : d.color;
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
-    const labelFontSize =
-      status === "ready" && !processed ? 12 : Math.max(10, w / 40);
+    const labelFontSize = toScreenPx(12);
+    const strokeW = toScreenPx(2.2);
+    const textStrokeW = toScreenPx(3);
+    const handleR = toScreenPx(5);
+    const handleStrokeW = toScreenPx(2);
     const renderHandles = () => {
       if (!selected || multiSelected.length > 1) return null;
       const pts = drawingControlPoints(d);
@@ -2286,10 +2373,10 @@ export function Viewport({
             key={`${key}-h-${idx}`}
             cx={c[0]}
             cy={c[1]}
-            r={status === "ready" && !processed ? 5 : Math.max(3.5, w / 95)}
+            r={handleR}
             fill="#0b1220"
             stroke="#38bdf8"
-            strokeWidth={2}
+            strokeWidth={handleStrokeW}
           />
         );
       });
@@ -2342,28 +2429,28 @@ export function Viewport({
           />
           {areaLabel && (
             <text
-              x={c[0] + rx + 6}
-              y={c[1] - 2}
+              x={c[0] + rx + toScreenPx(6)}
+              y={c[1] - toScreenPx(2)}
               fill={color}
               fontSize={labelFontSize}
               fontWeight="700"
               paintOrder="stroke"
               stroke="#000000"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
             >
               {areaLabel}
             </text>
           )}
           {statLine && (
             <text
-              x={c[0] + rx + 6}
-              y={c[1] + labelFontSize + 1}
+              x={c[0] + rx + toScreenPx(6)}
+              y={c[1] + labelFontSize + toScreenPx(1)}
               fill={color}
-              fontSize={Math.max(10, labelFontSize - 1)}
+              fontSize={toScreenPx(11)}
               fontWeight="600"
               paintOrder="stroke"
               stroke="#000000"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
             >
               {statLine}
             </text>
@@ -2377,12 +2464,13 @@ export function Viewport({
         d.value !== null
           ? `${d.value} ${d.unit}`
           : `(${d.point[0]}, ${d.point[1]})`;
+      const arm = toScreenPx(7);
       return (
         <g key={key}>
           <line
-            x1={p[0] - 7}
+            x1={p[0] - arm}
             y1={p[1]}
-            x2={p[0] + 7}
+            x2={p[0] + arm}
             y2={p[1]}
             stroke={color}
             strokeWidth={1.8}
@@ -2390,9 +2478,9 @@ export function Viewport({
           />
           <line
             x1={p[0]}
-            y1={p[1] - 7}
+            y1={p[1] - arm}
             x2={p[0]}
-            y2={p[1] + 7}
+            y2={p[1] + arm}
             stroke={color}
             strokeWidth={1.8}
             vectorEffect="non-scaling-stroke"
@@ -2400,20 +2488,20 @@ export function Viewport({
           <circle
             cx={p[0]}
             cy={p[1]}
-            r={3}
+            r={toScreenPx(3)}
             fill={color}
             stroke="#000"
-            strokeWidth={1.2}
+            strokeWidth={toScreenPx(1.2)}
           />
           <text
-            x={p[0] + 9}
-            y={p[1] - 4}
+            x={p[0] + toScreenPx(9)}
+            y={p[1] - toScreenPx(4)}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {valText}
           </text>
@@ -2424,7 +2512,7 @@ export function Viewport({
     if (d.kind === "bidirectional") {
       const [l1, l2] = d.longAxis.map(convert);
       const [s1, s2] = d.shortAxis.map(convert);
-      const labelX = Math.max(l1[0], l2[0], s1[0], s2[0]) + 6;
+      const labelX = Math.max(l1[0], l2[0], s1[0], s2[0]) + toScreenPx(6);
       const labelY = (l1[1] + l2[1]) / 2;
       const dimText =
         d.longMm !== null && d.shortMm !== null
@@ -2459,7 +2547,7 @@ export function Viewport({
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {dimText}
           </text>
@@ -2480,33 +2568,33 @@ export function Viewport({
         <g key={key}>
           <polygon
             points={pts.map((p) => p.join(",")).join(" ")}
-            fill="rgba(56, 189, 248, 0.12)"
+            fill={hexToRgba(color, 0.12)}
             stroke={color}
             strokeWidth={2}
             vectorEffect="non-scaling-stroke"
           />
           <text
-            x={cx + 6}
-            y={cy - 2}
+            x={cx + toScreenPx(6)}
+            y={cy - toScreenPx(2)}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {areaText}
           </text>
           {statLine && (
             <text
-              x={cx + 6}
-              y={cy + labelFontSize + 1}
+              x={cx + toScreenPx(6)}
+              y={cy + labelFontSize + toScreenPx(1)}
               fill={color}
-              fontSize={Math.max(10, labelFontSize - 1)}
+              fontSize={toScreenPx(11)}
               fontWeight="600"
               paintOrder="stroke"
               stroke="#000000"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
             >
               {statLine}
             </text>
@@ -2531,17 +2619,17 @@ export function Viewport({
             vectorEffect="non-scaling-stroke"
           />
           {pts.map((p, i) => (
-            <circle key={`${key}-v-${i}`} cx={p[0]} cy={p[1]} r={2.5} fill={color} />
+            <circle key={`${key}-v-${i}`} cx={p[0]} cy={p[1]} r={toScreenPx(2.5)} fill={color} />
           ))}
           <text
-            x={last[0] + 8}
-            y={last[1] - 6}
+            x={last[0] + toScreenPx(8)}
+            y={last[1] - toScreenPx(6)}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {lenText}
           </text>
@@ -2555,17 +2643,17 @@ export function Viewport({
           <circle
             cx={p[0]}
             cy={p[1]}
-            r={status === "ready" && !processed ? 11 : Math.max(8, w / 42)}
+            r={toScreenPx(11)}
             fill="rgba(11, 18, 32, 0.88)"
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={toScreenPx(2)}
           />
           <text
             x={p[0]}
-            y={p[1] + 4}
+            y={p[1] + toScreenPx(4)}
             textAnchor="middle"
             fill={color}
-            fontSize={Math.max(10, labelFontSize - 1)}
+            fontSize={toScreenPx(11)}
             fontWeight="800"
           >
             {d.text}
@@ -2593,14 +2681,14 @@ export function Viewport({
             vectorEffect="non-scaling-stroke"
           />
           <text
-            x={midX + 6}
-            y={midY - 6}
+            x={midX + toScreenPx(6)}
+            y={midY - toScreenPx(6)}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {d.orientation === "horizontal" ? "H " : "V "}
             {text}
@@ -2617,6 +2705,7 @@ export function Viewport({
         d.radiusMm !== null
           ? `R ${d.radiusMm} mm (D ${Math.round(d.radiusMm * 20) / 10})`
           : `R ${d.radiusPx} px`;
+      const crossR = toScreenPx(5);
       return (
         <g key={key}>
           <circle
@@ -2629,30 +2718,32 @@ export function Viewport({
             vectorEffect="non-scaling-stroke"
           />
           <line
-            x1={c[0] - 5}
+            x1={c[0] - crossR}
             y1={c[1]}
-            x2={c[0] + 5}
+            x2={c[0] + crossR}
             y2={c[1]}
             stroke={color}
             strokeWidth={1.6}
+            vectorEffect="non-scaling-stroke"
           />
           <line
             x1={c[0]}
-            y1={c[1] - 5}
+            y1={c[1] - crossR}
             x2={c[0]}
-            y2={c[1] + 5}
+            y2={c[1] + crossR}
             stroke={color}
             strokeWidth={1.6}
+            vectorEffect="non-scaling-stroke"
           />
           <text
-            x={c[0] + rCanvas + 6}
+            x={c[0] + rCanvas + toScreenPx(6)}
             y={c[1]}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {text}
           </text>
@@ -2672,35 +2763,35 @@ export function Viewport({
         <g key={key}>
           <polygon
             points={pts.map((p) => p.join(",")).join(" ")}
-            fill="rgba(244, 63, 94, 0.16)"
+            fill={hexToRgba(color, 0.16)}
             stroke={color}
             strokeWidth={2}
             strokeDasharray="4 2"
             vectorEffect="non-scaling-stroke"
           />
-          <circle cx={seedPt[0]} cy={seedPt[1]} r={3} fill={color} />
+          <circle cx={seedPt[0]} cy={seedPt[1]} r={toScreenPx(3)} fill={color} />
           <text
-            x={seedPt[0] + 8}
-            y={seedPt[1] - 4}
+            x={seedPt[0] + toScreenPx(8)}
+            y={seedPt[1] - toScreenPx(4)}
             fill={color}
             fontSize={labelFontSize}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {areaText}
           </text>
           {statLine && (
             <text
-              x={seedPt[0] + 8}
+              x={seedPt[0] + toScreenPx(8)}
               y={seedPt[1] + labelFontSize}
               fill={color}
-              fontSize={Math.max(10, labelFontSize - 1)}
+              fontSize={toScreenPx(11)}
               fontWeight="600"
               paintOrder="stroke"
               stroke="#000"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
             >
               {statLine}
             </text>
@@ -2719,16 +2810,16 @@ export function Viewport({
             strokeWidth={2}
             vectorEffect="non-scaling-stroke"
           />
-          <circle cx={vertex[0]} cy={vertex[1]} r={3.5} fill={color} />
+          <circle cx={vertex[0]} cy={vertex[1]} r={toScreenPx(3.5)} fill={color} />
           <text
-            x={vertex[0] + 8}
-            y={vertex[1] - 8}
+            x={vertex[0] + toScreenPx(8)}
+            y={vertex[1] - toScreenPx(8)}
             fill={color}
-            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontSize={toScreenPx(13)}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             {d.degrees}° (참고)
           </text>
@@ -2739,7 +2830,7 @@ export function Viewport({
     if (d.kind === "arrow") {
       const [tail, tip] = d.points.map(convert);
       const ang = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);
-      const headLen = status === "ready" && !processed ? 12 : Math.max(8, w / 40);
+      const headLen = toScreenPx(12);
       const h1: Point = [
         tip[0] - headLen * Math.cos(ang - Math.PI / 6),
         tip[1] - headLen * Math.sin(ang - Math.PI / 6),
@@ -2768,14 +2859,14 @@ export function Viewport({
           />
           {displayLabel && (
             <text
-              x={tail[0] + 6}
-              y={tail[1] - 6}
+              x={tail[0] + toScreenPx(6)}
+              y={tail[1] - toScreenPx(6)}
               fill={color}
               fontSize={labelFontSize}
               fontWeight="700"
               paintOrder="stroke"
               stroke="#000"
-              strokeWidth={3}
+              strokeWidth={textStrokeW}
             >
               {displayLabel}
             </text>
@@ -2812,11 +2903,11 @@ export function Viewport({
             x={midX}
             y={midY}
             fill={color}
-            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontSize={toScreenPx(13)}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             Cobb {d.degrees}° (참고)
           </text>
@@ -2827,7 +2918,7 @@ export function Viewport({
     if (d.kind === "ctr") {
       const [h1, h2, t1, t2] = d.points.map(convert);
       const midX = (h1[0] + h2[0]) / 2;
-      const midY = Math.min(h1[1], h2[1]) - 8;
+      const midY = Math.min(h1[1], h2[1]) - toScreenPx(8);
       return (
         <g key={key}>
           <line
@@ -2853,11 +2944,11 @@ export function Viewport({
             x={midX}
             y={midY}
             fill={d.ratio > 0.5 ? "#f87171" : "#38bdf8"}
-            fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+            fontSize={toScreenPx(13)}
             fontWeight="700"
             paintOrder="stroke"
             stroke="#000"
-            strokeWidth={3}
+            strokeWidth={textStrokeW}
           >
             CTR {d.ratio.toFixed(2)} ({(d.ratio * 100).toFixed(1)}% 참고)
           </text>
@@ -2871,16 +2962,16 @@ export function Viewport({
       .join(" ");
     return (
       <g key={key}>
-        <circle cx={p[0]} cy={p[1]} r={4} fill={color} stroke="#000" strokeWidth={1.5} />
+        <circle cx={p[0]} cy={p[1]} r={toScreenPx(4)} fill={color} stroke="#000" strokeWidth={toScreenPx(1.5)} />
         <text
-          x={p[0] + 8}
-          y={p[1] + 4}
+          x={p[0] + toScreenPx(8)}
+          y={p[1] + toScreenPx(4)}
           fill={color}
-          fontSize={status === "ready" && !processed ? 13 : Math.max(10, w / 36)}
+          fontSize={toScreenPx(13)}
           fontWeight="600"
           paintOrder="stroke"
           stroke="#000000"
-          strokeWidth={3}
+          strokeWidth={textStrokeW}
         >
           {noteDisplay}
         </text>
@@ -3050,6 +3141,16 @@ export function Viewport({
                       },
                       "draft",
                     ))}
+        {pendingMeasure &&
+          Date.now() - pendingMeasure.timestamp < 3500 &&
+          renderAnnotation(
+            {
+              kind: pendingMeasure.kind,
+              points: pendingMeasure.points,
+              bounds: pendingMeasure.bounds,
+            },
+            "draft-pending-measure",
+          )}
         {circle3Draft.length > 0 && circle3Hover && (
           <g key="draft-circle3">
             {circle3Draft.map((pt, idx) => {
@@ -3059,7 +3160,7 @@ export function Viewport({
                   key={`c3-p-${idx}`}
                   cx={c[0]}
                   cy={c[1]}
-                  r={4}
+                  r={toScreenPx(4)}
                   fill={drawColor}
                 />
               );
@@ -3098,6 +3199,7 @@ export function Viewport({
                       stroke={drawColor}
                       strokeWidth={1.8}
                       strokeDasharray="4 3"
+                      vectorEffect="non-scaling-stroke"
                     />
                     <line
                       x1={c[0]}
@@ -3108,16 +3210,17 @@ export function Viewport({
                       strokeWidth={1.2}
                       strokeDasharray="3 3"
                       opacity={0.85}
+                      vectorEffect="non-scaling-stroke"
                     />
                     <text
                       x={c[0]}
-                      y={c[1] - rC - 8}
+                      y={c[1] - rC - toScreenPx(8)}
                       textAnchor="middle"
                       fill={drawColor}
                       stroke="#020617"
-                      strokeWidth={3}
+                      strokeWidth={toScreenPx(3)}
                       paintOrder="stroke"
-                      fontSize={12}
+                      fontSize={toScreenPx(12)}
                       fontWeight={700}
                       pointerEvents="none"
                     >
@@ -3176,7 +3279,7 @@ export function Viewport({
                   key={`draft-poly-v-${idx}`}
                   cx={c[0]}
                   cy={c[1]}
-                  r={idx === 0 && tool === "polygon" ? 4.5 : 3}
+                  r={toScreenPx(idx === 0 && tool === "polygon" ? 4.5 : 3)}
                   fill={idx === 0 && tool === "polygon" ? "#38bdf8" : drawColor}
                 />
               );
@@ -3278,12 +3381,15 @@ export function Viewport({
     ? Number(calibration!.data.row_spacing_mm) /
       Number(calibration!.data.column_spacing_mm)
     : 1;
-  const fallbackScale = wrapper.current
-    ? Math.min(
-        wrapper.current.clientWidth / w,
-        wrapper.current.clientHeight / (h * ratio),
-      )
-    : 1;
+  const fallbackScale =
+    wrapper.current &&
+    wrapper.current.clientWidth > 0 &&
+    wrapper.current.clientHeight > 0
+      ? Math.min(
+          wrapper.current.clientWidth / w,
+          wrapper.current.clientHeight / (h * ratio),
+        )
+      : 1;
   const fallbackTransform = `translate(${w / 2 + view.pan[0] / fallbackScale} ${(h * ratio) / 2 + view.pan[1] / fallbackScale}) scale(${view.zoom * (view.flipH ? -1 : 1)} ${view.zoom * (view.flipV ? -1 : 1)}) rotate(${rotationDeg}) scale(1 ${ratio}) translate(${-w / 2} ${-h / 2})`;
   const project = (point: Point): Point => {
     if (status === "ready" && !processed) return canvasPoint(point);
@@ -3476,9 +3582,9 @@ export function Viewport({
           setDraw(null);
         }}
         onWheel={(e) => {
+          e.preventDefault();
           if (!active) return;
           if (e.ctrlKey || pane.source.frameCount <= 1) {
-            e.preventDefault();
             const box = wrapper.current?.getBoundingClientRect();
             const cursorOffX = box ? e.clientX - (box.left + box.width / 2) : 0;
             const cursorOffY = box ? e.clientY - (box.top + box.height / 2) : 0;
@@ -3583,6 +3689,7 @@ export function Viewport({
                 href={visibleFallbackUrl}
                 onLoad={() => {
                   setDecodedImageUrl(visibleFallbackUrl);
+                  lastValidFallbackUrl.current = frameKey;
                   if (!processed)
                     setLoadedFrames((old) => new Set(old).add(pane.frame));
                 }}
