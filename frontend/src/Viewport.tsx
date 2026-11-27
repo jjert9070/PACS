@@ -161,7 +161,7 @@ export function Viewport({
   onDrawing?: (drawing: DrawingOverlay) => void;
   onUpdateDrawing?: (drawing: DrawingOverlay) => void;
   onSelect: (id: string) => void;
-  onErase?: (id: string) => void;
+  onErase?: (id: string | string[]) => void;
   onToolChange?: (tool: Tool) => void;
   onResetView?: () => void;
   onUndo?: () => void;
@@ -1089,7 +1089,7 @@ export function Viewport({
         )
       ) {
         e.preventDefault();
-        multiSelected.forEach((targetId) => current.current.onErase?.(targetId));
+        current.current.onErase?.(multiSelected);
         setMultiSelected([]);
       }
     };
@@ -4160,7 +4160,24 @@ export function Viewport({
               <>
                 <span className="soh-badge">다중 선택</span>
                 <strong>{multiSelected.length}개 객체 선택됨</strong>
-                <span className="soh-meta">Delete 키로 일괄 삭제 가능</span>
+                <button
+                  type="button"
+                  className="soh-del"
+                  disabled={annotationsLocked}
+                  onClick={() => {
+                    current.current.onErase?.(multiSelected);
+                    setMultiSelected([]);
+                  }}
+                >
+                  일괄 삭제 (Del)
+                </button>
+                <button
+                  type="button"
+                  className="soh-close"
+                  onClick={() => setMultiSelected([])}
+                >
+                  선택 해제
+                </button>
               </>
             ) : selectedAnnotation ? (
               <>

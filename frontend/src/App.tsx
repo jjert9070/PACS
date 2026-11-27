@@ -1006,25 +1006,28 @@ export default function App() {
     }));
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
   }
-  function eraseById(targetId: string) {
+  function eraseById(targetIds: string | string[]) {
     if (!frame) return;
+    const ids = Array.isArray(targetIds) ? targetIds : [targetIds];
+    if (ids.length === 0) return;
     if (annotationsLocked) {
       setNotice("주석 잠금 상태입니다. 삭제하려면 잠금을 해제하세요.");
       return;
     }
+    const idSet = new Set(ids);
     pushHistory(frame);
     const nextDrawings = (frame.drawings || []).filter(
-      (d) => d.id !== targetId,
+      (d) => !idSet.has(d.id),
     );
     updateFrame(refKey(frame.ref), (f) => ({
       ...f,
-      annotations: f.annotations.filter((a) => a.annotation_id !== targetId),
-      drawings: nextDrawings,
+      annotations: f.annotations.filter((a) => !idSet.has(a.annotation_id)),
+      drawings: (f.drawings || []).filter((d) => !idSet.has(d.id)),
     }));
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
     setPanes((old) =>
       old.map((p, i) =>
-        p && i === active && p.selected === targetId
+        p && i === active && p.selected && idSet.has(p.selected)
           ? { ...p, selected: null }
           : p,
       ),
