@@ -1565,11 +1565,23 @@ export function Viewport({
       return;
     }
     if (effective === "polygon" || effective === "polyline") {
-      if (
-        effective === "polygon" &&
-        polyDraft.length >= 3 &&
-        Math.hypot(point[0] - polyDraft[0][0], point[1] - polyDraft[0][1]) < 12
-      ) {
+      const isCloseToFirst = (() => {
+        if (effective !== "polygon" || polyDraft.length < 3) return false;
+        if (status === "ready" && !processed) {
+          const a = canvasPoint(point);
+          const b = canvasPoint(polyDraft[0]);
+          return Math.hypot(a[0] - b[0], a[1] - b[1]) < 10;
+        }
+        const imgThresh = Math.max(
+          1.5,
+          Math.min(10, Math.min(frame.ref.width, frame.ref.height) * 0.025),
+        );
+        return (
+          Math.hypot(point[0] - polyDraft[0][0], point[1] - polyDraft[0][1]) <
+          imgThresh
+        );
+      })();
+      if (isCloseToFirst) {
         finishPolyDraft(polyDraft, "polygon");
       } else {
         setPolyDraft((old) => [...old, point]);
