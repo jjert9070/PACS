@@ -26,6 +26,10 @@ export async function captureElementSnapshot(
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, width, height);
 
+  // 0) Ask any active WebGL renderers (VTK.js 3D/MPR or Cornerstone3D 2D) to flush a fresh frame
+  //    synchronously before reading their drawing buffer (WebGL preserveDrawingBuffer defaults to false).
+  window.dispatchEvent(new CustomEvent("pacs:prepare-snapshot"));
+
   // 1) Draw all visible WebGL / 2D canvases (Cornerstone3D or VTK.js 2x2 cells)
   const canvases = Array.from(container.querySelectorAll("canvas"));
   for (const canvas of canvases) {
@@ -34,6 +38,10 @@ export async function captureElementSnapshot(
     const cRect = canvas.getBoundingClientRect();
     if (cRect.width <= 0 || cRect.height <= 0) continue;
     try {
+      ctx.save();
+      if (style.filter && style.filter !== "none") {
+        ctx.filter = style.filter;
+      }
       ctx.drawImage(
         canvas,
         cRect.left - rect.left,
@@ -41,7 +49,9 @@ export async function captureElementSnapshot(
         cRect.width,
         cRect.height,
       );
+      ctx.restore();
     } catch {
+      ctx.restore();
       /* Ignore WebGL canvases without preserved drawing buffer */
     }
   }

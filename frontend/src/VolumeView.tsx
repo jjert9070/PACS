@@ -92,6 +92,24 @@ export function VolumeView({
       startScale: number;
     } | null>(null),
     rightDownPos = useRef<[number, number] | null>(null);
+  useEffect(() => {
+    const onPrepareSnapshot = () => {
+      for (let i = 0; i < views.current.length; i++) {
+        const rw = views.current[i]?.rw;
+        if (!rw) continue;
+        try {
+          rw.getRenderWindow()?.render();
+          rw.getOpenGLRenderWindow?.()?.getContext?.()?.finish?.();
+        } catch {
+          /* ignore disposed WebGL context */
+        }
+      }
+    };
+    window.addEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
+    return () => {
+      window.removeEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
+    };
+  }, []);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
@@ -867,7 +885,12 @@ export function VolumeView({
             if (val === "points") {
               setRenderMode("points");
               if (!bundle?.vtk_surface_points) {
-                const defaultTh = threshold && Number.isFinite(Number(threshold)) ? Number(threshold) : 400;
+                const [lo, hi] = bundle?.vtk_image_data.data_range ?? [0, 800];
+                const smartDefault = Math.round((lo + hi) / 2);
+                const defaultTh =
+                  threshold && Number.isFinite(Number(threshold))
+                    ? Number(threshold)
+                    : smartDefault;
                 setThreshold(String(defaultTh));
                 setRequestThreshold(defaultTh);
               }
@@ -1270,6 +1293,40 @@ export function VolumeView({
                   <div className="orient-cube" aria-label="3D 해부학 방향 큐브 S A L">
                     S A L
                   </div>
+                  {renderMode === "points" &&
+                    bundle?.vtk_surface_points &&
+                    bundle.vtk_surface_points.count === 0 && (
+                      <div
+                        className="mpr-empty-surface-hint"
+                        role="status"
+                        style={{
+                          position: "absolute",
+                          inset: "44px 12px 44px 12px",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          textAlign: "center",
+                          pointerEvents: "none",
+                          zIndex: 12,
+                        }}
+                      >
+                        <span
+                          style={{
+                            background: "rgba(15, 23, 42, 0.88)",
+                            border: "1px solid #f59e0b",
+                            color: "#fde68a",
+                            borderRadius: 6,
+                            padding: "6px 10px",
+                            fontSize: 11,
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          표면 점 0개 — 입력 임계값({requestThreshold ?? threshold})이
+                          볼륨 범위({Math.round(bundle.vtk_image_data.data_range[0])} ~{" "}
+                          {Math.round(bundle.vtk_image_data.data_range[1])})를 벗어났습니다.
+                        </span>
+                      </div>
+                    )}
                 </>
               )}
               <span className="mpr-label">

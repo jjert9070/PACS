@@ -1884,28 +1884,36 @@ dialog > header button {
 .clip-controls {
   position: absolute;
   left: 8px;
-  right: 74px;
+  right: 76px;
   bottom: 8px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  background: rgba(2, 6, 23, 0.78);
-  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(2, 6, 23, 0.84);
+  padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid rgba(56, 189, 248, 0.35);
+  box-sizing: border-box;
+  overflow: hidden;
   z-index: 10;
 }
 
 .clip-controls label {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   font-size: 10px;
   color: #cbd5e1;
-  gap: 2px;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .clip-controls input[type="range"] {
+  flex: 1 1 0;
+  min-width: 0;
   width: 100%;
+  margin: 0;
   position: static;
 }
 
@@ -2209,8 +2217,22 @@ dialog > header button {
 .image-area[data-tool="arrow"],
 .image-area[data-tool="pen"],
 .image-area[data-tool="note"],
-.image-area[data-tool="profile"] {
-  cursor: crosshair;
+.image-area[data-tool="profile"],
+.image-area[data-tool="probe"],
+.image-area[data-tool="bidirectional"],
+.image-area[data-tool="polygon"],
+.image-area[data-tool="freehand_roi"],
+.image-area[data-tool="polyline"],
+.image-area[data-tool="stamp"],
+.image-area[data-tool="shutter"],
+.image-area[data-tool="ref_line"],
+.image-area[data-tool="circle3"],
+.image-area[data-tool="calibrate"],
+.image-area[data-tool="magic_wand"],
+.image-area[data-tool="seg_brush"],
+.image-area[data-tool="box_zoom"],
+.image-area[data-tool="crosshair"] {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' stroke='%23020617' stroke-width='3.6' stroke-linecap='round'/%3E%3Cpath d='M12 2v7M12 15v7M2 12h7M15 12h7' stroke='%2338bdf8' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='1.6' fill='%23ffffff' stroke='%23020617' stroke-width='1'/%3E%3C/svg%3E") 12 12, crosshair;
 }
 
 .viewport-context-menu {
@@ -2427,7 +2449,8 @@ dialog > header button {
 .inline-note-box.callout-editor {
   flex-direction: column;
   gap: 6px;
-  width: 280px;
+  width: min(280px, calc(100vw - 16px));
+  box-sizing: border-box;
   padding: 8px 9px;
   border-color: rgba(56, 189, 248, 0.72);
   border-radius: 10px;
@@ -2865,10 +2888,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .mpr-label {
-  max-width: calc(100% - 122px);
+  max-width: calc(100% - 20px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mpr-cell:last-child .mpr-label {
+  max-width: calc(100% - 122px);
 }
 
 .mpr-3d-controls {

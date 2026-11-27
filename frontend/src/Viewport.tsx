@@ -376,7 +376,17 @@ export function Viewport({
       bump();
     }
 
+    function onPrepareSnapshot() {
+      try {
+        viewport.current?.render();
+      } catch {
+        /* ignore disposed viewport */
+      }
+    }
+    window.addEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
+
     function releaseGpu() {
+      window.removeEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
       window.clearTimeout(renderDeadline);
       expectedFrame = null;
       renderGpuFrame.current = null;
@@ -3521,8 +3531,22 @@ export function Viewport({
               style={{
                 position: "fixed",
                 zIndex: 1200,
-                left: calloutEditor.screen[0],
-                top: calloutEditor.screen[1],
+                left: Math.max(
+                  8,
+                  Math.min(
+                    calloutEditor.screen[0],
+                    (typeof window !== "undefined" ? window.innerWidth : 1280) -
+                      Math.min(280, (typeof window !== "undefined" ? window.innerWidth : 1280) - 16) -
+                      8,
+                  ),
+                ),
+                top: Math.max(
+                  8,
+                  Math.min(
+                    calloutEditor.screen[1],
+                    (typeof window !== "undefined" ? window.innerHeight : 800) - 240,
+                  ),
+                ),
               }}
               onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => {
