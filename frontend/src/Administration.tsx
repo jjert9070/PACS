@@ -257,6 +257,21 @@ export function Administration({
                 <input
                   type={key.endsWith("_at") ? "datetime-local" : "text"}
                   value={filters[key as keyof typeof filters]}
+                  onClick={
+                    key.endsWith("_at")
+                      ? (event) => {
+                          try {
+                            (
+                              event.currentTarget as HTMLInputElement & {
+                                showPicker?: () => void;
+                              }
+                            ).showPicker?.();
+                          } catch {
+                            /* ignore */
+                          }
+                        }
+                      : undefined
+                  }
                   onChange={(event) =>
                     setFilters({ ...filters, [key]: event.target.value })
                   }

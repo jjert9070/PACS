@@ -1,6 +1,7 @@
 import type {
   Annotation,
   DicomSource,
+  DrawingOverlay,
   FrameDraft,
   Geometry,
   Pane,
@@ -8,6 +9,7 @@ import type {
   ReportDraft,
   ReportSnapshot,
   ReportState,
+  RoiPixelStats,
   SaveRequest,
   SaveResult,
   SourceRef,
@@ -73,6 +75,189 @@ export function computeCtrRatio(
   const ratio =
     thoraxPx > 0 ? Math.round((heartPx / thoraxPx) * 1000) / 1000 : 0;
   return { heartPx, thoraxPx, ratio };
+}
+export function computeSegmentLength(
+  a: Point,
+  b: Point,
+  colSpacingMm?: number | null,
+  rowSpacingMm?: number | null,
+): { px: number; mm: number | null } {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const px = Math.round(Math.hypot(dx, dy) * 10) / 10;
+  const mm =
+    colSpacingMm && rowSpacingMm && colSpacingMm > 0 && rowSpacingMm > 0
+      ? Math.round(Math.hypot(dx * colSpacingMm, dy * rowSpacingMm) * 10) / 10
+      : null;
+  return { px, mm };
+}
+export function computePolylineLength(
+  points: Point[],
+  colSpacingMm?: number | null,
+  rowSpacingMm?: number | null,
+): { lengthPx: number; lengthMm: number | null } {
+  let pxSum = 0;
+  let mmSum = 0;
+  const hasMm = Boolean(
+    colSpacingMm && rowSpacingMm && colSpacingMm > 0 && rowSpacingMm > 0,
+  );
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i][0] - points[i - 1][0];
+    const dy = points[i][1] - points[i - 1][1];
+    pxSum += Math.hypot(dx, dy);
+    if (hasMm) {
+      mmSum += Math.hypot(dx * colSpacingMm!, dy * rowSpacingMm!);
+    }
+  }
+  return {
+    lengthPx: Math.round(pxSum * 10) / 10,
+    lengthMm: hasMm ? Math.round(mmSum * 10) / 10 : null,
+  };
+}
+export function computePolygonMetrics(
+  points: Point[],
+  colSpacingMm?: number | null,
+  rowSpacingMm?: number | null,
+): {
+  areaPx: number;
+  perimeterPx: number;
+  areaMm2: number | null;
+  perimeterMm: number | null;
+} {
+  if (points.length < 3) {
+    return { areaPx: 0, perimeterPx: 0, areaMm2: null, perimeterMm: null };
+  }
+  const hasMm = Boolean(
+    colSpacingMm && rowSpacingMm && colSpacingMm > 0 && rowSpacingMm > 0,
+  );
+  let area2 = 0;
+  let perimPx = 0;
+  let perimMm = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    area2 += a[0] * b[1] - b[0] * a[1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    perimPx += Math.hypot(dx, dy);
+    if (hasMm) {
+      perimMm += Math.hypot(dx * colSpacingMm!, dy * rowSpacingMm!);
+    }
+  }
+  const areaPxRaw = Math.abs(area2) / 2;
+  return {
+    areaPx: Math.round(areaPxRaw * 10) / 10,
+    perimeterPx: Math.round(perimPx * 10) / 10,
+    areaMm2: hasMm
+      ? Math.round(areaPxRaw * colSpacingMm! * rowSpacingMm! * 10) / 10
+      : null,
+    perimeterMm: hasMm ? Math.round(perimMm * 10) / 10 : null,
+  };
+}
+export function computeEllipseMetrics(
+  bounds: [number, number, number, number],
+  colSpacingMm?: number | null,
+  rowSpacingMm?: number | null,
+): {
+  areaPx: number;
+  perimeterPx: number;
+  areaMm2: number | null;
+  perimeterMm: number | null;
+} {
+  const rx = Math.max(0.5, (bounds[2] - bounds[0]) / 2);
+  const ry = Math.max(0.5, (bounds[3] - bounds[1]) / 2);
+  const ramanujan = (a: number, b: number) =>
+    Math.PI * (3 * (a + b) - Math.sqrt(Math.max(0, (3 * a + b) * (a + 3 * b))));
+  const areaPxRaw = Math.PI * rx * ry;
+  const perimPxRaw = ramanujan(rx, ry);
+  const hasMm = Boolean(
+    colSpacingMm && rowSpacingMm && colSpacingMm > 0 && rowSpacingMm > 0,
+  );
+  const rxMm = hasMm ? rx * colSpacingMm! : 0;
+  const ryMm = hasMm ? ry * rowSpacingMm! : 0;
+  return {
+    areaPx: Math.round(areaPxRaw * 10) / 10,
+    perimeterPx: Math.round(perimPxRaw * 10) / 10,
+    areaMm2: hasMm ? Math.round(Math.PI * rxMm * ryMm * 10) / 10 : null,
+    perimeterMm: hasMm ? Math.round(ramanujan(rxMm, ryMm) * 10) / 10 : null,
+  };
+}
+export function computePerpendicularShortAxis(
+  p1: Point,
+  p2: Point,
+  halfRatio = 0.25,
+): [Point, Point] {
+  const mx = (p1[0] + p2[0]) / 2;
+  const my = (p1[1] + p2[1]) / 2;
+  const dx = p2[0] - p1[0];
+  const dy = p2[1] - p1[1];
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) {
+    return [
+      [mx, my - 4],
+      [mx, my + 4],
+    ];
+  }
+  const half = Math.max(4, len * halfRatio);
+  const nx = -dy / len;
+  const ny = dx / len;
+  return [
+    [Math.round(mx + nx * half), Math.round(my + ny * half)],
+    [Math.round(mx - nx * half), Math.round(my - ny * half)],
+  ];
+}
+export function computeRoiStatsFromScalars(
+  scalars: ArrayLike<number>,
+  width: number,
+  height: number,
+  bounds: [number, number, number, number],
+  insideTest: (x: number, y: number) => boolean,
+): RoiPixelStats | null {
+  const minX = Math.max(0, Math.floor(bounds[0]));
+  const maxX = Math.min(width - 1, Math.ceil(bounds[2]));
+  const minY = Math.max(0, Math.floor(bounds[1]));
+  const maxY = Math.min(height - 1, Math.ceil(bounds[3]));
+  let count = 0;
+  let mean = 0;
+  let m2 = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  for (let y = minY; y <= maxY; y++) {
+    const rowOff = y * width;
+    for (let x = minX; x <= maxX; x++) {
+      if (!insideTest(x, y)) continue;
+      const idx = rowOff + x;
+      if (idx < 0 || idx >= scalars.length) continue;
+      const v = Number(scalars[idx]);
+      if (!Number.isFinite(v)) continue;
+      count++;
+      const delta = v - mean;
+      mean += delta / count;
+      m2 += delta * (v - mean);
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  if (count === 0) return null;
+  const std = Math.sqrt(m2 / count);
+  return {
+    count,
+    mean: Math.round(mean * 10) / 10,
+    std: Math.round(std * 10) / 10,
+    min: Math.round(min * 10) / 10,
+    max: Math.round(max * 10) / 10,
+  };
+}
+export function formatDrawingLabel(d: DrawingOverlay): string {
+  if (d.kind === "arrow") {
+    const parts = [d.meaning, d.text].filter(Boolean);
+    return parts.length ? parts.join(" · ") : "화살표";
+  }
+  if (d.kind === "note") {
+    const parts = [d.meaning, d.text].filter(Boolean);
+    return parts.length ? parts.join(" · ") : "메모";
+  }
+  return d.label;
 }
 export function samePatient(a: SourceRef, b: SourceRef) {
   return ["owner_uid", "project_id", "patient_issuer", "patient_id"].every(

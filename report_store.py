@@ -11,6 +11,7 @@ from __future__ import annotations
 from copy import deepcopy
 from hashlib import sha256
 import json
+import logging
 from pathlib import Path
 import re
 from urllib.parse import quote, urlencode
@@ -281,8 +282,19 @@ def save_report(
     except (FirebaseRequestError, ValueError, OSError) as error:
         code = "local_storage_failure" if isinstance(error, OSError) else _error_code(error)
         rejected_codes = {"invalid_input", "source_mismatch", "unsupported_frame"}
-        return dict(response, code=code, status="rejected" if code in rejected_codes else "failed",
-                    retryable=code == "remote_failure")
+        logging.getLogger("uvicorn.error").warning(
+            "save_report %s (%s): %s",
+            "rejected" if code in rejected_codes else "failed",
+            code,
+            error,
+        )
+        return dict(
+            response,
+            code=code,
+            message=str(error) if str(error) else None,
+            status="rejected" if code in rejected_codes else "failed",
+            retryable=code == "remote_failure",
+        )
 
 
 def load_report(

@@ -178,8 +178,9 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   await user.click(screen.getByRole("button", { name: "패널 열기" }));
   expect(screen.getByRole("tablist", { name: "판독 기능" })).toBeVisible();
 
-  // Entering MPR/3D locks 2D layout select and 2D tools
+  // Entering MPR/3D locks 2D-only layout select and 2D measurement tools, while keeping shared W/L active
   await user.click(screen.getByRole("button", { name: "MPR/3D" }));
   expect(screen.getByLabelText("뷰어 레이아웃")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "W/L 도구" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "그리기" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "W/L 도구" })).toBeEnabled();
 });

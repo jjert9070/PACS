@@ -20,6 +20,20 @@ def _measure_with_frame_count(measure_annotation, source_ref, geometry, calibrat
     return measure_annotation(source_ref, geometry, calibration)
 
 
+def _json_equal(a, b) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is type(b) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return float(a) == float(b)
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_json_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_json_equal(a[k], b[k]) for k in a)
+    return a == b
+
+
 def validate_annotations(source_ref, annotations, calibration_from_metadata, measure_annotation, metadata):
     """Validate a whole snapshot; callbacks must be trusted B functions, never UI input."""
     if not isinstance(annotations, list):
@@ -65,10 +79,10 @@ def validate_annotations(source_ref, annotations, calibration_from_metadata, mea
             deepcopy(calibration), metadata,
         )
         try:
-            submitted = json.dumps([item["calibration"], item["measurement"]], sort_keys=True, allow_nan=False)
-            trusted = json.dumps([calibration, measurement], sort_keys=True, allow_nan=False)
+            json.dumps([item["calibration"], item["measurement"]], sort_keys=True, allow_nan=False)
+            json.dumps([calibration, measurement], sort_keys=True, allow_nan=False)
         except (TypeError, ValueError):
             raise ValueError("측정 기록은 유한한 JSON 값이어야 합니다.") from None
-        if submitted != trusted:
+        if not _json_equal([item["calibration"], item["measurement"]], [calibration, measurement]):
             raise ValueError("주석 보정 또는 측정 결과가 실제 원본의 계산 결과와 다릅니다.")
     return checked
