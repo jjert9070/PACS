@@ -91,19 +91,83 @@ export function computeSegmentLength(
       : null;
   return { px, mm };
 }
+export function buildSmoothBezierPath(points: Point[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0][0]},${points[0][1]}`;
+  if (points.length === 2) {
+    return `M ${points[0][0]},${points[0][1]} L ${points[1][0]},${points[1][1]}`;
+  }
+  let d = `M ${points[0][0]},${points[0][1]}`;
+  const n = points.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(n - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${cp1x.toFixed(2)},${cp1y.toFixed(2)} ${cp2x.toFixed(2)},${cp2y.toFixed(2)} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+
+export function sampleBezierCurvePoints(
+  points: Point[],
+  segmentsPerSpan = 16,
+): Point[] {
+  if (points.length <= 2) return points;
+  const sampled: Point[] = [points[0]];
+  const n = points.length;
+  const steps = Math.max(4, segmentsPerSpan);
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(n - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const u = 1 - t;
+      const tt = t * t;
+      const uu = u * u;
+      const uuu = uu * u;
+      const ttt = tt * t;
+      const x =
+        uuu * p1[0] +
+        3 * uu * t * cp1x +
+        3 * u * tt * cp2x +
+        ttt * p2[0];
+      const y =
+        uuu * p1[1] +
+        3 * uu * t * cp1y +
+        3 * u * tt * cp2y +
+        ttt * p2[1];
+      sampled.push([x, y]);
+    }
+  }
+  return sampled;
+}
+
 export function computePolylineLength(
   points: Point[],
   colSpacingMm?: number | null,
   rowSpacingMm?: number | null,
 ): { lengthPx: number; lengthMm: number | null } {
+  const curvePts =
+    points.length >= 3 ? sampleBezierCurvePoints(points, 16) : points;
   let pxSum = 0;
   let mmSum = 0;
   const hasMm = Boolean(
     colSpacingMm && rowSpacingMm && colSpacingMm > 0 && rowSpacingMm > 0,
   );
-  for (let i = 1; i < points.length; i++) {
-    const dx = points[i][0] - points[i - 1][0];
-    const dy = points[i][1] - points[i - 1][1];
+  for (let i = 1; i < curvePts.length; i++) {
+    const dx = curvePts[i][0] - curvePts[i - 1][0];
+    const dy = curvePts[i][1] - curvePts[i - 1][1];
     pxSum += Math.hypot(dx, dy);
     if (hasMm) {
       mmSum += Math.hypot(dx * colSpacingMm!, dy * rowSpacingMm!);

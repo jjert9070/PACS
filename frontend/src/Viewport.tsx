@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiClient, query, seriesPath } from "./api";
 import {
+  buildSmoothBezierPath,
   computeAngleDegrees,
   computeCobbDegrees,
   computeCtrRatio,
@@ -737,10 +738,13 @@ export function Viewport({
     view.invert,
   ]);
 
-  const original = (event: {
-    clientX: number;
-    clientY: number;
-  }): Point | null => {
+  const original = (
+    event: {
+      clientX: number;
+      clientY: number;
+    },
+    mode: "strict" | "clamp" | "unbounded" = "strict",
+  ): Point | null => {
     if (!frameReady || !wrapper.current) return null;
     const box = wrapper.current.getBoundingClientRect();
     let xy: Point;
@@ -761,6 +765,13 @@ export function Viewport({
         matrix.inverse(),
       );
       xy = [Math.floor(point.x), Math.floor(point.y)];
+    }
+    if (mode === "unbounded") return xy;
+    if (mode === "clamp") {
+      return [
+        Math.max(0, Math.min(frame.ref.width - 1, xy[0])),
+        Math.max(0, Math.min(frame.ref.height - 1, xy[1])),
+      ];
     }
     return pointInImage(xy, frame.ref.width, frame.ref.height) ? xy : null;
   };
@@ -850,6 +861,7 @@ export function Viewport({
     if (d.kind === "angle") return [d.points[0], d.points[1], d.points[2]];
     if (d.kind === "cobb" || d.kind === "ctr")
       return [d.points[0], d.points[1], d.points[2], d.points[3]];
+    if (d.kind === "polyline" || d.kind === "polygon") return d.points;
     return [];
   };
   const applyHandleMove = (
@@ -984,6 +996,51 @@ export function Viewport({
         thoraxPx,
         ratio,
         label: `CTR ${ratio.toFixed(2)} (${(ratio * 100).toFixed(1)}%)`,
+      };
+    }
+    if (d.kind === "polyline") {
+      const pts = [...d.points];
+      if (handleIndex >= 0 && handleIndex < pts.length) {
+        pts[handleIndex] = nextPt;
+      }
+      const { lengthPx, lengthMm } = computePolylineLength(pts, colMm, rowMm);
+      const lenText =
+        lengthMm !== null ? `${lengthMm} mm` : `${lengthPx} px`;
+      return {
+        ...d,
+        points: pts,
+        lengthPx,
+        lengthMm,
+        label: `베지어 곡선 ${lenText}`,
+      };
+    }
+    if (d.kind === "polygon") {
+      const pts = [...d.points];
+      if (handleIndex >= 0 && handleIndex < pts.length) {
+        pts[handleIndex] = nextPt;
+      }
+      const metrics = computePolygonMetrics(pts, colMm, rowMm);
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const bounds: [number, number, number, number] = [
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ];
+      const stats = sampleRoiStats(bounds, (x, y) =>
+        pointInPolygon([x, y], pts),
+      );
+      const areaText =
+        metrics.areaMm2 !== null
+          ? `${metrics.areaMm2} mm²`
+          : `${metrics.areaPx} px²`;
+      return {
+        ...d,
+        points: pts,
+        ...metrics,
+        stats,
+        label: `다각 ROI ${areaText}`,
       };
     }
     return d;
@@ -1389,7 +1446,27 @@ export function Viewport({
           : event.button === 0 && event.shiftKey
             ? "pan"
             : tool;
-    const rawPoint = original(event);
+    const strictPoint = original(event, "strict");
+    const isSinglePointInsideOnlyTool =
+      event.button === 0 &&
+      [
+        "eraser",
+        "probe",
+        "magic_wand",
+        "stamp",
+        "note",
+        "polygon",
+        "polyline",
+        "angle",
+        "cobb",
+        "ctr",
+        "circle3",
+      ].includes(effective);
+    const rawPoint =
+      strictPoint ??
+      (isSinglePointInsideOnlyTool
+        ? null
+        : original(event, effective === "select" ? "unbounded" : "clamp"));
     const isViewNavTool =
       effective === "window" ||
       effective === "zoom" ||
@@ -1829,7 +1906,7 @@ export function Viewport({
       return;
     }
     if (g.dragHandle) {
-      const pt = original(event);
+      const pt = original(event, "clamp");
       if (pt) {
         setHandlePreview(
           applyHandleMove(g.dragHandle.drawing, g.dragHandle.handleIndex, pt),
@@ -1878,7 +1955,7 @@ export function Viewport({
         ),
       });
     else if (g.tool === "pen" || g.tool === "freehand_roi") {
-      const point = original(event);
+      const point = original(event, "clamp");
       if (point && g.penPoints) {
         const last = g.penPoints[g.penPoints.length - 1];
         if (Math.hypot(point[0] - last[0], point[1] - last[1]) >= 2) {
@@ -1889,7 +1966,7 @@ export function Viewport({
       }
     } else if (g.tool === "select") {
       if (g.moved) {
-        const point = original(event);
+        const point = original(event, "unbounded");
         if (point) {
           if (g.selectMode === "lasso" && g.lassoPoints) {
             const last = g.lassoPoints[g.lassoPoints.length - 1];
@@ -1903,7 +1980,7 @@ export function Viewport({
         }
       }
     } else {
-      const point = original(event);
+      const point = original(event, "clamp");
       if (point) setDraw({ a: g.start, b: point });
     }
   }
@@ -1918,7 +1995,7 @@ export function Viewport({
     setLoupePos(null);
     if (!g) return;
     if (g.dragHandle) {
-      const pt = original(event);
+      const pt = original(event, "clamp");
       const updated = pt
         ? applyHandleMove(g.dragHandle.drawing, g.dragHandle.handleIndex, pt)
         : handlePreview;
@@ -1968,7 +2045,10 @@ export function Viewport({
       g.ref !== JSON.stringify(now.frames[now.frame].ref)
     )
       return;
-    const point = original(event);
+    const point = original(
+      event,
+      g.tool === "select" ? "unbounded" : "clamp",
+    );
     if (!point) return;
     if (["line", "rectangle", "profile"].includes(g.tool)) {
       try {
@@ -2404,12 +2484,12 @@ export function Viewport({
     if (d.kind === "pen") {
       const pts = d.points.map(convert);
       return (
-        <polyline
+        <path
           key={key}
-          points={pts.map((p) => p.join(",")).join(" ")}
+          d={buildSmoothBezierPath(pts)}
           fill="none"
           stroke={color}
-          strokeWidth={2.2}
+          strokeWidth={selected ? 2.6 : 2.2}
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
@@ -2629,17 +2709,17 @@ export function Viewport({
         d.lengthMm !== null ? `${d.lengthMm} mm` : `${d.lengthPx} px`;
       return (
         <g key={key}>
-          <polyline
-            points={pts.map((p) => p.join(",")).join(" ")}
+          <path
+            d={buildSmoothBezierPath(pts)}
             fill="none"
             stroke={color}
-            strokeWidth={2.2}
+            strokeWidth={selected ? 2.6 : 2.2}
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
           />
           {pts.map((p, i) => (
-            <circle key={`${key}-v-${i}`} cx={p[0]} cy={p[1]} r={toScreenPx(2.5)} fill={color} />
+            <circle key={`${key}-v-${i}`} cx={p[0]} cy={p[1]} r={toScreenPx(2.8)} fill={color} />
           ))}
           <text
             x={last[0] + toScreenPx(8)}
@@ -2653,6 +2733,7 @@ export function Viewport({
           >
             {lenText}
           </text>
+          {renderHandles()}
         </g>
       );
     }
@@ -3287,11 +3368,8 @@ export function Viewport({
                 vectorEffect="non-scaling-stroke"
               />
             ) : (
-              <polyline
-                points={[...polyDraft, polyHover]
-                  .map(convert)
-                  .map((p) => p.join(","))
-                  .join(" ")}
+              <path
+                d={buildSmoothBezierPath([...polyDraft, polyHover].map(convert))}
                 fill="none"
                 stroke={drawColor}
                 strokeWidth={2}
