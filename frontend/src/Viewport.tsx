@@ -1072,6 +1072,16 @@ export function Viewport({
         e.preventDefault();
         finishPolyDraft(polyDraft, tool);
       } else if (
+        e.key === "Backspace" &&
+        (tool === "polygon" || tool === "polyline") &&
+        polyDraft.length > 0 &&
+        !(e.target as HTMLElement)?.closest(
+          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
+        )
+      ) {
+        e.preventDefault();
+        setPolyDraft((old) => old.slice(0, -1));
+      } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         multiSelected.length > 0 &&
         !(e.target as HTMLElement)?.closest(
@@ -4062,7 +4072,71 @@ export function Viewport({
         />
         {active &&
           frameReady &&
+          (tool === "polyline" || tool === "polygon") &&
+          polyDraft.length > 0 && (
+            <div
+              className="selected-object-hud"
+              role="status"
+              aria-label="곡선 또는 다각 그리기 진행 도구"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <span className="soh-badge">
+                {tool === "polyline" ? "곡선 길이" : "다각 ROI"} ({polyDraft.length}점)
+              </span>
+              {tool === "polyline" &&
+                polyDraft.length >= 2 &&
+                (() => {
+                  const [colMm, rowMm] = getVerifiedSpacing();
+                  const { lengthPx, lengthMm } = computePolylineLength(
+                    polyDraft,
+                    colMm,
+                    rowMm,
+                  );
+                  return (
+                    <strong>
+                      {lengthMm !== null ? `${lengthMm} mm` : `${lengthPx} px`}
+                    </strong>
+                  );
+                })()}
+              <button
+                type="button"
+                className="soh-close"
+                style={{
+                  background: "#0284c7",
+                  color: "#fff",
+                  borderColor: "#38bdf8",
+                }}
+                disabled={polyDraft.length < (tool === "polygon" ? 3 : 2)}
+                onClick={() => finishPolyDraft(polyDraft, tool)}
+              >
+                완료 (Enter)
+              </button>
+              <button
+                type="button"
+                className="soh-close"
+                onClick={() => setPolyDraft((old) => old.slice(0, -1))}
+              >
+                한 점 취소
+              </button>
+              <button
+                type="button"
+                className="soh-close"
+                onClick={() => {
+                  setPolyDraft([]);
+                  setPolyHover(null);
+                }}
+              >
+                취소
+              </button>
+            </div>
+          )}
+        {active &&
+          frameReady &&
           !contextMenu &&
+          !(
+            (tool === "polyline" || tool === "polygon") &&
+            polyDraft.length > 0
+          ) &&
           (multiSelected.length > 1 || selectedAnnotation || selectedDrawing) && (
           <div
             className="selected-object-hud"

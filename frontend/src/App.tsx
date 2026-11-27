@@ -201,7 +201,13 @@ export default function App() {
     [linked, setLinked] = useState(false);
   const [dicomTags, setDicomTags] = useState<DicomTagEntry[]>([]),
     [tagFilter, setTagFilter] = useState(""),
-    [keyOnly, setKeyOnly] = useState(false);
+    [keyOnly, setKeyOnly] = useState(false),
+    [pdfPreview, setPdfPreview] = useState<{
+      url: string;
+      filename: string;
+      blob: Blob;
+    } | null>(null);
+  const pdfIframeRef = useRef<HTMLIFrameElement>(null);
   const undoStack = useRef<
       Record<string, { annotations: Annotation[]; drawings: DrawingOverlay[] }[]>
     >({}),
@@ -1225,28 +1231,25 @@ export default function App() {
     );
   }
   async function pdf(snapshot: ReportSnapshot, preview = false) {
-    const tab = preview ? window.open("about:blank", "_blank") : null;
-    if (preview && !tab) {
-      setNotice("PDF 보기 창이 차단됐습니다. PDF를 내려받아 인쇄하세요.");
-      return;
-    }
-    if (tab) tab.opener = null;
+    const filename = `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`;
     try {
       const result = await api.binary(
         `/reports/${segment(snapshot.report_id)}/pdf`,
         { source_ref: snapshot.source_ref, revision: snapshot.revision },
       );
-      if (tab && !tab.closed) {
-        const url = URL.createObjectURL(result.blob);
-        tab.location.href = url;
-        setTimeout(() => URL.revokeObjectURL(url), 300000);
-      } else
-        download(
-          result.blob,
-          `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`,
-        );
+      if (preview) {
+        setPdfPreview((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return {
+            url: URL.createObjectURL(result.blob),
+            filename,
+            blob: result.blob,
+          };
+        });
+      } else {
+        download(result.blob, filename);
+      }
     } catch (error) {
-      tab?.close();
       fail(error);
     }
   }
@@ -3596,6 +3599,49 @@ export default function App() {
         />
       )}
       {dialog === "help" && <Help onClose={() => setDialog("")} />}
+      {pdfPreview && (
+        <Dialog
+          title="저장된 보고서 PDF 미리보기"
+          onClose={() => {
+            URL.revokeObjectURL(pdfPreview.url);
+            setPdfPreview(null);
+          }}
+        >
+          <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => download(pdfPreview.blob, pdfPreview.filename)}
+            >
+              PDF 내려받기
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  pdfIframeRef.current?.contentWindow?.print();
+                } catch {
+                  download(pdfPreview.blob, pdfPreview.filename);
+                }
+              }}
+            >
+              인쇄
+            </button>
+          </div>
+          <iframe
+            ref={pdfIframeRef}
+            src={pdfPreview.url}
+            title="저장된 보고서 PDF 미리보기"
+            style={{
+              width: "100%",
+              height: "70vh",
+              border: "1px solid #334155",
+              borderRadius: 6,
+              background: "#ffffff",
+            }}
+          />
+        </Dialog>
+      )}
       {dialog === "tags" && (
         <Dialog title="DICOM 태그 인스펙터" onClose={() => setDialog("")}>
           <label>
