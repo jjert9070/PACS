@@ -2898,6 +2898,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   max-width: calc(100% - 122px);
 }
 
+.notice .badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .mpr-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(220px, 1fr);
+    overflow-y: auto;
+  }
+}
+
 .mpr-3d-controls {
   position: absolute;
   top: 6px;

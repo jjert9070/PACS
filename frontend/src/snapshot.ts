@@ -26,9 +26,35 @@ export async function captureElementSnapshot(
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, width, height);
 
-  // 0) Ask any active WebGL renderers (VTK.js 3D/MPR or Cornerstone3D 2D) to flush a fresh frame
-  //    synchronously before reading their drawing buffer (WebGL preserveDrawingBuffer defaults to false).
+  // 0) Ask any active WebGL renderers (VTK.js 3D/MPR or Cornerstone3D 2D) to capture or flush a fresh frame
+  //    before reading their drawing buffer (WebGL preserveDrawingBuffer defaults to false).
+  const webglCaptures: Array<{
+    canvas: HTMLCanvasElement;
+    promise: Promise<string>;
+  }> = [];
+  window.dispatchEvent(
+    new CustomEvent("pacs:collect-webgl-snapshots", {
+      detail: { captures: webglCaptures },
+    }),
+  );
   window.dispatchEvent(new CustomEvent("pacs:prepare-snapshot"));
+
+  const capturedImages = new Map<HTMLCanvasElement, HTMLImageElement>();
+  if (webglCaptures.length > 0) {
+    await Promise.all(
+      webglCaptures.map(async ({ canvas, promise }) => {
+        try {
+          const dataUrl = await promise;
+          if (dataUrl) {
+            const img = await loadImage(dataUrl);
+            capturedImages.set(canvas, img);
+          }
+        } catch {
+          /* Fall back to direct drawImage */
+        }
+      }),
+    );
+  }
 
   // 1) Draw all visible WebGL / 2D canvases (Cornerstone3D or VTK.js 2x2 cells)
   const canvases = Array.from(container.querySelectorAll("canvas"));
@@ -37,13 +63,14 @@ export async function captureElementSnapshot(
     if (style.visibility === "hidden" || style.display === "none") continue;
     const cRect = canvas.getBoundingClientRect();
     if (cRect.width <= 0 || cRect.height <= 0) continue;
+    const drawSource = capturedImages.get(canvas) ?? canvas;
     try {
       ctx.save();
       if (style.filter && style.filter !== "none") {
         ctx.filter = style.filter;
       }
       ctx.drawImage(
-        canvas,
+        drawSource,
         cRect.left - rect.left,
         cRect.top - rect.top,
         cRect.width,
@@ -116,6 +143,15 @@ export async function captureElementSnapshot(
     const eRect = el.getBoundingClientRect();
     if (eRect.width <= 0 || eRect.height <= 0) continue;
     const lines = (el.innerText || "").split("\n").filter(Boolean);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(
+      eRect.left - rect.left,
+      eRect.top - rect.top,
+      eRect.width,
+      eRect.height + 4,
+    );
+    ctx.clip();
     lines.forEach((line, idx) => {
       ctx.fillText(
         line,
@@ -123,6 +159,7 @@ export async function captureElementSnapshot(
         eRect.top - rect.top + 14 + idx * 15,
       );
     });
+    ctx.restore();
   }
 
   const dataUrl = out.toDataURL("image/png");

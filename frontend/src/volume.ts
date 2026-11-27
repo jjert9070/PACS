@@ -236,8 +236,26 @@ export function projectFrameOverlaysTo3D(
     pointList.push(wx, wy, wz);
   };
 
+  const sourceIds: string[] = Array.isArray(
+    (payload.derivation as { source_ids?: unknown } | undefined)?.source_ids,
+  )
+    ? ((payload.derivation as { source_ids: unknown[] }).source_ids.filter(
+        (s): s is string => typeof s === "string",
+      ))
+    : [];
+
   for (const [key, f] of Object.entries(frames)) {
-    const rawK = Number.isInteger(f.ref?.frame_index) ? f.ref.frame_index : Number(key);
+    let rawK = Number.isInteger(f.ref?.frame_index) ? f.ref.frame_index : Number(key);
+    const refSourceId = f.ref?.source_id;
+    if (refSourceId && sourceIds.length > 1) {
+      const matched = sourceIds.findIndex(
+        (sid) =>
+          sid === refSourceId ||
+          sid.endsWith(`/${refSourceId}`) ||
+          refSourceId.endsWith(`/${sid}`),
+      );
+      if (matched >= 0) rawK = matched;
+    }
     if (!Number.isFinite(rawK)) continue;
     const k = Math.max(0, Math.min(maxK, rawK));
 

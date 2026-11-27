@@ -93,6 +93,30 @@ export function VolumeView({
     } | null>(null),
     rightDownPos = useRef<[number, number] | null>(null);
   useEffect(() => {
+    const onCollectWebgl = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        captures?: Array<{ canvas: HTMLCanvasElement; promise: Promise<string> }>;
+      }>).detail;
+      if (!detail?.captures) return;
+      for (let i = 0; i < views.current.length; i++) {
+        const rw = views.current[i]?.rw;
+        const canvas =
+          rw?.getOpenGLRenderWindow?.()?.getCanvas?.() ??
+          hosts.current[i]?.querySelector("canvas");
+        if (!rw || !canvas) continue;
+        try {
+          const rwCore = rw.getRenderWindow();
+          if (typeof rwCore?.captureImages === "function") {
+            const captures = rwCore.captureImages("image/png");
+            if (Array.isArray(captures) && captures[0]) {
+              detail.captures.push({ canvas, promise: captures[0] });
+            }
+          }
+        } catch {
+          /* ignore disposed WebGL context */
+        }
+      }
+    };
     const onPrepareSnapshot = () => {
       for (let i = 0; i < views.current.length; i++) {
         const rw = views.current[i]?.rw;
@@ -105,8 +129,10 @@ export function VolumeView({
         }
       }
     };
+    window.addEventListener("pacs:collect-webgl-snapshots", onCollectWebgl);
     window.addEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
     return () => {
+      window.removeEventListener("pacs:collect-webgl-snapshots", onCollectWebgl);
       window.removeEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
     };
   }, []);
