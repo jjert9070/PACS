@@ -293,7 +293,7 @@ export function Viewport({
     [boxDraft, setBoxDraft] = useState<{ a: Point; b: Point } | null>(null),
     [lassoDraft, setLassoDraft] = useState<Point[] | null>(null),
     [multiSelected, setMultiSelected] = useState<string[]>([]),
-    [hoverHit, setHoverHit] = useState(false),
+    [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null),
     [paint, setPaint] = useState(0);
   const lastMiddleClick = useRef(0);
   const [fallbackReason, setFallbackReason] = useState("");
@@ -331,6 +331,10 @@ export function Viewport({
   const rotationDeg =
     (((view.turns * 90 + (view.angle ?? 0)) % 360) + 360) % 360;
   const processed = pane.displaymode === "processed";
+  const sopClassUid = pane.source.metadata.sopClassUid || pane.source.instance.sop_class_uid;
+  const enhanced =
+    sopClassUid === "1.2.840.10008.5.1.4.1.1.2.1" ||
+    sopClassUid === "1.2.840.10008.5.1.4.1.1.4.1";
   const processedUrl =
     processed && frame.evaluation?.result_png_base64
       ? "data:image/png;base64," + frame.evaluation.result_png_base64
@@ -389,10 +393,12 @@ export function Viewport({
   }, []);
 
   useEffect(() => {
-    if (processed) {
+    if (processed || enhanced) {
       viewport.current = null;
       setStatus("fallback");
-      setFallbackReason("B 서버 처리 결과");
+      setFallbackReason(
+        processed ? "B 서버 처리 결과" : "Enhanced DICOM의 프레임별 변환을 서버에서 적용합니다.",
+      );
       return;
     }
     let disposed = false;
@@ -576,7 +582,7 @@ export function Viewport({
         }
       }
     };
-  }, [pane.source.hash, pane.generation, pane.id, processed]);
+  }, [pane.source.hash, pane.generation, pane.id, processed, enhanced]);
 
   useLayoutEffect(() => {
     gesture.current = null;
@@ -593,6 +599,10 @@ export function Viewport({
     setCalibrateDraft(null);
     setFreehandDraft(null);
     setHandlePreview(null);
+    setBoxDraft(null);
+    setLassoDraft(null);
+    setMultiSelected([]);
+    setHoveredObjectId(null);
     setCalloutEditor(null);
     setDisplayedFrame(null);
     setProbe(null);
@@ -1147,7 +1157,13 @@ export function Viewport({
   }, [tool, pane.frame]);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const editing = e.target instanceof Element && e.target.closest(
+        'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
+      );
       if (e.key === "Escape") {
+        gesture.current = null;
+        setDraw(null);
+        setPenDraft(null);
         setContextMenu(null);
         setAngleDraft([]);
         setAngleHover(null);
@@ -1161,13 +1177,13 @@ export function Viewport({
         setBoxDraft(null);
         setLassoDraft(null);
         setMultiSelected([]);
+        setHoveredObjectId(null);
+        if (active && tool === "select") current.current.onSelect("");
       } else if (
         e.key === "Enter" &&
         (tool === "polygon" || tool === "polyline") &&
         polyDraft.length >= (tool === "polygon" ? 3 : 2) &&
-        !(e.target as HTMLElement)?.closest(
-          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
-        )
+        !editing
       ) {
         e.preventDefault();
         finishPolyDraft(polyDraft, tool);
@@ -1175,18 +1191,14 @@ export function Viewport({
         e.key === "Backspace" &&
         (tool === "polygon" || tool === "polyline") &&
         polyDraft.length > 0 &&
-        !(e.target as HTMLElement)?.closest(
-          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
-        )
+        !editing
       ) {
         e.preventDefault();
         setPolyDraft((old) => old.slice(0, -1));
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         multiSelected.length > 0 &&
-        !(e.target as HTMLElement)?.closest(
-          'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
-        )
+        !editing
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -1197,7 +1209,7 @@ export function Viewport({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [multiSelected, tool, polyDraft]);
+  }, [active, multiSelected, tool, polyDraft]);
   const pointInPolygon = (pt: Point, poly: Point[]): boolean => {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1294,6 +1306,7 @@ export function Viewport({
     return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
   };
   const findHitId = (pt: Point): string | null => {
+    if (annotationsHidden) return null;
     const hit = [...frame.annotations]
       .reverse()
       .find((a) =>
@@ -1716,6 +1729,8 @@ export function Viewport({
       effective === "select" &&
       pane.selected &&
       event.button === 0 &&
+      multiSelected.length < 2 &&
+      !annotationsHidden &&
       !annotationsLocked
     ) {
       const curSelectedDrawing = (frame.drawings || []).find(
@@ -1723,9 +1738,18 @@ export function Viewport({
       );
       if (curSelectedDrawing) {
         const ctrlPts = drawingControlPoints(curSelectedDrawing);
-        const hitHandleIdx = ctrlPts.findIndex(
-          (cp) => Math.hypot(cp[0] - point[0], cp[1] - point[1]) < 12,
-        );
+        const convert = gpuFrameReady ? canvasPoint : (p: Point) => p;
+        const click = convert(point);
+        let hitHandleIdx = -1;
+        let nearest = toScreenPx(9);
+        ctrlPts.forEach((cp, index) => {
+          const location = convert(cp);
+          const distance = Math.hypot(location[0] - click[0], location[1] - click[1]);
+          if (distance < nearest) {
+            nearest = distance;
+            hitHandleIdx = index;
+          }
+        });
         if (hitHandleIdx >= 0) {
           gesture.current = {
             start: point,
@@ -1735,7 +1759,7 @@ export function Viewport({
             ref: JSON.stringify(frame.ref),
             button: event.button,
             tool: "select",
-            moved: true,
+            moved: false,
             dragHandle: {
               drawing: curSelectedDrawing,
               handleIndex: hitHandleIdx,
@@ -1856,14 +1880,14 @@ export function Viewport({
         y: hoverPt[1],
         value: samplePixelValue(hoverPt),
       });
-      if (!gesture.current && (tool === "select" || tool === "eraser")) {
-        setHoverHit(Boolean(findHitId(hoverPt)));
-      } else if (hoverHit) {
-        setHoverHit(false);
+      if (active && frameReady && !gesture.current && (tool === "select" || tool === "eraser")) {
+        setHoveredObjectId(findHitId(hoverPt));
+      } else if (hoveredObjectId) {
+        setHoveredObjectId(null);
       }
     } else {
       setProbe(null);
-      if (hoverHit) setHoverHit(false);
+      if (hoveredObjectId) setHoveredObjectId(null);
     }
     if (tool === "angle" && angleDraft.length > 0) {
       if (hoverPt) setAngleHover(hoverPt);
@@ -1906,6 +1930,8 @@ export function Viewport({
       return;
     }
     if (g.dragHandle) {
+      if (!g.moved && Math.hypot(event.clientX - g.client[0], event.clientY - g.client[1]) < 3) return;
+      g.moved = true;
       const pt = original(event, "clamp");
       if (pt) {
         setHandlePreview(
@@ -1995,11 +2021,12 @@ export function Viewport({
     setLoupePos(null);
     if (!g) return;
     if (g.dragHandle) {
+      setHandlePreview(null);
+      if (!g.moved || annotationsLocked || g.revision !== pane.viewRevision || g.ref !== frameKey) return;
       const pt = original(event, "clamp");
       const updated = pt
         ? applyHandleMove(g.dragHandle.drawing, g.dragHandle.handleIndex, pt)
         : handlePreview;
-      setHandlePreview(null);
       if (updated) current.current.onUpdateDrawing?.(updated);
       return;
     }
@@ -2305,8 +2332,9 @@ export function Viewport({
       }
     } else if (g.tool === "select") {
       if (g.moved) {
-        const hits =
-          g.selectMode === "lasso" && g.lassoPoints
+        const hits = annotationsHidden
+          ? []
+          : g.selectMode === "lasso" && g.lassoPoints
             ? findObjectsInLasso(g.lassoPoints)
             : findObjectsInBox(g.start, point, point[0] < g.start[0]);
         if (hits.length > 1) {
@@ -2331,6 +2359,33 @@ export function Viewport({
     const currentScale = Math.max(0.0001, fallbackScale * Math.abs(view.zoom));
     return px / currentScale;
   };
+  const previewIds = boxDraft
+    ? findObjectsInBox(boxDraft.a, boxDraft.b, boxDraft.b[0] < boxDraft.a[0])
+    : lassoDraft ? findObjectsInLasso(lassoDraft) : null;
+  const selectionPreview = previewIds && new Set(previewIds);
+  const selectionState = (id: string) => {
+    if (selectionPreview) return selectionPreview.has(id) ? "preview" : undefined;
+    if (id === pane.selected || multiSelected.includes(id)) return "selected";
+    return tool === "select" && id === hoveredObjectId ? "hover" : undefined;
+  };
+  const renderVertices = (points: Point[], state: "draft" | "hover" | "selected", startMarker = false) => {
+    const convert = gpuFrameReady ? canvasPoint : (p: Point) => p;
+    return (
+      <g data-vertex-state={state} aria-hidden="true" pointerEvents="none">
+        {points.map((point, index) => {
+          const [x, y] = convert(point);
+          const first = startMarker && index === 0;
+          return (
+            <circle key={index} cx={x} cy={y}
+              r={toScreenPx(first ? 6 : state === "selected" ? 5 : 3.5)}
+              fill={first ? "var(--cyan)" : "white"}
+              stroke="#0b1220" strokeWidth={toScreenPx(2)}
+            />
+          );
+        })}
+      </g>
+    );
+  };
   const renderAnnotation = (
     annotation:
       | Annotation
@@ -2341,12 +2396,15 @@ export function Viewport({
         },
     key: string,
   ) => {
-    const color =
+    const selected =
       "annotation_id" in annotation &&
-      (annotation.annotation_id === pane.selected ||
-        multiSelected.includes(annotation.annotation_id))
-        ? "#38bdf8"
-        : "#f59e0b";
+      selectionState(annotation.annotation_id);
+    const color = selected === "selected" ? "var(--cyan)" : "#f59e0b";
+    const vertices = key === "draft"
+      ? "draft"
+      : tool === "select" && multiSelected.length < 2 && (selected === "hover" || selected === "selected")
+        ? selected
+        : null;
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     const [colMm, rowMm] = getVerifiedSpacing();
@@ -2361,7 +2419,8 @@ export function Viewport({
     const textStrokeW = toScreenPx(3);
     const fontSize = toScreenPx(12);
     if (annotation.kind === "line") {
-      const pts = annotation.points!.map(convert);
+      const points = annotation.points!;
+      const pts = points.map(convert);
       const rawA = annotation.points![0];
       const rawB = annotation.points![1];
       const dx = rawB[0] - rawA[0];
@@ -2387,6 +2446,7 @@ export function Viewport({
             strokeWidth={strokeW}
             vectorEffect="non-scaling-stroke"
           />
+          {vertices && renderVertices(points, vertices)}
           {livePx > 0.5 && (
             <text
               x={midX}
@@ -2426,12 +2486,14 @@ export function Viewport({
     return (
       <g key={key}>
         <polygon
+          className="overlay-area"
           points={screenCorners.map((p) => p.join(",")).join(" ")}
           stroke={color}
           fill="none"
           strokeWidth={strokeW}
           vectorEffect="non-scaling-stroke"
         />
+        {vertices && renderVertices(corners, vertices)}
         {liveW > 0 && liveH > 0 && (
           <text
             x={labelX}
@@ -2453,33 +2515,19 @@ export function Viewport({
   const renderDrawing = (rawD: DrawingOverlay, key: string) => {
     const d =
       handlePreview && handlePreview.id === rawD.id ? handlePreview : rawD;
-    const selected = d.id === pane.selected || multiSelected.includes(d.id);
+    const selected = selectionState(d.id) === "selected";
     const color = d.color || "#38bdf8";
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     const labelFontSize = toScreenPx(12);
     const strokeW = toScreenPx(2.2);
     const textStrokeW = toScreenPx(3);
-    const handleR = toScreenPx(5);
-    const handleStrokeW = toScreenPx(2);
     const renderHandles = () => {
-      if (!selected || multiSelected.length > 1) return null;
+      const state = key.startsWith("draft-") ? "draft" : selectionState(d.id);
+      if (state !== "draft" && (tool !== "select" || multiSelected.length > 1)) return null;
+      if (state !== "draft" && state !== "selected" && state !== "hover") return null;
       const pts = drawingControlPoints(d);
-      if (!pts.length) return null;
-      return pts.map((cp, idx) => {
-        const c = convert(cp);
-        return (
-          <circle
-            key={`${key}-h-${idx}`}
-            cx={c[0]}
-            cy={c[1]}
-            r={handleR}
-            fill="#0b1220"
-            stroke="#38bdf8"
-            strokeWidth={handleStrokeW}
-          />
-        );
-      });
+      return pts.length ? renderVertices(pts, state) : null;
     };
     if (d.kind === "pen") {
       const pts = d.points.map(convert);
@@ -2517,6 +2565,7 @@ export function Viewport({
       return (
         <g key={key}>
           <ellipse
+            className="overlay-area"
             cx={c[0]}
             cy={c[1]}
             rx={rx}
@@ -2527,6 +2576,10 @@ export function Viewport({
             strokeWidth={selected ? 2.6 : 2}
             vectorEffect="non-scaling-stroke"
           />
+          {key === "draft-ellipse" && renderVertices([
+            [x0, (y0 + y1) / 2], [(x0 + x1) / 2, y0],
+            [x1, (y0 + y1) / 2], [(x0 + x1) / 2, y1],
+          ], "draft")}
           {areaLabel && (
             <text
               x={c[0] + rx + toScreenPx(6)}
@@ -2667,6 +2720,7 @@ export function Viewport({
       return (
         <g key={key}>
           <polygon
+            className="overlay-area"
             points={pts.map((p) => p.join(",")).join(" ")}
             fill={hexToRgba(color, 0.12)}
             stroke={color}
@@ -2699,6 +2753,7 @@ export function Viewport({
               {statLine}
             </text>
           )}
+          {renderHandles()}
         </g>
       );
     }
@@ -2863,6 +2918,7 @@ export function Viewport({
       return (
         <g key={key}>
           <polygon
+            className="overlay-area"
             points={pts.map((p) => p.join(",")).join(" ")}
             fill={hexToRgba(color, 0.22)}
             stroke={color}
@@ -3087,6 +3143,21 @@ export function Viewport({
       </g>
     );
   };
+  const renderOverlayObjects = () => !annotationsHidden && (
+    <>
+      {frame.annotations.map((annotation) => (
+        <g key={annotation.annotation_id} data-overlay-id={annotation.annotation_id}
+          data-selection={selectionState(annotation.annotation_id)}>
+          {renderAnnotation(annotation, annotation.annotation_id)}
+        </g>
+      ))}
+      {(frame.drawings || []).map((drawing) => (
+        <g key={drawing.id} data-overlay-id={drawing.id} data-selection={selectionState(drawing.id)}>
+          {renderDrawing(drawing, drawing.id)}
+        </g>
+      ))}
+    </>
+  );
   const renderLiveDrafts = () => {
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
@@ -3222,18 +3293,20 @@ export function Viewport({
                             ? "#fde047"
                             : "#f43f5e";
                       return (
-                        <polygon
-                          key="draft-utility-box"
-                          points={corners
-                            .map(convert)
-                            .map((p) => p.join(","))
-                            .join(" ")}
-                          fill="rgba(56, 189, 248, 0.12)"
-                          stroke={strokeCol}
-                          strokeWidth={1.8}
-                          strokeDasharray="5 3"
-                          vectorEffect="non-scaling-stroke"
-                        />
+                        <g key="draft-utility-box">
+                          <polygon
+                            points={corners
+                              .map(convert)
+                              .map((p) => p.join(","))
+                              .join(" ")}
+                            fill="rgba(56, 189, 248, 0.12)"
+                            stroke={strokeCol}
+                            strokeWidth={1.8}
+                            strokeDasharray="5 3"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                          {renderVertices(corners, "draft")}
+                        </g>
                       );
                     })()
                   : renderAnnotation(
@@ -3377,18 +3450,7 @@ export function Viewport({
                 vectorEffect="non-scaling-stroke"
               />
             )}
-            {polyDraft.map((pt, idx) => {
-              const c = convert(pt);
-              return (
-                <circle
-                  key={`draft-poly-v-${idx}`}
-                  cx={c[0]}
-                  cy={c[1]}
-                  r={toScreenPx(idx === 0 && tool === "polygon" ? 4.5 : 3)}
-                  fill={idx === 0 && tool === "polygon" ? "#38bdf8" : drawColor}
-                />
-              );
-            })}
+            {renderVertices(polyDraft, "draft", tool === "polygon")}
           </g>
         )}
         {quadDraft.length > 0 && quadHover && (
@@ -3635,10 +3697,11 @@ export function Viewport({
         ref={wrapper}
         className="image-area"
         data-tool={tool}
-        data-hover-hit={hoverHit ? "true" : undefined}
+        data-hover-hit={hoveredObjectId ? "true" : undefined}
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
         onPointerUp={pointerUp}
+        onPointerLeave={() => setHoveredObjectId(null)}
         onDoubleClick={(e) => {
           if (
             (e.target as HTMLElement)?.closest(
@@ -3685,6 +3748,13 @@ export function Viewport({
         onPointerCancel={() => {
           gesture.current = null;
           setDraw(null);
+          setPenDraft(null);
+          setFreehandDraft(null);
+          setBoxDraft(null);
+          setLassoDraft(null);
+          setHandlePreview(null);
+          setHoveredObjectId(null);
+          setLoupePos(null);
         }}
         onWheel={(e) => {
           e.preventDefault();
@@ -3831,12 +3901,7 @@ export function Viewport({
               {serverFrameReady && (
                 <g>
                   {renderShutterOverlay(true)}
-                  {!annotationsHidden &&
-                    frame.annotations.map((a) =>
-                      renderAnnotation(a, a.annotation_id),
-                    )}
-                  {!annotationsHidden &&
-                    (frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+                  {renderOverlayObjects()}
                   {renderLiveDrafts()}
                 </g>
               )}
@@ -3846,12 +3911,7 @@ export function Viewport({
         {gpuFrameReady && (
           <svg className="canvas-overlay">
             {renderShutterOverlay(false)}
-            {!annotationsHidden &&
-              frame.annotations.map((a) =>
-                renderAnnotation(a, a.annotation_id),
-              )}
-            {!annotationsHidden &&
-              (frame.drawings || []).map((d) => renderDrawing(d, d.id))}
+            {renderOverlayObjects()}
             {renderLiveDrafts()}
           </svg>
         )}
@@ -4215,79 +4275,6 @@ export function Viewport({
               )}
             </div>
           )}
-        {(annotationsHidden ||
-          annotationsLocked ||
-          view.shutter ||
-          manualSpacingMm ||
-          frame.annotations.length > 0 ||
-          (frame.drawings?.length ?? 0) > 0 ||
-          !["select", "window", "pan", "zoom", "rotate"].includes(tool)) && (
-          <div
-            className="viewport-status-pills"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {!["select", "window", "pan", "zoom", "rotate"].includes(tool) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraw(null);
-                  setPenDraft(null);
-                  setFreehandDraft(null);
-                  setPolyDraft([]);
-                  setPolyHover(null);
-                  setAngleDraft([]);
-                  setAngleHover(null);
-                  setQuadDraft([]);
-                  setQuadHover(null);
-                  setCircle3Draft([]);
-                  setCircle3Hover(null);
-                  setCalibrateDraft(null);
-                  setCalloutEditor(null);
-                  onToolChange?.("select");
-                }}
-              >
-                ✕ 명령 취소 (선택 모드 / Esc)
-              </button>
-            )}
-            {(annotationsHidden ||
-              frame.annotations.length > 0 ||
-              (frame.drawings?.length ?? 0) > 0) &&
-              onToggleAnnotationsHidden && (
-                <button
-                  type="button"
-                  onClick={() => onToggleAnnotationsHidden()}
-                >
-                  {annotationsHidden
-                    ? `주석 숨김 중 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개 다시 표시)`
-                    : `주석 잠시 숨기기 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개)`}
-                </button>
-              )}
-            {annotationsLocked && (
-              <button
-                type="button"
-                onClick={() => onToggleAnnotationsLocked?.()}
-              >
-                주석 잠금 (해제)
-              </button>
-            )}
-            {view.shutter && (
-              <button
-                type="button"
-                onClick={() => onView({ ...view, shutter: null })}
-              >
-                셔터 해제
-              </button>
-            )}
-            {manualSpacingMm && (
-              <button
-                type="button"
-                onClick={() => onManualSpacingChange?.(null)}
-              >
-                수동 보정 {manualSpacingMm}mm/px (해제)
-              </button>
-            )}
-          </div>
-        )}
         {(view.flipH || view.flipV) && (
           <div className="flip-safety-badge" role="status">
             ⚠ FLIPPED ({view.flipH && view.flipV ? "좌우 및 상하 반전" : view.flipH ? "좌우 반전" : "상하 반전"})
@@ -4385,180 +4372,6 @@ export function Viewport({
               </button>
             </div>
           )}
-        {active &&
-          frameReady &&
-          !contextMenu &&
-          !(
-            (tool === "polyline" || tool === "polygon") &&
-            polyDraft.length > 0
-          ) &&
-          (multiSelected.length > 1 || selectedAnnotation || selectedDrawing) && (
-          <div
-            className="selected-object-hud"
-            role="status"
-            aria-label="선택한 객체 빠른 정보"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            {multiSelected.length > 1 ? (
-              <>
-                <span className="soh-badge">다중 선택</span>
-                <strong>{multiSelected.length}개 객체 선택됨</strong>
-              </>
-            ) : selectedAnnotation ? (
-              <>
-                <span className="soh-badge">
-                  {selectedAnnotation.kind === "line" ? "선/길이" : "사각형 ROI"}
-                </span>
-                <strong>
-                  {selectedAnnotation.measurement.physical_value !== null &&
-                  selectedAnnotation.measurement.physical_unit
-                    ? `${selectedAnnotation.measurement.physical_value.toFixed(1)} ${selectedAnnotation.measurement.physical_unit}`
-                    : `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit}`}
-                </strong>
-                <span className="soh-meta">
-                  {selectedAnnotation.measurement.physical_value !== null
-                    ? `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit} (B 검증)`
-                    : selectedAnnotation.measurement.calibration_reason || "픽셀 기준"}
-                </span>
-              </>
-            ) : selectedDrawing ? (
-              <>
-                <span className="soh-badge">
-                  {selectedDrawing.kind === "angle"
-                    ? "각도"
-                    : selectedDrawing.kind === "cobb"
-                      ? "Cobb 각도"
-                      : selectedDrawing.kind === "ctr"
-                        ? "심흉비 CTR"
-                        : selectedDrawing.kind === "probe"
-                          ? "HU 프로브"
-                          : selectedDrawing.kind === "bidirectional"
-                            ? "양방향 RECIST"
-                            : selectedDrawing.kind === "polygon"
-                              ? "다각형 ROI"
-                              : selectedDrawing.kind === "freehand_roi"
-                                ? "자유 ROI"
-                                : selectedDrawing.kind === "polyline"
-                                  ? "곡선 길이"
-                                  : selectedDrawing.kind === "stamp"
-                                    ? "순차 스탬프"
-                                    : selectedDrawing.kind === "ref_line"
-                                      ? "기준선"
-                                      : selectedDrawing.kind === "circle3"
-                                        ? "3점 원"
-                                        : selectedDrawing.kind === "magic_wand"
-                                          ? "매직완드 ROI"
-                                          : selectedDrawing.kind === "ellipse"
-                                            ? "타원 ROI"
-                                            : selectedDrawing.kind === "arrow"
-                                              ? "화살표"
-                                              : selectedDrawing.kind === "note"
-                                                ? "메모"
-                                                : "펜"}
-                </span>
-                <strong>{formatDrawingLabel(selectedDrawing)}</strong>
-                {(selectedDrawing.kind === "ellipse" ||
-                  selectedDrawing.kind === "polygon" ||
-                  selectedDrawing.kind === "freehand_roi" ||
-                  selectedDrawing.kind === "magic_wand") &&
-                  selectedDrawing.stats && (
-                    <span className="soh-meta">
-                      Mean {selectedDrawing.stats.mean} / SD{" "}
-                      {selectedDrawing.stats.std} (Min{" "}
-                      {selectedDrawing.stats.min}, Max{" "}
-                      {selectedDrawing.stats.max}, N={selectedDrawing.stats.count})
-                    </span>
-                  )}
-                {(selectedDrawing.kind === "arrow" ||
-                  selectedDrawing.kind === "note") && (
-                  <span className="soh-meta">더블클릭으로 바로 수정</span>
-                )}
-              </>
-            ) : null}
-            <div className="soh-actions">
-              {selectedDrawing && onUpdateDrawing && multiSelected.length <= 1 && (
-                <div className="soh-colors" role="group" aria-label="선택 객체 색상 변경">
-                  {DRAW_COLOR_PRESETS.map((preset) => (
-                    <button
-                      key={preset.color}
-                      type="button"
-                      aria-label={`색상 변경: ${preset.label}`}
-                      title={preset.label}
-                      className={`color-swatch ${selectedDrawing.color === preset.color ? "selected" : ""}`}
-                      onClick={() => {
-                        onUpdateDrawing({
-                          ...selectedDrawing,
-                          color: preset.color,
-                        });
-                        onDrawColorChange?.(preset.color);
-                      }}
-                    >
-                      <span
-                        className="color-dot"
-                        style={{ backgroundColor: preset.color }}
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-              {selectedDrawing &&
-                (selectedDrawing.kind === "arrow" ||
-                  selectedDrawing.kind === "note") &&
-                multiSelected.length <= 1 && (
-                  <button
-                    type="button"
-                    className="roi-action"
-                    onClick={() => openCalloutEditorFor(selectedDrawing)}
-                  >
-                    수정
-                  </button>
-                )}
-              {(selectedAnnotation?.kind === "rectangle" ||
-                selectedDrawing?.kind === "ellipse" ||
-                selectedDrawing?.kind === "polygon" ||
-                selectedDrawing?.kind === "freehand_roi" ||
-                selectedDrawing?.kind === "magic_wand" ||
-                selectedDrawing?.kind === "circle3") &&
-                onOpenRoiTools && (
-                  <button
-                    type="button"
-                    className="roi-action"
-                    onClick={() => onOpenRoiTools()}
-                  >
-                    ROI 통계/처리
-                  </button>
-                )}
-              <button
-                type="button"
-                className="danger"
-                disabled={annotationsLocked}
-                onClick={() => {
-                  if (multiSelected.length > 1) {
-                    onErase?.(multiSelected);
-                    setMultiSelected([]);
-                    onSelect("");
-                  } else {
-                    const target =
-                      selectedAnnotation?.annotation_id || selectedDrawing?.id;
-                    if (target) onErase?.(target);
-                  }
-                }}
-              >
-                {multiSelected.length > 1 ? "모두 삭제 (Del)" : "삭제 (Del)"}
-              </button>
-              <button
-                type="button"
-                aria-label="선택 해제"
-                onClick={() => {
-                  setMultiSelected([]);
-                  onSelect("");
-                }}
-              >
-                닫기
-              </button>
-            </div>
-          </div>
-        )}
         {contextMenu &&
           createPortal(
             <div
@@ -4940,6 +4753,254 @@ export function Viewport({
           </>
         )}
       </div>
+      {(annotationsHidden ||
+        annotationsLocked ||
+        view.shutter ||
+        manualSpacingMm ||
+        frame.annotations.length > 0 ||
+        (frame.drawings?.length ?? 0) > 0 ||
+        !["select", "window", "pan", "zoom", "rotate"].includes(tool)) && (
+        <div
+          className="viewport-status-pills"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {!["select", "window", "pan", "zoom", "rotate"].includes(tool) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraw(null);
+                setPenDraft(null);
+                setFreehandDraft(null);
+                setPolyDraft([]);
+                setPolyHover(null);
+                setAngleDraft([]);
+                setAngleHover(null);
+                setQuadDraft([]);
+                setQuadHover(null);
+                setCircle3Draft([]);
+                setCircle3Hover(null);
+                setCalibrateDraft(null);
+                setCalloutEditor(null);
+                onToolChange?.("select");
+              }}
+            >
+              ✕ 명령 취소 (선택 모드 / Esc)
+            </button>
+          )}
+          {(annotationsHidden ||
+            frame.annotations.length > 0 ||
+            (frame.drawings?.length ?? 0) > 0) &&
+            onToggleAnnotationsHidden && (
+              <button
+                type="button"
+                onClick={() => onToggleAnnotationsHidden()}
+              >
+                {annotationsHidden
+                  ? `주석 숨김 중 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개 다시 표시)`
+                  : `주석 잠시 숨기기 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개)`}
+              </button>
+            )}
+          {annotationsLocked && (
+            <button
+              type="button"
+              onClick={() => onToggleAnnotationsLocked?.()}
+            >
+              주석 잠금 (해제)
+            </button>
+          )}
+          {view.shutter && (
+            <button
+              type="button"
+              onClick={() => onView({ ...view, shutter: null })}
+            >
+              셔터 해제
+            </button>
+          )}
+          {manualSpacingMm && (
+            <button
+              type="button"
+              onClick={() => onManualSpacingChange?.(null)}
+            >
+              수동 보정 {manualSpacingMm}mm/px (해제)
+            </button>
+          )}
+        </div>
+      )}
+      {active &&
+        frameReady &&
+        !annotationsHidden &&
+        !contextMenu &&
+        !(
+          (tool === "polyline" || tool === "polygon") &&
+          polyDraft.length > 0
+        ) &&
+        (multiSelected.length > 1 || selectedAnnotation || selectedDrawing) && (
+        <div
+          className="selected-object-hud"
+          role="status"
+          aria-label="선택한 객체 빠른 정보"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {multiSelected.length > 1 ? (
+            <>
+              <span className="soh-badge">다중 선택</span>
+              <strong>{multiSelected.length}개 객체 선택됨</strong>
+            </>
+          ) : selectedAnnotation ? (
+            <>
+              <span className="soh-badge">
+                {selectedAnnotation.kind === "line" ? "선/길이" : "사각형 ROI"}
+              </span>
+              <strong>
+                {selectedAnnotation.measurement.physical_value !== null &&
+                selectedAnnotation.measurement.physical_unit
+                  ? `${selectedAnnotation.measurement.physical_value.toFixed(1)} ${selectedAnnotation.measurement.physical_unit}`
+                  : `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit}`}
+              </strong>
+              <span className="soh-meta">
+                {selectedAnnotation.measurement.physical_value !== null
+                  ? `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit} (B 검증)`
+                  : selectedAnnotation.measurement.calibration_reason || "픽셀 기준"}
+              </span>
+            </>
+          ) : selectedDrawing ? (
+            <>
+              <span className="soh-badge">
+                {selectedDrawing.kind === "angle"
+                  ? "각도"
+                  : selectedDrawing.kind === "cobb"
+                    ? "Cobb 각도"
+                    : selectedDrawing.kind === "ctr"
+                      ? "심흉비 CTR"
+                      : selectedDrawing.kind === "probe"
+                        ? "HU 프로브"
+                        : selectedDrawing.kind === "bidirectional"
+                          ? "양방향 RECIST"
+                          : selectedDrawing.kind === "polygon"
+                            ? "다각형 ROI"
+                            : selectedDrawing.kind === "freehand_roi"
+                              ? "자유 ROI"
+                              : selectedDrawing.kind === "polyline"
+                                ? "곡선 길이"
+                                : selectedDrawing.kind === "stamp"
+                                  ? "순차 스탬프"
+                                  : selectedDrawing.kind === "ref_line"
+                                    ? "기준선"
+                                    : selectedDrawing.kind === "circle3"
+                                      ? "3점 원"
+                                      : selectedDrawing.kind === "magic_wand"
+                                        ? "매직완드 ROI"
+                                        : selectedDrawing.kind === "ellipse"
+                                          ? "타원 ROI"
+                                          : selectedDrawing.kind === "arrow"
+                                            ? "화살표"
+                                            : selectedDrawing.kind === "note"
+                                              ? "메모"
+                                              : "펜"}
+              </span>
+              <strong>{formatDrawingLabel(selectedDrawing)}</strong>
+              {(selectedDrawing.kind === "ellipse" ||
+                selectedDrawing.kind === "polygon" ||
+                selectedDrawing.kind === "freehand_roi" ||
+                selectedDrawing.kind === "magic_wand") &&
+                selectedDrawing.stats && (
+                  <span className="soh-meta">
+                    Mean {selectedDrawing.stats.mean} / SD{" "}
+                    {selectedDrawing.stats.std} (Min{" "}
+                    {selectedDrawing.stats.min}, Max{" "}
+                    {selectedDrawing.stats.max}, N={selectedDrawing.stats.count})
+                  </span>
+                )}
+              {(selectedDrawing.kind === "arrow" ||
+                selectedDrawing.kind === "note") && (
+                <span className="soh-meta">더블클릭으로 바로 수정</span>
+              )}
+            </>
+          ) : null}
+          <div className="soh-actions">
+            {selectedDrawing && onUpdateDrawing && multiSelected.length <= 1 && (
+              <div className="soh-colors" role="group" aria-label="선택 객체 색상 변경">
+                {DRAW_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    aria-label={`색상 변경: ${preset.label}`}
+                    title={preset.label}
+                    className={`color-swatch ${selectedDrawing.color === preset.color ? "selected" : ""}`}
+                    onClick={() => {
+                      onUpdateDrawing({
+                        ...selectedDrawing,
+                        color: preset.color,
+                      });
+                      onDrawColorChange?.(preset.color);
+                    }}
+                  >
+                    <span
+                      className="color-dot"
+                      style={{ backgroundColor: preset.color }}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+            {selectedDrawing &&
+              (selectedDrawing.kind === "arrow" ||
+                selectedDrawing.kind === "note") &&
+              multiSelected.length <= 1 && (
+                <button
+                  type="button"
+                  className="roi-action"
+                  onClick={() => openCalloutEditorFor(selectedDrawing)}
+                >
+                  수정
+                </button>
+              )}
+            {(selectedAnnotation?.kind === "rectangle" ||
+              selectedDrawing?.kind === "ellipse" ||
+              selectedDrawing?.kind === "polygon" ||
+              selectedDrawing?.kind === "freehand_roi" ||
+              selectedDrawing?.kind === "magic_wand" ||
+              selectedDrawing?.kind === "circle3") &&
+              onOpenRoiTools && (
+                <button
+                  type="button"
+                  className="roi-action"
+                  onClick={() => onOpenRoiTools()}
+                >
+                  ROI 통계/처리
+                </button>
+              )}
+            <button
+              type="button"
+              className="danger"
+              disabled={annotationsLocked}
+              onClick={() => {
+                if (multiSelected.length > 1) {
+                  onErase?.(multiSelected);
+                  setMultiSelected([]);
+                  onSelect("");
+                } else {
+                  const target =
+                    selectedAnnotation?.annotation_id || selectedDrawing?.id;
+                  if (target) onErase?.(target);
+                }
+              }}
+            >
+              {multiSelected.length > 1 ? "모두 삭제 (Del)" : "삭제 (Del)"}
+            </button>
+            <button
+              type="button"
+              aria-label="선택 해제"
+              onClick={() => {
+                setMultiSelected([]);
+                onSelect("");
+              }}
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
       <div className="frame-control">
         <button
           type="button"

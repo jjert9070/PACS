@@ -529,6 +529,15 @@ class VtkHandoffBranchTests(unittest.TestCase):
             ds.HighBit = 15
             ds.PixelRepresentation = 1
 
+            if modality == "CT":
+                shared = Dataset()
+                rescale = Dataset()
+                rescale.RescaleSlope = 1
+                rescale.RescaleIntercept = -1024
+                rescale.RescaleType = "HU"
+                shared.PixelValueTransformationSequence = Sequence([rescale])
+                ds.SharedFunctionalGroupsSequence = Sequence([shared])
+
             pffg = []
             for k in range(3):
                 fg = Dataset()
@@ -552,6 +561,8 @@ class VtkHandoffBranchTests(unittest.TestCase):
             self.assertEqual(meta_out["z_spacing_source"], "per_frame_position")
             self.assertTrue(meta_out["z_spacing_verified"])
             self.assertAlmostEqual(vol.spacing_mm[0], 1.5, places=6)
+            if modality == "CT":
+                np.testing.assert_array_equal(vol.voxels, np.full((3, 4, 4), -1024.0))
 
             # Frame-level PixelSpacing mismatch -> rejected by build_volume
             ds.PerFrameFunctionalGroupsSequence[1].PixelMeasuresSequence[0].PixelSpacing = [0.9, 0.9]

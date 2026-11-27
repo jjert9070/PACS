@@ -32,6 +32,7 @@ from pydicom.errors import InvalidDicomError
 from pydicom.encaps import generate_frames
 from pydicom.multival import MultiValue
 from pydicom.pixels import get_decoder, pixel_array
+from pydicom.sequence import Sequence
 from pydicom.uid import (
     CTImageStorage,
     ComputedRadiographyImageStorage,
@@ -81,9 +82,11 @@ LOSSY_TRANSFER_SYNTAXES = {str(JPEGBaseline8Bit), str(JPEGLSNearLossless), str(J
 COLOR_PHOTOMETRICS = ("RGB", "YBR_FULL", "YBR_FULL_422")
 # Display mapping of color images: stored RGB (after YBR conversion) shown as is, no VOI window.
 COLOR_DISPLAY_METHOD = "color_direct"
+ENHANCED_CT_SOP_CLASS = str(EnhancedCTImageStorage)
+ENHANCED_SOP_CLASSES = {ENHANCED_CT_SOP_CLASS, str(EnhancedMRImageStorage)}
 SUPPORTED_SOP_CLASSES = {
     str(CTImageStorage): "CT Image Storage",
-    str(EnhancedCTImageStorage): "Enhanced CT Image Storage",
+    ENHANCED_CT_SOP_CLASS: "Enhanced CT Image Storage",
     str(MRImageStorage): "MR Image Storage",
     str(EnhancedMRImageStorage): "Enhanced MR Image Storage",
     str(ComputedRadiographyImageStorage): "Computed Radiography Image Storage",
@@ -270,19 +273,60 @@ def _validate_window(center: float | None, width: float | None) -> None:
         raise DicomInvalidValueError("Window Center와 Width가 함께 필요하며 LINEAR 폭은 1 이상이어야 합니다.")
 
 
-def _window(ds) -> tuple[float | None, float | None]:
-    if "VOILUTSequence" in ds and ds.get("VOILUTSequence"):
+def _window(ds, frame_voi=None) -> tuple[float | None, float | None]:
+    voi = ds if frame_voi is None else frame_voi
+    if ds.get("VOILUTSequence") or voi.get("VOILUTSequence"):
         raise DicomUnsupportedError("VOI LUT Sequence는 이번 단계에서 지원하지 않습니다. LINEAR Window Center/Width만 지원합니다.")
     presentation_lut_shape = _text(ds, "PresentationLUTShape", required=False)
     if presentation_lut_shape and presentation_lut_shape != "IDENTITY":
         raise DicomUnsupportedError("지원하지 않는 Presentation LUT Shape입니다. 이번 단계는 IDENTITY만 지원합니다.")
-    function = _text(ds, "VOILUTFunction", required=False) or "LINEAR"
+    function = _text(voi, "VOILUTFunction", required=False) or "LINEAR"
     if function != "LINEAR":
         raise DicomUnsupportedError("지원하지 않는 VOI LUT Function입니다. 이번 단계는 LINEAR만 지원합니다.")
-    center = _number(ds, "WindowCenter", math.nan) if "WindowCenter" in ds else None
-    width = _number(ds, "WindowWidth", math.nan) if "WindowWidth" in ds else None
+    center = _number(voi, "WindowCenter", math.nan) if "WindowCenter" in voi else None
+    width = _number(voi, "WindowWidth", math.nan) if "WindowWidth" in voi else None
     _validate_window(center, width)
     return center, width
+
+
+def _sequence(ds, keyword: str, count: int):
+    if ds is None or keyword not in ds:
+        return None
+    sequence = ds.get(keyword)
+    if not isinstance(sequence, Sequence) or len(sequence) != count:
+        raise DicomInvalidValueError(f"{keyword} 항목 수가 {count}개여야 합니다.")
+    return sequence
+
+
+def _frame_macro(shared, frame, keyword: str):
+    shared_items = _sequence(shared, keyword, 1)
+    frame_items = _sequence(frame, keyword, 1)
+    if shared_items is not None and frame_items is not None:
+        raise DicomInvalidValueError(f"{keyword}가 공유 그룹과 프레임별 그룹에 중복되어 있습니다.")
+    items = frame_items if frame_items is not None else shared_items
+    return None if items is None else items[0]
+
+
+def _frame_display_settings(ds, shared, frame, *, enhanced_ct: bool):
+    transform = _frame_macro(shared, frame, "PixelValueTransformationSequence")
+    if enhanced_ct and transform is None:
+        raise DicomInvalidValueError("Enhanced CT에 PixelValueTransformationSequence가 없습니다.")
+    if transform is None:
+        slope = _number(ds, "RescaleSlope", 1.0)
+        intercept = _number(ds, "RescaleIntercept", 0.0)
+    else:
+        for keyword in ("RescaleSlope", "RescaleIntercept"):
+            if isinstance(transform.get(keyword), MultiValue):
+                raise DicomInvalidValueError(f"{keyword}는 프레임당 하나의 값이어야 합니다.")
+        slope = _number(transform, "RescaleSlope", math.nan)
+        intercept = _number(transform, "RescaleIntercept", math.nan)
+        if not math.isfinite(slope) or not math.isfinite(intercept):
+            raise DicomInvalidValueError("PixelValueTransformationSequence에 RescaleSlope와 RescaleIntercept가 필요합니다.")
+        if enhanced_ct and _text(transform, "RescaleType", required=True) != "HU":
+            raise DicomUnsupportedError("Enhanced CT는 HU 변환이 명시된 프레임만 지원합니다.")
+    if slope == 0:
+        raise DicomInvalidValueError("RescaleSlope가 0입니다.")
+    return slope, intercept, _window(ds, _frame_macro(shared, frame, "FrameVOILUTSequence"))
 
 
 def display_values(modality_values: np.ndarray, center: float | None, width: float | None,
@@ -403,10 +447,10 @@ def _check_frame_request(frames: int, frame_index) -> None:
         raise DicomUnsupportedError(f"요청한 프레임 {int(frame_index)}은 범위 밖입니다 (0 ≤ frame_index < {frames}).")
 
 
-def _inspect_dicom(data: bytes, frame_index: int | None = None):
+def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_frames: bool = False):
     """Validate original bytes and pixels without allocating a display image.
 
-    Return the dataset, immutable stored pixels, modality values and source hash.
+    Return the dataset, immutable stored pixels, modality values, source hash and display settings.
     With frame_index None only single-frame files are accepted (the original contract used by
     read_dicom and storage_metadata). With an index, a multi-frame file is accepted and only
     that frame is decoded.
@@ -474,6 +518,8 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
     high_bit = _integer(ds, "HighBit")
     representation = _integer(ds, "PixelRepresentation")
     if color:
+        if sop_class in ENHANCED_SOP_CLASSES:
+            raise DicomUnsupportedError("Enhanced CT/MR은 흑백 영상만 지원합니다.")
         # #49 B-D03: 8-bit unsigned color only; no Rescale or VOI window applies to color pixels.
         if (allocated, stored, representation) != (8, 8, 0):
             raise DicomUnsupportedError(f"컬러 DICOM은 8비트 부호 없는 값만 지원합니다 (할당 {allocated}비트, "
@@ -524,17 +570,29 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None):
 
     if "ModalityLUTSequence" in ds and ds.get("ModalityLUTSequence"):
         raise DicomUnsupportedError("Modality LUT Sequence는 이번 단계에서 지원하지 않습니다. 선형 Rescale Slope/Intercept만 지원합니다.")
-    slope = _number(ds, "RescaleSlope", 1.0)
-    intercept = _number(ds, "RescaleIntercept", 0.0)
-    if slope == 0:
-        raise DicomInvalidValueError("RescaleSlope가 0입니다.")
+    if color:
+        slope, intercept, window = 1.0, 0.0, (None, None)
+    elif sop_class in ENHANCED_SOP_CLASSES:
+        shared_items = _sequence(ds, "SharedFunctionalGroupsSequence", 1)
+        per_frame = _sequence(ds, "PerFrameFunctionalGroupsSequence", frames)
+        shared = shared_items[0] if shared_items is not None else None
+        index = frame_index if frame_index is not None else 0
+        enhanced_ct = sop_class == ENHANCED_CT_SOP_CLASS
+        frame = per_frame[index] if per_frame is not None else None
+        slope, intercept, window = _frame_display_settings(ds, shared, frame, enhanced_ct=enhanced_ct)
+        if validate_all_frames and per_frame is not None:
+            for k, other_frame in enumerate(per_frame):
+                if k != index:
+                    _frame_display_settings(ds, shared, other_frame, enhanced_ct=enhanced_ct)
+    else:
+        slope, intercept, window = _frame_display_settings(ds, None, None, enhanced_ct=False)
     with np.errstate(over="ignore", invalid="ignore"):
         modality_values = stored_pixels.astype(np.float64) * slope + intercept
     if not np.isfinite(modality_values).all():
         raise DicomInvalidValueError("Rescale 계산 결과가 유한한 숫자가 아닙니다.")
     if sha256(data).hexdigest() != digest_before:
         raise DicomCorruptError("읽는 중 원본 바이트가 바뀌었습니다.")
-    return ds, stored_pixels, modality_values, digest_before
+    return ds, stored_pixels, modality_values, digest_before, slope, intercept, window
 
 
 PIXEL_GEOMETRY_SCHEMA = "b_dicom_pixel_geometry_v1"
@@ -647,7 +705,7 @@ def _color_display(ds, stored_pixels: np.ndarray) -> np.ndarray:
 
 
 def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImport:
-    ds, stored_pixels, modality_values, source_id = _inspect_dicom(data, frame_index)
+    ds, stored_pixels, modality_values, source_id, slope, intercept, window = _inspect_dicom(data, frame_index)
     frame = 0 if frame_index is None else int(frame_index)
     photometric = _text(ds, "PhotometricInterpretation", required=True)
     if stored_pixels.ndim == 3:
@@ -655,7 +713,7 @@ def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImpor
         mapping = DisplayMapping(COLOR_DISPLAY_METHOD, 127.5, 256.0, False)
         display_image = Image.fromarray(rgb, mode="RGB")
     else:
-        center, width = _window(ds)
+        center, width = window
         display, mapping = display_values(modality_values, center, width, photometric == "MONOCHROME1")
         display_image = Image.fromarray(np.stack([display] * 3, axis=-1))
     return DicomImport(
@@ -668,7 +726,7 @@ def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImpor
         study_date=_date(ds), frame_count=int(ds.get("NumberOfFrames", 1)), rows=int(ds.Rows), columns=int(ds.Columns),
         bits_allocated=int(ds.BitsAllocated), bits_stored=int(ds.BitsStored),
         pixel_representation=int(ds.PixelRepresentation), photometric=photometric,
-        rescale_slope=_number(ds, "RescaleSlope", 1.0), rescale_intercept=_number(ds, "RescaleIntercept", 0.0),
+        rescale_slope=slope, rescale_intercept=intercept,
         display=mapping, stored_pixels=stored_pixels,
         display_image=display_image, original_bytes=data,
         pixel_geometry=_pixel_geometry(ds, source_id, frame), frame_index=frame,
@@ -691,9 +749,7 @@ def _storage_metadata_for_frame(data: bytes, frame_index: int | None):
     from dicom_instance_store import DicomMetadata
     from patient_study_identity import PatientIdentity
 
-    ds, _, _, _ = _inspect_dicom(data, frame_index)
-    if int(ds.SamplesPerPixel) == 1:   # VOI window applies to grayscale only, as in read_dicom
-        _window(ds)
+    ds, *_ = _inspect_dicom(data, frame_index, validate_all_frames=True)
     return DicomMetadata(PatientIdentity(_text(ds, "IssuerOfPatientID", required=True),
                                         _text(ds, "PatientID", required=True)),
                          str(ds.StudyInstanceUID), str(ds.SeriesInstanceUID), str(ds.SOPInstanceUID),

@@ -14,7 +14,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from dicom_input import DicomImport
+from dicom_input import ENHANCED_CT_SOP_CLASS, DicomImport
 from measurement_tools import MeasurementInputError, _validate_geometry, validate_source_ref
 
 PROFILE_METHOD_VERSION = "line_profile_v1"
@@ -71,7 +71,9 @@ def _values(source_ref: dict, data):
             raise MeasurementInputError("source_mismatch", "읽은 프레임이 원본 참조의 프레임과 다릅니다.")
         if data.stored_pixels.ndim == 2:
             # Only the sampled pixels are rescaled later (no full-image float copy; #49 B-T03 memory check).
-            unit = "HU" if data.sop_class_uid == CT_IMAGE_STORAGE and data.rescale_intercept != 0 else "modality_value"
+            is_hu = (data.sop_class_uid == ENHANCED_CT_SOP_CLASS
+                     or (data.sop_class_uid == CT_IMAGE_STORAGE and data.rescale_intercept != 0))
+            unit = "HU" if is_hu else "modality_value"
             return _Rescaled(data), unit, "dicom_modality_value"
         return np.asarray(data.display_image.convert("L"), dtype=np.float64), "display_L", "pillow_L"
     if isinstance(data, Image.Image):

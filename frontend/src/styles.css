@@ -676,6 +676,18 @@ tr:hover td {
 .canvas-overlay image {
   image-rendering: auto;
 }
+:is([data-selection="preview"], [data-selection="selected"]) > :is(path, line, polyline, polygon, ellipse),
+:is([data-selection="preview"], [data-selection="selected"]) > g > :is(path, line, polyline, polygon, ellipse) {
+  stroke: var(--cyan);
+  stroke-width: 3px;
+  vector-effect: non-scaling-stroke;
+}
+[data-selection="preview"] .overlay-area {
+  fill: color-mix(in srgb, var(--cyan) 13%, transparent);
+}
+[data-selection="selected"] .overlay-area {
+  fill: color-mix(in srgb, var(--cyan) 22%, transparent);
+}
 .dicom-overlay {
   position: absolute;
   z-index: 3;
@@ -2599,7 +2611,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .selected-object-hud {
   z-index: 18;
   top: auto;
-  bottom: 10px;
+  bottom: 42px;
   flex-wrap: wrap;
   justify-content: center;
   max-width: calc(100% - 16px);
@@ -2854,8 +2866,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     top: 6px;
   }
   .selected-object-hud {
-    top: auto;
-    bottom: 6px;
+    bottom: 38px;
   }
   .soh-actions {
     flex-wrap: wrap;
@@ -2866,6 +2877,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
   .inline-note-box.callout-editor {
     width: min(280px, calc(100vw - 16px));
+  }
+}
+
+@media (max-width: 600px) {
+  .viewport-status-pills {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding: 4px 6px;
+  }
+  .selected-object-hud {
+    position: static;
+    transform: none;
+    margin: 4px auto;
   }
 }
 

@@ -1514,7 +1514,7 @@ export default function App() {
     ["seg_brush", "세그멘테이션/임계값 브러시", PenTool],
   ] as const;
   const toolGuideText: Record<Tool, string> = {
-    select: "선택 (Q/V/Esc): 클릭 선택, 더블클릭 인라인 수정, 핸들 드래그 미세 조정 | 휠: 커서 기준 확대 | 우클릭: 빠른 도구 메뉴",
+    select: "선택 (Q/V/Esc): 클릭은 도형 선택, 꼭짓점 드래그는 편집 | 박스 → 전체 포함, ← 일부 포함 | Alt+드래그는 올가미",
     window: "W/L (W): 좌/우클릭 드래그 밝기 및 대비 조절 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 커서 기준 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     box_zoom: "영역 확대: 보고 싶은 부위를 사각형으로 드래그해 즉시 화면에 꽉 차게 확대 | 0: 초기화",
