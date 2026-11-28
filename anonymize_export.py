@@ -127,6 +127,8 @@ def export_anonymized_dicom(
         )
         raise
 
+    result_data = getattr(result, "data", None)
+    result_report = getattr(result, "report", None)
     if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], bytes) and isinstance(result[1], dict):
         anon_bytes, report = result
         verified = bool(report.get("deidentified") is True)
@@ -135,9 +137,8 @@ def export_anonymized_dicom(
         raw_removed = report.get("removed_tags_count", report.get("removed_count", 0))
         removed_count = raw_removed if type(raw_removed) is int and raw_removed >= 0 else 0
         method = str(report.get("method", ""))
-    elif (hasattr(result, "data") and hasattr(result, "report")
-          and isinstance(result.data, bytes) and isinstance(result.report, dict)):
-        anon_bytes, report = result.data, result.report
+    elif isinstance(result_data, bytes) and isinstance(result_report, dict):
+        anon_bytes, report = result_data, result_report
         anon_hash_check = sha256(anon_bytes).hexdigest()
         added = report.get("added", [])
         verified = (
@@ -149,7 +150,8 @@ def export_anonymized_dicom(
         )
         requires_visual_review = bool(report.get("requires_visual_review", True))
         burned_in = str(report.get("burned_in_annotation", "not_recorded"))
-        removed_count = int(report.get("removed_count", 0))
+        raw_removed = report.get("removed_count", 0)
+        removed_count = raw_removed if type(raw_removed) is int and raw_removed >= 0 else 0
         method = str(report.get("method", ""))
     else:
         record_audit_event(

@@ -19,7 +19,7 @@ import uuid
 from audit_log import record_audit_event
 from case_client import _request
 from firebase_client import FirebaseRequestError, Session
-from patient_study_identity import PatientIdentity, StudyIdentity
+from patient_study_identity import StudyIdentity
 from patient_study_store import _collection_for, _key
 
 
@@ -123,9 +123,9 @@ def resolve_held_dicom(
     before = _snapshot(before_study, before_status, before_original_key)
     target_study = before_study if action == "approve" else after_study
     target_key = before_original_key if after_original_key is None else after_original_key
+    if target_study is None:
+        raise ValueError("연결 정정(reassign)에는 변경할 환자/검사 정보(after_study)가 필요합니다.")
     if action == "reassign":
-        if target_study is None:
-            raise ValueError("연결 정정(reassign)에는 변경할 환자/검사 정보(after_study)가 필요합니다.")
         if target_study == before_study and target_key == before_original_key:
             raise ValueError("연결 정정 전후가 동일합니다. 변경 대상이 없다면 approve를 사용하세요.")
     after = _snapshot(target_study, "confirmed", target_key)

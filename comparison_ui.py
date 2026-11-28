@@ -1,6 +1,5 @@
 """A's two-study workspace; B calculates and C validates/persists reviews."""
 
-from copy import deepcopy
 
 import streamlit as st
 
@@ -19,7 +18,7 @@ TOOLS = {"선택": "select", "선": "line", "사각형": "rectangle", "ROI": "ro
 
 def clear_comparison():
     for key in list(st.session_state):
-        if key.startswith("cmp_"):
+        if isinstance(key, str) and key.startswith("cmp_"):
             del st.session_state[key]
 
 
@@ -85,7 +84,7 @@ def _assign(pane_id, project_id, session):
             source, mapping, metadata = open_review_context(project_id, session, storage_root(), ref)
         # Remove stale widget values only after the target replacement was validated.
         for key in list(st.session_state):
-            if key.startswith("cmp_" + pane_id + "_"):
+            if isinstance(key, str) and key.startswith("cmp_" + pane_id + "_"):
                 del st.session_state[key]
         panes[pane_id] = new_pane(source, ref, context, mapping, metadata)
         panes[pane_id]["view_revision"] = previous["view_revision"] + 1 if previous else 0
@@ -158,11 +157,12 @@ def _processing_controls(pane_id, pane):
                                 lower, upper, step=step, key=prefix + name,
                                 on_change=_input_changed, args=(pane_id, name))
         if st.button("활성 창에 처리 적용", key="cmp_apply_processing"):
-            request = dict(algorithm_id=ALGORITHM_IDS[algorithm], parameters={name: value})
+            algorithm_id = ALGORITHM_IDS[algorithm]
+            request = dict(algorithm_id=algorithm_id, parameters={name: value})
             try:
                 result, version = _run(pane["source"].image, request)
-                environment = processing_environment(request["algorithm_id"]) if processing_environment else None
-                processing_record(pane, request["algorithm_id"], version, request["parameters"], result, environment)
+                environment = processing_environment(algorithm_id) if processing_environment else None
+                processing_record(pane, algorithm_id, version, request["parameters"], result, environment)
             except ValueError:
                 st.error("처리를 적용하지 못했습니다. 기존 적용 결과는 유지했습니다.")
             else:

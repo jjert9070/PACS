@@ -92,13 +92,16 @@ def _load(pane, api, project_id, session, review_id, revision=None, compare=Fals
         if result["status"] == "ok":
             # Widget keys may have been removed while this pane was inactive.
             for key in list(st.session_state):
-                if key.startswith("cmp_") and "_label_" in key:
+                if isinstance(key, str) and key.startswith("cmp_") and "_label_" in key:
                     del st.session_state[key]
     return result
 
 
 def render_review_history(pane_id, pane, project_id, session):
     api = get_review_api()
+    if api is None:
+        st.info("검토 기록 서비스에 연결할 수 없습니다. 현재 초안은 유지됩니다.")
+        return
     with st.expander("활성 창 저장본·버전과 재시작 복구"):
         st.caption("검토 ID를 보관하면 앱을 다시 시작한 뒤 같은 원본을 선택하고 저장본을 열 수 있습니다.")
         st.code(pane["review_id"], language=None)
@@ -184,7 +187,7 @@ def render_review_history(pane_id, pane, project_id, session):
             except (ValueError, OSError, FirebaseRequestError):
                 st.error("원래 작업을 복구하지 못했습니다. 작업 ID, 현재 원본과 저장소 접근을 확인하세요.")
             else:
-                if outcome.status in {"saved", "reused"}:
+                if outcome.status in {"saved", "reused"} and outcome.snapshot is not None:
                     st.success("디스크의 원래 작업 저장을 확인했습니다. 해당 검토 ID로 저장본을 다시 여세요.")
                     st.code(outcome.snapshot["review_id"], language=None)
                 else:

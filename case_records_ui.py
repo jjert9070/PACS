@@ -2,17 +2,29 @@
 
 from dataclasses import replace
 from uuid import uuid4
+from typing import TypedDict
 
 import streamlit as st
 
 from case_records import (
-    CaseConflict, ProcessingRecord, get_case, list_cases, list_versions,
+    CaseConflict, CaseRecord, ProcessingRecord, get_case, list_cases, list_versions,
     reopen_case_processing, save_case,
 )
 from firebase_client import FirebaseRequestError, Session
 from local_storage import storage_root
 from viewer import ViewerSource, reset_view
 from case_processing import freeze_processing, validate_processing
+
+
+class PendingCaseSave(TypedDict):
+    case_id: str
+    operation_id: str
+    source: ViewerSource
+    title: str
+    note: str
+    provenance: str
+    base: CaseRecord | None
+    processing: ProcessingRecord | None
 
 
 def _error(error: Exception) -> None:
@@ -73,7 +85,7 @@ def _switch(project_id: str, session: Session, case_id: str | None) -> None:
     st.session_state["case_record_discard"] = False
     # Clear even when switching between two cases with identical source bytes.
     for key in list(st.session_state):
-        if key.startswith(("viewer_current_", "viewer_displayed_", "viewer_stored_",
+        if isinstance(key, str) and key.startswith(("viewer_current_", "viewer_displayed_", "viewer_stored_",
                            "viewer_processing_", "viewer_roi_", "viewer_restore_")):
             st.session_state.pop(key, None)
     reset_view()
@@ -151,15 +163,18 @@ def render_case_records(
         st.warning("수정 대상과 뷰어 원본이 다릅니다. 같은 케이스를 다시 열거나 새 케이스로 작성하세요.")
     if processing_error:
         st.error(processing_error)
-    pending = st.session_state.get("case_record_pending")
+    pending: PendingCaseSave | None = st.session_state.get("case_record_pending")
     submit = st.button("원본과 케이스 저장", disabled=bool(processing_error) or source is None or pending is not None or bool(st.session_state.get("case_record_saved")), key="case_record_save")
     if submit:
+        if source is None:
+            st.error("저장할 원본을 먼저 선택하세요.")
+            return
         try:
             processing = freeze_processing(source, processing)
         except ValueError as error:
             st.error(str(error))
             return
-        pending = dict(case_id=loaded.case_id if loaded else uuid4().hex,
+        pending = PendingCaseSave(case_id=loaded.case_id if loaded else uuid4().hex,
                        operation_id=uuid4().hex, source=source, title=title, note=note,
                        provenance=provenance, base=loaded, processing=processing)
         st.session_state["case_record_pending"] = pending
@@ -168,9 +183,14 @@ def render_case_records(
     if pending:
         st.caption("입력을 고정한 저장 요청: " + pending["operation_id"])
         retry = st.button("같은 케이스 저장 요청 재시도", key="case_record_retry")
-    if submit or retry:
+    if (submit or retry) and pending is not None:
         try:
-            save_case(storage_root(), project_id, session, **pending)
+            save_case(
+                storage_root(), project_id, session,
+                case_id=pending["case_id"], operation_id=pending["operation_id"],
+                source=pending["source"], title=pending["title"], note=pending["note"],
+                provenance=pending["provenance"], base=pending["base"], processing=pending["processing"],
+            )
         except CaseConflict as error:
             _error(error)
             st.warning("현재 입력을 복사해 두고, 폐기 확인 후 같은 케이스를 다시 열어 최신 메모와 비교하세요.")

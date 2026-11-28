@@ -191,6 +191,8 @@ class DicomWebClient:
 
     def probe_tcp(self) -> StageProbeResult:
         parsed = urlparse(self.base_url)
+        if parsed.hostname is None:
+            raise ValueError("DICOMweb 서버 호스트가 필요합니다.")
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         return check_tcp_connection(parsed.hostname, port, timeout=min(self.timeout, 5.0))
 

@@ -45,7 +45,7 @@ from api.schemas import (
 from viewer_overlay_store import load_viewer_overlays, save_viewer_overlays
 from audit_log import VALID_ROLES, change_user_role, get_user_role, list_role_assignments, query_audit_events
 from case_records import ProcessingRecord
-from dicom_input import DicomReadError, read_dicom, read_dicom_frame, storage_metadata, storage_metadata_multiframe
+from dicom_input import DicomReadError, read_dicom_frame, storage_metadata_multiframe
 from dicom_instance_store import DicomInputError, DicomInstanceConflict, list_series_instances, open_dicom_original
 from dicom_storage_flow import DicomOpenError, list_pending, open_dicom_display, register_dicom_file, retry_pending
 from dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
@@ -63,7 +63,7 @@ from image_processing import (
 from line_profile import line_profile
 from local_storage import LocalStorageError
 from measurement_tools import MeasurementInputError, calibration_from_metadata, measure_annotation
-from mpr_volume import build_volume, maximum_intensity_projection, oblique_slice, orthogonal_slice
+from mpr_volume import maximum_intensity_projection, oblique_slice, orthogonal_slice
 from patient_study_identity import PatientIdentity, StudyIdentity, StudyPatientConflict
 from patient_study_store import list_patients, list_studies, save_patient, save_study
 from processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
@@ -74,7 +74,6 @@ from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
 from series_store import Series, list_study_series, save_series
 from viewer import MAX_FILE_BYTES
 from vtk_handoff import (
-    load_series_volume,
     load_series_volume_with_meta,
     load_series_vtk_bundle,
     slice_to_2d_fallback,
@@ -96,7 +95,7 @@ def _http_from_error(error: Exception) -> HTTPException:
     if isinstance(error, HTTPException):
         return error
     if isinstance(error, FirebaseRequestError):
-        status = {401: 401, 403: 403, 404: 404, 409: 409}.get(error.status, 502)
+        status = {None: 502, 401: 401, 403: 403, 404: 404, 409: 409}.get(error.status, 502)
         return HTTPException(status_code=status, detail=str(error))
     if isinstance(error, ReviewSourceError):
         status = {
@@ -885,7 +884,7 @@ def create_app(
             )
             after_study = None
             if body.action == "reassign":
-                if not all((body.after_study_id, body.after_issuer, body.after_patient_id)):
+                if not body.after_study_id or not body.after_issuer or not body.after_patient_id:
                     raise ValueError("reassign에는 after_study_id, after_issuer, after_patient_id가 필요합니다.")
                 after_study = StudyIdentity(
                     body.after_study_id, PatientIdentity(body.after_issuer, body.after_patient_id),

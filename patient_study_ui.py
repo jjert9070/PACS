@@ -33,7 +33,7 @@ ERRORS = {"permission_denied": "접근 권한이 거절됐습니다 (403).",
 
 def clear_patient_state():
     for key in list(st.session_state):
-        if key.startswith(PREFIX):
+        if isinstance(key, str) and key.startswith(PREFIX):
             del st.session_state[key]
 
 
@@ -47,7 +47,7 @@ def _end_session():
 def _error(error):
     code = getattr(error, "code", "")
     if isinstance(error, FirebaseRequestError):
-        code = {401: "session_expired", 403: "permission_denied", 404: "not_found"}.get(error.status, "request_failed")
+        code = {None: "request_failed", 401: "session_expired", 403: "permission_denied", 404: "not_found"}.get(error.status, "request_failed")
     elif "Conflict" in type(error).__name__:
         code = "conflict"
     elif isinstance(error, FileNotFoundError) or type(error).__name__ == "LocalStorageError":
@@ -121,16 +121,16 @@ def _choose(project_id, session, level, item):
         st.session_state.pop(PREFIX + page + "_page", None)
         st.session_state.pop(PREFIX + page + "_search", None)
     for key in list(st.session_state):
-        if key.startswith(PREFIX + "register_") or key in {PREFIX + "registration_results", PREFIX + "registration_error"}:
+        if isinstance(key, str) and key.startswith(PREFIX + "register_") or key in {PREFIX + "registration_results", PREFIX + "registration_error"}:
             st.session_state.pop(key, None)
     if level in {"patient", "study"}:
         for key in list(st.session_state):
-            if key.startswith(PREFIX + "details_") or key in {PREFIX + x for x in ("date", "linkage", "receipt")}:
+            if isinstance(key, str) and key.startswith(PREFIX + "details_") or key in {PREFIX + x for x in ("date", "linkage", "receipt")}:
                 st.session_state.pop(key, None)
     st.session_state[PREFIX + level] = item
     if level == "patient":
         for key in list(st.session_state):
-            if key.startswith(PREFIX + "filter_"):
+            if isinstance(key, str) and key.startswith(PREFIX + "filter_"):
                 del st.session_state[key]
 
 
@@ -418,7 +418,7 @@ def register_files(api, project_id, session, study, files):
                 series = api.series.Series(study.study_id, series_id,
                                            st.session_state.get(PREFIX + "register_modality", ""),
                                            st.session_state.get(PREFIX + "register_body", ""))
-            except ValueError as error:
+            except ValueError:
                 result = api.service.RegistrationResult(False, "input", "invalid_input")
                 results.append(("sample", name, result))
                 continue
@@ -557,7 +557,7 @@ def render_patient_studies(project_id, session):
                   lambda item: _choose(project_id, session, "series", item))
             _registration(api, project_id, session, study)
         series = st.session_state.get(PREFIX + "series")
-        if series is not None:
+        if series is not None and study is not None:
             st.caption(f"선택 시리즈: {series.series_id} / 영상 종류: {series.modality or '미상'}")
             st.button("DICOM 목록", key=PREFIX + "kind_dicom", on_click=_set_kind, args=(project_id, session, "dicom"))
             st.button("PNG/JPEG 목록", key=PREFIX + "kind_sample", on_click=_set_kind, args=(project_id, session, "sample"))

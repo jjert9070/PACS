@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 import json
 import time
+from typing import Literal, overload
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -23,7 +24,21 @@ class Session:
         return time.monotonic() >= self.expires_at
 
 
+@overload
+def request_json(request: Request, *, array_response: Literal[False] = False) -> dict: ...
+
+
+@overload
+def request_json(request: Request, *, array_response: Literal[True]) -> list: ...
+
+
+@overload
+def request_json(request: Request, *, array_response: bool) -> dict | list: ...
+
+
 def request_json(request: Request, *, array_response: bool = False) -> dict | list:
+    if request.type not in {"http", "https"}:
+        raise FirebaseRequestError()
     try:
         with urlopen(request, timeout=10) as response:
             data = json.load(response)

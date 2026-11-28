@@ -31,7 +31,7 @@ def _head(project_id, session, review_id):
     return _collection_for(project_id, session, "review_records") + "/" + _id(review_id)
 
 
-def _entry(document, path, ref):
+def _entry(document, path, ref) -> dict:
     values, snapshot, token, revision = _decode(document, path, ref["owner_uid"])
     head, _, operation = path.partition("/versions/")
     if (set(snapshot) != _FIELDS or snapshot["schema"] != "pacs_review_v1"
@@ -60,7 +60,7 @@ def _error_code(error):
     if isinstance(error, ReviewSourceError):
         return error.code
     if isinstance(error, FirebaseRequestError):
-        return {401: "session_expired", 403: "permission_denied"}.get(error.status, "remote_failure")
+        return {None: "remote_failure", 401: "session_expired", 403: "permission_denied"}.get(error.status, "remote_failure")
     if isinstance(error, LocalStorageError):
         return "local_storage_failure"
     return "invalid_input"
@@ -123,6 +123,8 @@ def save_review(project_id, session, root, draft, expected_version, operation_id
             _clear_pending(root, project_id, session, operation_id, snapshot, expected_version, revision)
             return dict(response, status="conflict", code=outcome.code, retryable=False,
                         current_version=outcome.version_token)
+        if outcome.snapshot is None:
+            raise FirebaseRequestError()
         saved = dict(outcome.snapshot, version_token=outcome.version_token, revision=outcome.revision,
                      saved_at=outcome.saved_at, operation_id=operation_id)
         _clear_pending(root, project_id, session, operation_id, snapshot, expected_version, revision)

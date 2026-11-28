@@ -179,7 +179,7 @@ def rotate_view() -> None:
 def clear_viewer() -> None:
     """Drop image and uploader state on logout or session expiry."""
     for key in list(st.session_state):
-        if key.startswith("viewer_"):
+        if isinstance(key, str) and key.startswith("viewer_"):
             del st.session_state[key]
 
 
@@ -260,7 +260,7 @@ def render_viewer(
     if st.session_state.get("viewer_identity") != identity:
         reset_view()
         for key in list(st.session_state):
-            if key.startswith(("viewer_processing_", "viewer_roi_")):
+            if isinstance(key, str) and key.startswith(("viewer_processing_", "viewer_roi_")):
                 del st.session_state[key]
         st.session_state.pop("viewer_current_processing", None)
         processing_record = None
@@ -274,7 +274,7 @@ def render_viewer(
         return None
 
     with context_slot:
-        if mode == "검사 선택 영상":
+        if mode == "검사 선택 영상" and selected_context is not None:
             st.markdown("#### 현재 선택한 환자와 검사")
             st.text(f"환자 {selected_context['patient_id']} / 발급 주체 {selected_context['issuer']}")
             st.caption(f"촬영일 {selected_context['acquired_on']} · 영상 종류 {selected_context['modality']} · 프레임 1/{selected_context['frame_count']}")
