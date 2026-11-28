@@ -16,6 +16,7 @@ import {
   geometryFor,
   id,
   pointInImage,
+  refKey,
 } from "./model";
 import { orientationLabels } from "./orientation";
 import {
@@ -343,7 +344,7 @@ export function Viewport({
   const [decodedImageUrl, setDecodedImageUrl] = useState("");
   const lastValidFallbackUrl = useRef("");
   useEffect(() => setProcessedFailed(false), [processedUrl]);
-  const frameKey = JSON.stringify(frame.ref),
+  const frameKey = refKey(frame.ref),
     fallbackKey = JSON.stringify([
       frameKey,
       view.center,
