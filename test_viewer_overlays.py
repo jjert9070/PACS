@@ -149,6 +149,24 @@ class ViewerOverlayStoreTests(unittest.TestCase):
             )
             self.assertEqual(reused["status"], "reused")
 
+    def test_save_does_not_turn_unconfirmed_service_failure_into_conflict(self):
+        def fail_commit(resource, _session, _payload=None):
+            if resource.endswith(":commit"):
+                raise FirebaseRequestError(503)
+            raise FirebaseRequestError(404)
+
+        with patch.object(store, "_request", side_effect=fail_commit):
+            with self.assertRaises(FirebaseRequestError) as caught:
+                store.save_viewer_overlays(
+                    "pacs-3f4f6",
+                    _session(),
+                    _ref(),
+                    [],
+                    expected_version=None,
+                    operation_id="3" * 32,
+                )
+        self.assertEqual(caught.exception.status, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

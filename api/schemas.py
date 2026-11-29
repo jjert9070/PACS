@@ -155,7 +155,6 @@ class RoleChangeRequest(BaseModel):
 class OverlayLoadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_ref: dict[str, Any]
-    revision: int | None = Field(default=None, ge=1)
 
 
 class OverlaySaveRequest(BaseModel):

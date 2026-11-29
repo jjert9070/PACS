@@ -295,6 +295,8 @@ def save_viewer_overlays(
                 }
         latest = _optional_document(path, session)
         latest_token = latest.get("updateTime") if latest is not None else None
+        if latest_token == expected_version:
+            raise error
         return {
             "status": "conflict",
             "code": "stale_version",
