@@ -1,10 +1,12 @@
 """Phase 1 commercial FastAPI backend tests wrapping real B and C modules."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 import tempfile
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
@@ -78,6 +80,48 @@ class FastApiBackendTests(unittest.TestCase):
             docs[doc["name"]] = doc
         self.store.path.write_text(json.dumps(docs), encoding="utf-8")
         return {}
+
+    def test_health_responds_while_dicom_upload_waits(self):
+        uploads = (
+            (
+                "/api/v1/studies/1.2.3/series/1.2.4/instances",
+                {"issuer": "PACS-TEST", "patient_id": "SYNTHETIC"},
+                "api.main.register_dicom_file",
+            ),
+            ("/api/v1/dicomweb/studies", {}, "api.main.read_dicom_frame"),
+        )
+        for path, data, operation in uploads:
+            with self.subTest(path=path):
+                entered = Event()
+                release = Event()
+
+                def wait_for_release(*args, **kwargs):
+                    entered.set()
+                    if not release.wait(10):
+                        raise TimeoutError("Test did not release the upload worker")
+                    raise ValueError("Synthetic upload stopped after concurrency check")
+
+                with (
+                    patch(operation, side_effect=wait_for_release),
+                    TestClient(self.app) as client,
+                    ThreadPoolExecutor(max_workers=2) as executor,
+                ):
+                    upload = executor.submit(
+                        client.post,
+                        path,
+                        headers=self.auth,
+                        data=data,
+                        files={"file": ("synthetic.dcm", CT, "application/dicom")},
+                    )
+                    try:
+                        self.assertTrue(entered.wait(5), "Upload did not enter the processing step")
+                        health = executor.submit(client.get, "/api/v1/health")
+                        self.assertEqual(health.result(timeout=3).status_code, 200)
+                        self.assertFalse(upload.done())
+                    finally:
+                        release.set()
+                    self.assertEqual(upload.result(timeout=5).status_code, 422)
+
 
     def test_health_openapi_and_bearer_auth_gating(self):
         health = self.client.get("/api/v1/health")

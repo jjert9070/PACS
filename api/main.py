@@ -361,7 +361,7 @@ def create_app(
     # --- DICOM Registration, Raw Bytes, Frame Display & Windowing ---
 
     @application.post("/api/v1/studies/{study_id}/series/{series_uid}/instances")
-    async def api_register_dicom(
+    def api_register_dicom(
         study_id: str,
         series_uid: str,
         issuer: str = Form(...),
@@ -371,7 +371,7 @@ def create_app(
         session: Session = Depends(require_session),
     ) -> dict:
         try:
-            data = await file.read(MAX_FILE_BYTES + 1)
+            data = file.file.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
                 raise HTTPException(status_code=413, detail="업로드 파일 크기가 20 MB 제한을 초과했습니다.")
             selected = StudyIdentity(study_id, PatientIdentity(issuer, patient_id))
@@ -1151,13 +1151,13 @@ def create_app(
             raise _http_from_error(error) from None
 
     @application.post("/api/v1/dicomweb/studies")
-    async def api_dicomweb_stow(
+    def api_dicomweb_stow(
         file: UploadFile = File(...),
         session: Session = Depends(require_session),
     ) -> dict:
         """Validate uploaded DICOM with B before forwarding to Orthanc via STOW-RS."""
         try:
-            data = await file.read(MAX_FILE_BYTES + 1)
+            data = file.file.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
                 raise HTTPException(status_code=413, detail="STOW-RS 업로드 크기가 20 MB 제한을 초과했습니다.")
             imported = read_dicom_frame(file.filename or "stow.dcm", data, 0)
