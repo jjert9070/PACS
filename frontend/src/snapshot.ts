@@ -10,9 +10,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 export async function captureElementSnapshot(
   container: HTMLElement | null,
-  filename: string,
-): Promise<boolean> {
-  if (!container) return false;
+): Promise<Blob | null> {
+  if (!container) return null;
   const rect = container.getBoundingClientRect();
   const width = Math.max(1, Math.round(rect.width));
   const height = Math.max(1, Math.round(rect.height));
@@ -23,7 +22,7 @@ export async function captureElementSnapshot(
   out.width = Math.round(width * dpr);
   out.height = Math.round(height * dpr);
   const ctx = out.getContext("2d");
-  if (!ctx) return false;
+  if (!ctx) return null;
   ctx.scale(dpr, dpr);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
@@ -181,10 +180,7 @@ export async function captureElementSnapshot(
     ctx.restore();
   }
 
-  const dataUrl = out.toDataURL("image/png");
-  const link = document.createElement("a");
-  link.href = dataUrl;
-  link.download = filename;
-  link.click();
-  return true;
+  return new Promise<Blob | null>((resolve) =>
+    out.toBlob(resolve, "image/png"),
+  ).catch(() => null);
 }

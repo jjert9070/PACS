@@ -105,11 +105,13 @@ def _values(uid: str, instance: DicomInstance) -> dict:
 def _decode(document: dict, collection: str, uid: str) -> DicomInstance:
     try:
         fields = document["fields"]
-        value = {k: int(v["integerValue"]) if "integerValue" in v else v["stringValue"]
-                 for k, v in fields.items()}
+        value = {k: v["stringValue"] for k, v in fields.items() if k != "frame_count"}
+        if not all(isinstance(item, str) for item in value.values()):
+            raise ValueError()
+        frame_count = int(fields["frame_count"]["integerValue"])
         metadata = DicomMetadata(PatientIdentity(value["issuer"], value["patient_id"]),
                                   value["study_id"], value["series_id"], value["sop_uid"],
-                                  value["sop_class_uid"], value["frame_count"], value["modality"], value["body_region"])
+                                  value["sop_class_uid"], frame_count, value["modality"], value["body_region"])
         instance = DicomInstance(metadata, value["original_key"])
         expected = _values(uid, instance)
         expected_fields = {

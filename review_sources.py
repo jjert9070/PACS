@@ -1,10 +1,16 @@
 """Reopen a review's original through the existing owner-scoped storage services."""
 
+from __future__ import annotations
+
 from copy import deepcopy
 from hashlib import sha256
 import inspect
 from pathlib import Path
 import re
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from dicom_input import DicomImport
 
 from firebase_client import Session
 from local_storage import LocalStorageError
@@ -28,7 +34,7 @@ _FIELDS = {
 }
 
 
-def _default_dicom_frame_reader():
+def _default_dicom_frame_reader() -> Callable[..., DicomImport] | None:
     try:
         import dicom_input
     except ModuleNotFoundError:
@@ -36,7 +42,8 @@ def _default_dicom_frame_reader():
     return getattr(dicom_input, "read_dicom_frame", None)
 
 
-def _call_frame_reader(reader, name: str, raw_bytes: bytes, frame_index: int):
+def _call_frame_reader(reader: Callable[..., DicomImport], name: str, raw_bytes: bytes,
+                       frame_index: int) -> DicomImport:
     """Support both B's 3-arg read_dicom_frame(name, data, frame_index) and 2-arg test readers."""
     try:
         params = [
@@ -92,7 +99,8 @@ def open_review_source(
     return source, mapping
 
 
-def open_review_context(project_id, session, root, source_ref, *, frame_reader=None):
+def open_review_context(project_id, session, root, source_ref, *,
+                        frame_reader: Callable[..., DicomImport] | None = None):
     reader = frame_reader if frame_reader is not None else _default_dicom_frame_reader()
     if reader is not None and not callable(reader):
         raise ReviewSourceError("invalid_input", "신뢰할 수 있는 다중 프레임 DICOM 디코더가 필요합니다.")
@@ -122,6 +130,8 @@ def open_review_context(project_id, session, root, source_ref, *, frame_reader=N
                 if type(raw_fc) is not int or raw_fc < 1 or not 0 <= ref["frame_index"] < raw_fc:
                     raise ReviewSourceError("unsupported_frame", "요청한 프레임 인덱스가 DICOM 프레임 범위를 벗어났습니다.")
             else:
+                if reader is None:
+                    raise ReviewSourceError("invalid_input", "DICOM 프레임 해석 함수가 필요합니다.")
                 from dicom_instance_store import DicomInputError, DicomInstanceConflict, open_dicom_original
                 import dicom_input
                 from firebase_client import FirebaseRequestError
@@ -137,7 +147,7 @@ def open_review_context(project_id, session, root, source_ref, *, frame_reader=N
                 except DicomInputError:
                     raise ReviewSourceError("invalid_input", "DICOM 원본의 저장 메타데이터를 확인하지 못했습니다.") from None
                 except FirebaseRequestError as error:
-                    code = {401: "session_expired", 403: "permission_denied",
+                    code = {None: "remote_failure", 401: "session_expired", 403: "permission_denied",
                             404: "original_unavailable"}.get(error.status, "remote_failure")
                     raise ReviewSourceError(code, "DICOM 원본 정보를 조회하지 못했습니다.") from None
                 try:

@@ -33,7 +33,7 @@ def render_local_storage(session: Session, source: ViewerSource | None) -> None:
         return
     st.caption("저장 위치: " + str(storage_root()))
     st.caption("실제 환자 자료 대신 합성 예시 또는 사용이 허용된 공개 영상으로 시험하세요.")
-    if st.button("현재 원본을 로컬에 저장", disabled=source is None):
+    if st.button("현재 원본을 로컬에 저장", disabled=source is None) and source is not None:
         try:
             key = save_original(storage_root(), session.uid, source.name, source.original_bytes)
         except (LocalStorageError, ViewerInputError) as error:

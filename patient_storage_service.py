@@ -22,7 +22,7 @@ class RegistrationResult:
     retry_image_id: str = ""
 
 
-def _error_code(error: Exception) -> str:
+def _error_code(error: BaseException | None) -> str:
     if isinstance(error, (StudyPatientConflict, SeriesConflict, StudyImageConflict)):
         return "identity_conflict"
     if isinstance(error, FirebaseRequestError):

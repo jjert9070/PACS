@@ -68,7 +68,7 @@ def _error_code(error: Exception) -> str:
     if isinstance(error, ReviewSourceError):
         return error.code
     if isinstance(error, FirebaseRequestError):
-        return {401: "session_expired", 403: "permission_denied"}.get(error.status, "remote_failure")
+        return {None: "remote_failure", 401: "session_expired", 403: "permission_denied"}.get(error.status, "remote_failure")
     if isinstance(error, LocalStorageError):
         return "local_storage_failure"
     return "invalid_input"

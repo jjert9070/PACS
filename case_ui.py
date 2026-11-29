@@ -10,7 +10,7 @@ from firebase_client import FirebaseRequestError, Session
 
 def clear_cases() -> None:
     for key in list(st.session_state):
-        if key.startswith("case_"):
+        if isinstance(key, str) and key.startswith("case_"):
             del st.session_state[key]
 
 

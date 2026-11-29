@@ -9,7 +9,6 @@ frame (plus optional rendered Unicode note block) is embedded via Pillow.
 from __future__ import annotations
 
 from io import BytesIO
-import math
 import textwrap
 
 from PIL import Image, ImageDraw, ImageFont

@@ -1,7 +1,7 @@
 """A's runtime bindings to the existing B/C contracts (Issue #24)."""
 
 from importlib import import_module
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 
 class BackendUnavailable(RuntimeError):
@@ -17,7 +17,7 @@ def get_api():
         "recovery": "study_link_recovery",
     }
     try:
-        bindings = {key: import_module(name) for key, name in modules.items()}
+        bindings: dict[str, ModuleType | None] = {key: import_module(name) for key, name in modules.items()}
     except ModuleNotFoundError as error:
         if error.name not in modules.values():
             raise

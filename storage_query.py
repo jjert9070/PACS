@@ -36,6 +36,7 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
         "limit": 51,
     }
     binding = [collection, field, value]
+    after_name = ""
     if page_token:
         try:
             cursor = json.loads(base64.b64decode(page_token, altchars=b"-_", validate=True))
@@ -44,7 +45,8 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
                 raise ValueError()
         except (ValueError, TypeError, binascii.Error, UnicodeError):
             raise ValueError("선택한 목록과 페이지 정보가 일치하지 않습니다.") from None
-        query["startAt"] = {"values": [{"referenceValue": collection + "/" + cursor[3]}], "before": False}
+        after_name = collection + "/" + cursor[3]
+        query["startAt"] = {"values": [{"referenceValue": after_name}], "before": False}
     parent = collection.rsplit("/", 1)[0]
     url = "https://firestore.googleapis.com/v1/" + quote(parent, safe="/()") + ":runQuery"
     request = Request(
@@ -78,7 +80,7 @@ def query_page(project_id: str, session: Session, kind: str, field: str, value: 
         name = doc["name"]
         if (doc.get("fields", {}).get(field) != {"stringValue": value}
                 or name <= last_name
-                or (page_token and name <= collection + "/" + cursor[3])):
+                or (after_name and name <= after_name)):
             raise FirebaseRequestError()
         results.append(item)
         last_name = name

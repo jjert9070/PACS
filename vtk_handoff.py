@@ -24,6 +24,7 @@ from dataclasses import replace
 from io import BytesIO
 import math
 from pathlib import Path
+from typing import TypeGuard
 
 import numpy as np
 from PIL import Image
@@ -41,10 +42,13 @@ _DTYPES = {
 }
 
 
-def _is_finite_real(value) -> bool:
-    return (isinstance(value, (int, float, np.integer, np.floating))
-            and not isinstance(value, (bool, np.bool_))
-            and math.isfinite(float(value)))
+def _is_finite_real(value) -> TypeGuard[int | float | np.integer | np.floating]:
+    try:
+        return (isinstance(value, (int, float, np.integer, np.floating))
+                and not isinstance(value, (bool, np.bool_))
+                and math.isfinite(float(value)))
+    except OverflowError:
+        return False
 
 
 def volume_to_vtk_image_data(
@@ -378,20 +382,22 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
         for k, item in enumerate(frames):
             geom = deepcopy(item.plane_geometry or {})
             geom["image_position_patient"] = per_frame_positions[k]
-            frame_ori = pf_oris[k] or ori
+            per_frame_ori = pf_oris[k]
+            frame_ori = per_frame_ori or ori
             if frame_ori is None:
                 raise DicomInvalidValueError(
                     "다중 프레임 볼륨 재구성에 필요한 방향(ImageOrientationPatient)이 없습니다."
                 )
-            if top_ori is not None and pf_oris[k] is not None:
-                if not np.allclose(top_ori, pf_oris[k], atol=ORIENTATION_TOLERANCE, rtol=0):
+            if top_ori is not None and per_frame_ori is not None:
+                if not np.allclose(top_ori, per_frame_ori, atol=ORIENTATION_TOLERANCE, rtol=0):
                     raise DicomInvalidValueError(
                         "프레임별 ImageOrientationPatient가 최상위 방향과 일치하지 않습니다."
                     )
             geom["image_orientation_patient"] = list(frame_ori)
-            frame_ps = pf_pss[k] or pixel_spacing
-            if top_ps is not None and pf_pss[k] is not None:
-                if not np.allclose(top_ps, pf_pss[k], atol=1e-6, rtol=0):
+            per_frame_ps = pf_pss[k]
+            frame_ps = per_frame_ps or pixel_spacing
+            if top_ps is not None and per_frame_ps is not None:
+                if not np.allclose(top_ps, per_frame_ps, atol=1e-6, rtol=0):
                     raise DicomInvalidValueError(
                         "프레임별 PixelSpacing이 최상위 간격과 일치하지 않습니다."
                     )

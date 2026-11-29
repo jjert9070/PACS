@@ -31,7 +31,8 @@ from pydicom import dcmread
 from pydicom.errors import InvalidDicomError
 from pydicom.encaps import generate_frames
 from pydicom.multival import MultiValue
-from pydicom.pixels import get_decoder, pixel_array
+from pydicom.pixels.decoders.base import get_decoder
+from pydicom.pixels.utils import pixel_array
 from pydicom.sequence import Sequence
 from pydicom.uid import (
     CTImageStorage,
@@ -250,7 +251,7 @@ def _number(ds, keyword: str, default: float) -> float:
         value = value[0]          # multi-valued window: use the first (recorded)
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise DicomInvalidValueError(f"{keyword}가 숫자가 아닙니다.") from None
     if not math.isfinite(number):
         raise DicomInvalidValueError(f"{keyword}가 유한한 숫자가 아닙니다.")
@@ -268,8 +269,10 @@ def _date(ds) -> str:
 
 
 def _validate_window(center: float | None, width: float | None) -> None:
-    if ((center is None) != (width is None)
-            or (center is not None and (not math.isfinite(center) or not math.isfinite(width) or width < 1))):
+    if center is None and width is None:
+        return
+    if (center is None or width is None
+            or not math.isfinite(center) or not math.isfinite(width) or width < 1):
         raise DicomInvalidValueError("Window Center와 Width가 함께 필요하며 LINEAR 폭은 1 이상이어야 합니다.")
 
 
@@ -336,7 +339,7 @@ def display_values(modality_values: np.ndarray, center: float | None, width: flo
     if not values.size or not np.isfinite(values).all():
         raise DicomInvalidValueError("표시할 픽셀 값이 유한한 숫자가 아닙니다.")
     _validate_window(center, width)
-    if center is not None:
+    if center is not None and width is not None:
         if width == 1:
             threshold = center - 0.5
             # A rounded-up boundary must not classify a value above the exact threshold as black.
@@ -413,7 +416,7 @@ def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None)
         selected = 0 if frame_index is None else frame_index
         samples = int(ds.SamplesPerPixel)
         if plugin == "pylibjpeg":
-            from openjpeg import get_parameters
+            from openjpeg.utils import get_parameters
 
             # Check the codestream dimensions before allocating its decoded pixels.
             header = get_parameters(frames[selected])
@@ -699,7 +702,7 @@ def _color_display(ds, stored_pixels: np.ndarray) -> np.ndarray:
     photometric = _text(ds, "PhotometricInterpretation", required=True)
     if photometric == "RGB":
         return np.array(stored_pixels, dtype=np.uint8, copy=True)
-    from pydicom.pixels import convert_color_space
+    from pydicom.pixels.processing import convert_color_space
 
     return np.asarray(convert_color_space(np.array(stored_pixels, copy=True), "YBR_FULL", "RGB"), dtype=np.uint8)
 

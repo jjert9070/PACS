@@ -10,6 +10,7 @@ a missing or unverified calibration keeps the pixel value and returns null physi
 
 import math
 import re
+from typing import TypeGuard
 
 import numpy as np
 
@@ -58,13 +59,16 @@ class MeasurementInputError(ValueError):
         self.code = code
 
 
-def _is_int(value) -> bool:
+def _is_int(value) -> TypeGuard[int | np.integer]:
     return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
-def _is_positive_finite(value) -> bool:
-    return (isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_))
-            and math.isfinite(float(value)) and float(value) > 0)
+def _is_positive_finite(value) -> TypeGuard[int | float | np.integer | np.floating]:
+    try:
+        return (isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_))
+                and math.isfinite(float(value)) and float(value) > 0)
+    except OverflowError:
+        return False
 
 
 def _check_frame(source_ref: dict, frame_count) -> None:

@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 import re
+from typing import TypeGuard, TypedDict
 
 from PIL import Image
 
@@ -16,6 +17,36 @@ from viewer import ViewerSource, load_image
 
 
 logger = logging.getLogger(__name__)
+
+
+class CaseValues(TypedDict):
+    owner_uid: str
+    title: str
+    note: str
+    provenance: str
+    source_id: str
+    original_key: str
+    original_name: str
+    file_format: str
+    width: int
+    height: int
+    byte_count: int
+    state: str
+    version: int
+    operation_id: str
+    record_json: str
+
+
+def _valid_case_values(values: dict) -> TypeGuard[CaseValues]:
+    text_fields = (
+        "owner_uid", "title", "note", "provenance", "source_id", "original_key",
+        "original_name", "file_format", "state", "operation_id", "record_json",
+    )
+    return (
+        all(isinstance(values.get(key), str) for key in text_fields)
+        and all(type(values.get(key)) is int and values[key] > 0
+                for key in ("width", "height", "byte_count", "version"))
+    )
 
 
 class CaseConflict(ValueError):
@@ -37,7 +68,7 @@ class ProcessingRecord:
 @dataclass(frozen=True)
 class CaseRecord:
     case_id: str
-    values: dict
+    values: CaseValues
     update_time: str
     saved_at: str
 
@@ -67,6 +98,8 @@ def _decode(document: dict, collection: str, expected_case_id: str | None = None
             for key, value in fields.items()
             if key != "saved_at"
         }
+        if not _valid_case_values(values):
+            raise ValueError()
         case_id = expected_case_id or document["name"].removeprefix(collection + "/")
         _id(case_id)
         if expected_case_id is None and document["name"] != collection + "/" + case_id:

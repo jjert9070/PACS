@@ -7,6 +7,7 @@ import json
 import streamlit as st
 
 from case_records import ProcessingRecord, _processing_json
+from roi import validate_roi
 from viewer import ViewerSource
 
 
@@ -78,7 +79,7 @@ def freeze_processing(source: ViewerSource, record: ProcessingRecord | None) -> 
     return ProcessingRecord(
         record.source_id, record.algorithm_id, record.algorithm_version,
         deepcopy(record.parameters), record.result.copy(),
-        tuple(record.roi) if record.roi is not None else None,
+        validate_roi(record.roi, source.image.size) if record.roi is not None else None,
         deepcopy(record.statistics),
         environment=deepcopy(record.environment),
     )

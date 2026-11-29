@@ -29,9 +29,13 @@ class ReviewFirestore(ScreenFirestore):
         self.reviews.docs = self.documents
 
     def request(self, path, session, payload=None):
-        is_review = "/review_records/" in path or (payload is not None and any(
-            "/review_records/" in write["update"]["name"] for write in payload["writes"]))
-        result = self.reviews(path, session, payload) if is_review else super().request(path, session, payload)
+        names = [path] if payload is None else [write["update"]["name"] for write in payload["writes"]]
+        versioned = any(
+            collection in name
+            for name in names
+            for collection in ("/review_records/", "/reports/", "/viewer_overlays/")
+        )
+        result = self.reviews(path, session, payload) if versioned else super().request(path, session, payload)
         if payload is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(json.dumps(dict(documents=self.documents, version=self.version,
@@ -48,9 +52,9 @@ class ComparisonFixture:
 
     def __enter__(self):
         for module in ("patient_study_store", "series_store", "study_details_store", "study_image_store", "dicom_instance_store",
-                       "review_store", "review_commit_transport"):
+                       "review_store", "review_commit_transport", "report_store", "viewer_overlay_store"):
             self.stack.enter_context(patch(module + "._request", side_effect=self.cloud.request))
-        for module in ("storage_query", "patient_study_store", "firebase_client", "review_store"):
+        for module in ("storage_query", "patient_study_store", "firebase_client", "review_store", "report_store"):
             self.stack.enter_context(patch(module + ".request_json", side_effect=self.cloud.http))
         self.stack.enter_context(patch("firebase_client.urlopen", side_effect=AssertionError("test external network forbidden")))
         self.stack.enter_context(patch.dict(os.environ, {"PACS_FIREBASE_API_KEY": "test", "PACS_FIREBASE_PROJECT_ID": "p",

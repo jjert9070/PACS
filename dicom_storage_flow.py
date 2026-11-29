@@ -15,6 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from dicom_instance_store import DicomInstance
 
 from dicom_input import (
     DicomImport,
@@ -53,7 +57,7 @@ class DicomFileResult:
     sop_uid: str = ""
     original_key: str = ""
     retry_recorded: bool = False
-    instance: object = field(default=None, repr=False, compare=False)   # C's DicomInstance
+    instance: DicomInstance | None = field(default=None, repr=False, compare=False)
 
     @property
     def completed(self) -> bool:
@@ -81,7 +85,7 @@ class DicomOpenError(ValueError):
 
 def _request_code(error) -> str:
     status = getattr(error, "status", None)
-    return {401: "session_expired", 403: "permission_denied", 404: "not_found"}.get(status, "request_failed")
+    return {None: "request_failed", 401: "session_expired", 403: "permission_denied", 404: "not_found"}.get(status, "request_failed")
 
 
 def _saved_message(retry_recorded: bool) -> str:

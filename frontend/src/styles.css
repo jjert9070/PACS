@@ -2156,6 +2156,16 @@ dialog > header button {
   min-height: 28px;
 }
 
+.tool-guide-bar > span {
+  min-inline-size: 0;
+  block-size: 2.8em;
+  line-height: 1.4;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+
 .guide-quick {
   display: inline-flex;
   align-items: center;
@@ -3036,3 +3046,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .mpr-cell {
   touch-action: none;
 }
+
+.hidden-object-list { position: absolute; inset-inline-start: 10px; top: 46px; z-index: 20; max-width: min(280px, calc(100% - 20px)); max-height: 40%; overflow: auto; padding: 8px; background: var(--panel, #101a28); border: 1px solid var(--border, #34465b); border-radius: 6px; }
+.hidden-object-list summary { cursor: pointer; }
+.hidden-object-list button { display: block; max-width: 100%; margin-block-start: 6px; white-space: normal; overflow-wrap: anywhere; text-align: start; }

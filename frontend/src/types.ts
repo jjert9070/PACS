@@ -216,12 +216,7 @@ export type DrawingOverlay =
       label: string;
     };
 export type ColorLut =
-  | "grayscale"
-  | "pet"
-  | "hot_iron"
-  | "rainbow"
-  | "bone"
-  | "viridis";
+  "grayscale" | "pet" | "hot_iron" | "rainbow" | "bone" | "viridis";
 export type View = {
   zoom: number;
   pan: Point;
@@ -293,6 +288,7 @@ export type SaveResult<T> = {
   retryable?: boolean;
 };
 export type FrameDraft = {
+  hiddenObjectIds?: string[];
   ref: SourceRef;
   annotations: Annotation[];
   drawings?: DrawingOverlay[];

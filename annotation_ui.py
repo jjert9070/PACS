@@ -83,8 +83,8 @@ def preview(pane):
     image = (record.result if result else pane["source"].image).copy()
     drawing = ImageDraw.Draw(image)
     if pane["roi"] is not None:
-        l, t, r, b = pane["roi"]
-        drawing.rectangle((l, t, r - 1, b - 1), outline=(255, 210, 0), width=1)
+        left, top, right, bottom = pane["roi"]
+        drawing.rectangle((left, top, right - 1, bottom - 1), outline=(255, 210, 0), width=1)
     for item in pane["annotations"]:
         if item["source_ref"] != pane["ref"]:
             raise ValueError("다른 원본의 주석을 숨겼습니다. 저장 기록의 원본을 확인하세요.")
@@ -92,8 +92,8 @@ def preview(pane):
         if item["kind"] == "line":
             drawing.line([tuple(point) for point in item["points"]], fill=color, width=2)
         else:
-            l, t, r, b = item["bounds"]
-            drawing.rectangle((l, t, r - 1, b - 1), outline=color, width=2)
+            left, top, right, bottom = item["bounds"]
+            drawing.rectangle((left, top, right - 1, bottom - 1), outline=color, width=2)
     image = transform(pane).apply(image)
     image.thumbnail((1000, 1000))
     return adjust_display_tone(image, pane["view"]["brightness"], pane["view"]["contrast"])
