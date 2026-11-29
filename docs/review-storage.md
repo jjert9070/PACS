@@ -66,7 +66,7 @@
 
 `review_store.load_review`는 최신 버전 또는 지정한 정수 `revision`을 읽는다. 성공 응답은 `status="ok"`이며 실제 원본과 처리 기록을 돌려준다. 문서가 없으면 `status="not_found"`, 원본 파일을 확인할 수 없으면 `status="failed"`와 `code="original_unavailable"`을 반환한다. 다음 수정에는 저장 또는 조회 응답의 `snapshot.version_token`을 넘긴다. `list_review_versions`의 `next_page_token`은 같은 목록의 다음 조회에 넘긴다.
 
-## 서비스 단위 실패와 격리 시험 (`test_review_recovery.py`)
+## 서비스 단위 실패와 격리 시험 (`tests/test_review_recovery.py`)
 
 컴포넌트 시험과 별도로, 공개 함수 `save_review`와 `load_review`가 각 상황을 올바른 SaveResult·LoadResult로 바꾸는지 확인한다. 실제 임시 원본과 결과 파일, B 해석기를 쓰고, Firestore HTTP만 모의로 처리한다.
 
@@ -89,7 +89,7 @@
 
 ## A에게 넘기는 응답 예시
 
-[docs/handoff/c-review-results-examples.json](handoff/c-review-results-examples.json)에 실제 함수 응답을 모았다. 생성기는 `experiments/review_examples.py`이고, `test_review_examples.py`가 코드와 일치하는지 검사한다.
+[docs/handoff/c-review-results-examples.json](handoff/c-review-results-examples.json)에 실제 함수 응답을 모았다. 생성기는 `experiments/review_examples.py`이고, `tests/test_review_examples.py`가 코드와 일치하는지 검사한다.
 
 | 함수 | 예시 |
 |---|---|

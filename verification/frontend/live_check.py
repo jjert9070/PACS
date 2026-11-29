@@ -17,7 +17,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import httpx
 import numpy as np
-from test_mpr_volume import series
+from tests.test_mpr_volume import series
 
 
 def main():

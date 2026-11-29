@@ -12,9 +12,9 @@ from urllib.parse import urlparse, unquote, parse_qs
 import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_fastapi_backend import FastApiBackendTests
-from test_mpr_volume import series, AXIAL
-from test_dicom_multiframe import multiframe
+from tests.test_fastapi_backend import FastApiBackendTests
+from tests.test_mpr_volume import series, AXIAL
+from tests.test_dicom_multiframe import multiframe
 from dicom_input import read_dicom_frame
 from firebase_client import Session, FirebaseRequestError
 from pydicom import dcmread

@@ -59,7 +59,7 @@ def build() -> dict:
 
     def ct_with_spacing(ds):
         ds.PixelSpacing = [0.5, 0.8]
-    import test_dicom_input as samples
+    import tests.test_dicom_input as samples
     data = samples.rewrite(samples.sample("ct_phantom.dcm"), ct_with_spacing)
     imported = dicom_input.read_dicom("ct_phantom.dcm", data)
     ct = source_ref(imported.source_id, imported.columns, imported.rows)

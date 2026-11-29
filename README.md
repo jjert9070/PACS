@@ -60,6 +60,8 @@ npm run dev
 
 ## 3. 테스트 및 형식 검증
 
+Python 회귀 테스트는 `tests/`에 모여 있으며, 저장소 루트의 공용 모듈은 레거시 Streamlit과 FastAPI 양쪽에서 사용하므로 기존 경로를 유지합니다. 기능 모듈을 옮길 때는 해당 테스트와 호출부를 함께 이동하고 두 실행 경로를 검증합니다. 향후 AI 기능은 `api/features/ai/`와 `frontend/src/features/ai/` 경계에 두고, API 계약을 통해 연결합니다. AI 결과는 원본 DICOM이나 기존 주석·보고서를 직접 변경하지 않는 별도 제안으로 취급하고, 출처와 모델 버전을 보존하며 사용자 확인을 거치도록 설계합니다.
+
 ```bash
 # 프론트엔드 단위, 접근성(WCAG 2.1 AA), 복구(ErrorBoundary) 테스트
 cd frontend

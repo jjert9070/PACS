@@ -12,9 +12,9 @@
 |---|---|
 | [measurement_tools.py](../../measurement_tools.py) | 계산 함수. Streamlit, Firebase, UI, 저장소를 import하지 않는다 |
 | [dicom_input.py](../../dicom_input.py) | `DicomImport.pixel_geometry` 추가(B09). 끝에 기본값 `None`인 필드로 붙였고 기존 인수와 `provenance()`는 그대로다 |
-| [test_measurement_tools.py](../../test_measurement_tools.py) | 측정·보정 시험 30개 |
+| [test_measurement_tools.py](../../tests/test_measurement_tools.py) | 측정·보정 시험 30개 |
 | [experiments/measurement_examples.py](../../experiments/measurement_examples.py) | A와 C용 고정 예시 생성기 |
-| [docs/handoff/b-measurement-examples.json](../handoff/b-measurement-examples.json) | 고정 예시(B13). `test_measurement_examples.py`가 코드와 일치하는지 검사한다 |
+| [docs/handoff/b-measurement-examples.json](../handoff/b-measurement-examples.json) | 고정 예시(B13). `tests/test_measurement_examples.py`가 코드와 일치하는지 검사한다 |
 
 | 함수 | 사용자 | 설명 |
 |---|---|---|
@@ -168,7 +168,7 @@ $$
 
 ## 5. 검증
 
-- `uv run --locked python -m unittest test_measurement_tools test_measurement_examples test_processing_compat -v`: **45개 통과**(측정 30, 예시 2, P03 13)
+- `uv run --locked python -m unittest tests.test_measurement_tools tests.test_measurement_examples tests.test_processing_compat -v`: **45개 통과**(측정 30, 예시 2, P03 13)
 - 전체 `uv run --locked python -m unittest discover`(Windows, Python 3.12.14): **399개 통과, 건너뜀 0개**
 - **아직 하지 않은 것** (#38 B24~B26)
   - A의 실제 마우스 좌표와의 연결

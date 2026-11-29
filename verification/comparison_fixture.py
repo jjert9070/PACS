@@ -12,8 +12,8 @@ from dicom_storage_flow import register_dicom_file
 from firebase_client import Session
 from patient_study_api import get_api
 from review_sources import open_review_context
-from test_patient_study_integration import ScreenFirestore
-from test_review_commit_transport import FakeFirestore
+from tests.test_patient_study_integration import ScreenFirestore
+from tests.test_review_commit_transport import FakeFirestore
 
 
 class ReviewFirestore(ScreenFirestore):

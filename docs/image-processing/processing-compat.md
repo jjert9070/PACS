@@ -7,9 +7,9 @@
 | PR #31 파일 | 2차 처리 | 근거 |
 |---|---|---|
 | `processing_compat.py` | B 브랜치에 반영하고 schema 검사를 보완(2절) | B 소유 순수 모듈 |
-| `test_processing_compat.py` 중 판정 시험 | B 브랜치에 반영하고 시험을 추가 | UI 없이 실행 |
+| `tests/test_processing_compat.py` 중 판정 시험 | B 브랜치에 반영하고 시험을 추가 | UI 없이 실행 |
 | `gaussian_ui.py` 변경 | [docs/handoff/b-p03-gaussian-ui.patch](../handoff/b-p03-gaussian-ui.patch)로 A에게 전달 | A 소유 화면 파일 |
-| `test_processing_compat.py` 중 화면 시험 5개 | 같은 패치의 `test_processing_compat_ui.py`로 전달 | `gaussian_ui.py`가 필요함 |
+| `tests/test_processing_compat.py` 중 화면 시험 5개 | 같은 패치의 `tests/test_processing_compat_ui.py`로 전달 | `gaussian_ui.py`가 필요함 |
 
 추가로 확인한 사실은 두 가지다.
 - PR #31은 `develop` `865fd4e`에 충돌 없이 합쳐진다. 임시 사본에서 PR #31 전체를 얹으면 전체 368개 시험이 통과했다.
@@ -77,7 +77,7 @@
 
 ## 4. 검증
 
-- B 브랜치: `uv run --locked python -m unittest test_processing_compat -v` 결과 **13개 통과**. 다룬 내용은 다음과 같다.
+- B 브랜치: `uv run --locked python -m unittest tests.test_processing_compat -v` 결과 **13개 통과**. 다룬 내용은 다음과 같다.
   - 지원 조합 4가지
   - 미지원 버전과 알고리즘
   - 잘못된 설정 15가지
