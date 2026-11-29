@@ -34,6 +34,16 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          PACS_FIREBASE_PROJECT_ID: p
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - name: Open synthetic DICOM and reopen a saved overlay
+        working-directory: .
+        run: |
+          uv run --locked --python 3.12 --with playwright==1.65.2 playwright install --with-deps chromium
+          uv run --locked --python 3.12 --with playwright==1.65.2 python -m verification.frontend.overlay_browser_smoke
       - run: npm audit --audit-level=moderate
   regression:
     runs-on: ubuntu-latest
