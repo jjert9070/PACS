@@ -1,8 +1,20 @@
 name: PACS A web CI
 on:
+  push:
+    branches: [develop]
   pull_request:
     branches: [develop, intergrationBCv3]
-    paths: ['frontend/**', 'verification/frontend/**', 'verification/frontend_preview.py', '.github/workflows/pacs-web-ci.yml']
+    paths:
+      - 'frontend/**'
+      - 'api/**'
+      - '*.py'
+      - 'verification/frontend/**'
+      - 'verification/frontend_preview.py'
+      - 'verification/comparison_fixture.py'
+      - 'firestore.rules'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/pacs-web-ci.yml'
   workflow_dispatch:
 permissions:
   contents: read
