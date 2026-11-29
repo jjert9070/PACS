@@ -69,7 +69,8 @@ export function computeCtrRatio(
   t1: Point,
   t2: Point,
 ): { heartPx: number; thoraxPx: number; ratio: number } {
-  const heartPx = Math.round(Math.hypot(h2[0] - h1[0], h2[1] - h1[1]) * 10) / 10;
+  const heartPx =
+    Math.round(Math.hypot(h2[0] - h1[0], h2[1] - h1[1]) * 10) / 10;
   const thoraxPx =
     Math.round(Math.hypot(t2[0] - t1[0], t2[1] - t1[1]) * 10) / 10;
   const ratio =
@@ -138,15 +139,9 @@ export function sampleBezierCurvePoints(
       const uuu = uu * u;
       const ttt = tt * t;
       const x =
-        uuu * p1[0] +
-        3 * uu * t * cp1x +
-        3 * u * tt * cp2x +
-        ttt * p2[0];
+        uuu * p1[0] + 3 * uu * t * cp1x + 3 * u * tt * cp2x + ttt * p2[0];
       const y =
-        uuu * p1[1] +
-        3 * uu * t * cp1y +
-        3 * u * tt * cp2y +
-        ttt * p2[1];
+        uuu * p1[1] + 3 * uu * t * cp1y + 3 * u * tt * cp2y + ttt * p2[1];
       sampled.push([x, y]);
     }
   }
@@ -654,6 +649,8 @@ export class DraftStore {
       pending: report.pending,
       annotations: annotations ?? old?.annotations,
       drawings: reviewFrame?.drawings ?? old?.drawings ?? [],
+      hiddenObjectIds:
+        reviewFrame?.hiddenObjectIds ?? old?.hiddenObjectIds ?? [],
       keyImage: reviewFrame?.keyImage ?? old?.keyImage ?? false,
       annotationBaseline: annotationBaseline ?? old?.annotationBaseline,
       review: reviewFrame
@@ -777,6 +774,15 @@ export class DraftStore {
         ...reviewPatch,
         annotations,
         drawings: Array.isArray(data.drawings) ? data.drawings : [],
+        hiddenObjectIds: Array.isArray(data.hiddenObjectIds)
+          ? data.hiddenObjectIds.filter(
+              (id: unknown) =>
+                typeof id === "string" &&
+                (annotations.some((a: Annotation) => a.annotation_id === id) ||
+                  (Array.isArray(data.drawings) &&
+                    data.drawings.some((d: DrawingOverlay) => d.id === id))),
+            )
+          : [],
         keyImage: Boolean(data.keyImage),
         baseline:
           typeof data.annotationBaseline === "string"

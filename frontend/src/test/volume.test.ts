@@ -115,6 +115,13 @@ it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coo
   expect(projected.pointCoords[1]).toBeCloseTo(-19.5, 5);
   expect(projected.pointCoords[2]).toBeCloseTo(12.5, 5);
   expect(projected.lineCoords.length).toBe(9);
+  f.hiddenObjectIds = ["d1"];
+  const visible = projectFrameOverlaysTo3D(p, { 1: f });
+  expect(visible.overlayCount).toBe(1);
+  expect(visible.lineCoords.length).toBe(9);
+  expect(f.drawings).toHaveLength(2);
+  f.hiddenObjectIds = ["d1", "d2"];
+  expect(projectFrameOverlaysTo3D(p, { 1: f }).overlayCount).toBe(0);
 });
 
 import { computeCobbDegrees, computeCtrRatio } from "../model";

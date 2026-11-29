@@ -26,7 +26,7 @@ class FakeFirestore:
             raise FirebaseRequestError(self.error)
         for write in payload["writes"]:
             old = self.docs.get(write["update"]["name"])
-            condition = write["currentDocument"]
+            condition = write.get("currentDocument", {})
             if (condition.get("exists") is False and old is not None
                     or "updateTime" in condition and (old is None or old["updateTime"] != condition["updateTime"])):
                 raise FirebaseRequestError(412)
@@ -35,11 +35,14 @@ class FakeFirestore:
         for write in payload["writes"]:
             doc = deepcopy(write["update"])
             doc["updateTime"] = token
-            doc["fields"]["saved_at"] = {"timestampValue": token}
+            transforms = write.get("updateTransforms", [])
+            for field in transforms:
+                if field.get("setToServerValue") == "REQUEST_TIME":
+                    doc["fields"][field["fieldPath"]] = {"timestampValue": token}
             self.docs[doc["name"]] = doc
         if self.after_commit_error:
             raise FirebaseRequestError(self.after_commit_error)
-        return {}
+        return {"commitTime": token}
 
 
 class CommitTransportTests(unittest.TestCase):

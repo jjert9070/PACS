@@ -224,7 +224,12 @@ export function projectFrameOverlaysTo3D(
     const count = closed ? pts.length + 1 : pts.length;
     lineCells.push(count);
     for (let idx = 0; idx < pts.length; idx++) {
-      const [wx, wy, wz] = vtkIndexToWorld(payload, pts[idx][0], pts[idx][1], k);
+      const [wx, wy, wz] = vtkIndexToWorld(
+        payload,
+        pts[idx][0],
+        pts[idx][1],
+        k,
+      );
       linePoints.push(wx, wy, wz);
       lineCells.push(lineVertexOffset + idx);
     }
@@ -239,13 +244,15 @@ export function projectFrameOverlaysTo3D(
   const sourceIds: string[] = Array.isArray(
     (payload.derivation as { source_ids?: unknown } | undefined)?.source_ids,
   )
-    ? ((payload.derivation as { source_ids: unknown[] }).source_ids.filter(
+    ? (payload.derivation as { source_ids: unknown[] }).source_ids.filter(
         (s): s is string => typeof s === "string",
-      ))
+      )
     : [];
 
   for (const [key, f] of Object.entries(frames)) {
-    let rawK = Number.isInteger(f.ref?.frame_index) ? f.ref.frame_index : Number(key);
+    let rawK = Number.isInteger(f.ref?.frame_index)
+      ? f.ref.frame_index
+      : Number(key);
     const refSourceId = f.ref?.source_id;
     if (refSourceId && sourceIds.length > 1) {
       const matched = sourceIds.findIndex(
@@ -259,7 +266,10 @@ export function projectFrameOverlaysTo3D(
     if (!Number.isFinite(rawK)) continue;
     const k = Math.max(0, Math.min(maxK, rawK));
 
-    for (const a of f.annotations || []) {
+    const hidden = new Set(f.hiddenObjectIds ?? []);
+    for (const a of (f.annotations || []).filter(
+      (a) => !hidden.has(a.annotation_id),
+    )) {
       overlayCount++;
       if (a.kind === "line") {
         pushPolyline(a.points, k, false);
@@ -280,7 +290,7 @@ export function projectFrameOverlaysTo3D(
       }
     }
 
-    for (const d of f.drawings || []) {
+    for (const d of (f.drawings || []).filter((d) => !hidden.has(d.id))) {
       overlayCount++;
       if (d.kind === "pen" && d.points.length >= 2) {
         pushPolyline(d.points, k, false);

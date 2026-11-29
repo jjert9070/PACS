@@ -1514,7 +1514,7 @@ export default function App() {
     ["seg_brush", "세그멘테이션/임계값 브러시", PenTool],
   ] as const;
   const toolGuideText: Record<Tool, string> = {
-    select: "선택 (Q/V/Esc): 클릭은 도형 선택, 꼭짓점 드래그는 편집 | 박스 → 전체 포함, ← 일부 포함 | Alt+드래그는 올가미",
+    select: "선택 (Q/V/Esc): 도형 클릭 후 점 드래그, 점 선택 ON에서 박스/Alt+올가미로 여러 점 선택 | 다각형/꺾은선: Ctrl+선 클릭으로 점 추가, Ctrl+점 클릭 또는 점 선택 후 Delete로 점 삭제 | 박스 → 전체 포함, ← 일부 포함 | Alt+드래그는 올가미",
     window: "W/L (W): 좌/우클릭 드래그 밝기 및 대비 조절 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     zoom: "확대 (Z): 위/아래 드래그 또는 Ctrl+휠 커서 기준 확대/축소 | 짧은 우클릭: 빠른 메뉴 | Esc/Q: 선택 모드",
     box_zoom: "영역 확대: 보고 싶은 부위를 사각형으로 드래그해 즉시 화면에 꽉 차게 확대 | 0: 초기화",
@@ -3037,6 +3037,7 @@ export default function App() {
                           });
                           setSegVersion((v) => v + 1);
                         }}
+                        onVisibilityChange={(hiddenObjectIds) => setPanes((old) => old.map((p,i) => i === index && p ? {...p,selected:null,frames:{...p.frames,[p.frame]:{...p.frames[p.frame],hiddenObjectIds}}} : p))}
                         onErase={(targetId) => {
                           if (index === active) eraseById(targetId);
                         }}

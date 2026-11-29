@@ -186,4 +186,18 @@ describe("immutable report saves and draft scopes", () => {
     store.save(ref, report);
     expect(store.load(ref)).toBeNull();
   });
+  it("restores only this frame's hidden IDs without removing annotations or drawings", () => {
+    const store = new DraftStore();
+    const frame = newFrame(ref);
+    frame.drawings = [
+      { id: "n1", kind: "note", point: [1, 1], text: "QA", color: "#fff" },
+    ];
+    frame.hiddenObjectIds = ["n1", "foreign"];
+    store.save(ref, frame.report, frame.annotations, frame.baseline, frame);
+    const restored = store.restoreFrame(newFrame(ref));
+    expect(restored.hiddenObjectIds).toEqual(["n1"]);
+    expect(restored.drawings).toEqual(frame.drawings);
+    expect(restored.annotations).toEqual(frame.annotations);
+    expect(frameDirty(frame)).toBe(false);
+  });
 });
