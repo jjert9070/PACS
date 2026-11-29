@@ -189,8 +189,15 @@ def link_dicom_original(project_id: str, session: Session, root: Path,
             raise DicomInstanceConflict("같은 SOP UID에 다른 원본 또는 연결 정보가 있습니다. 보류했습니다.") from None
 
 
-def open_dicom_original(project_id: str, session: Session, root: Path,
-                        selected: StudyIdentity, series_uid: str, sop_uid: str, decoder: Decoder) -> bytes:
+def open_dicom_original_with_instance(
+    project_id: str,
+    session: Session,
+    root: Path,
+    selected: StudyIdentity,
+    series_uid: str,
+    sop_uid: str,
+    decoder: Decoder,
+) -> tuple[DicomInstance, bytes]:
     if not isinstance(selected, StudyIdentity):
         raise DicomInputError("확인된 환자와 검사 선택이 필요합니다.")
     instance = get_dicom_instance(project_id, session, sop_uid)
@@ -203,7 +210,21 @@ def open_dicom_original(project_id: str, session: Session, root: Path,
     data = read_dicom_original(root, session.uid, instance.original_key)
     if _inspect(data, decoder) != m:
         raise DicomInstanceConflict("원본 해석 결과가 저장된 정보와 다릅니다.")
-    return data
+    return instance, data
+
+
+def open_dicom_original(
+    project_id: str,
+    session: Session,
+    root: Path,
+    selected: StudyIdentity,
+    series_uid: str,
+    sop_uid: str,
+    decoder: Decoder,
+) -> bytes:
+    return open_dicom_original_with_instance(
+        project_id, session, root, selected, series_uid, sop_uid, decoder,
+    )[1]
 
 
 def list_series_instances(project_id: str, session: Session, study_uid: str, series_uid: str,

@@ -46,15 +46,15 @@ $$
 
 | 시험 | 내용 | 위치 |
 |---|---|---|
-| B03 | 임계값 1, 100, 128, 254에서 바로 아래는 검은색, 같은 값과 바로 위는 흰색 | `test_threshold.py` |
-| 극단값 | t=0이면 전부 흰색, t=255이면 255만 흰색 | `test_threshold.py` |
-| 컬러 | 빨강 L=76 확인, t=76이면 흰색, t=77이면 검은색 | `test_threshold.py` |
-| B01 | 무작위 영상과 여러 크기에서 크기·RGB 유지, 원본 불변, 값은 {0,255}, 세 채널 동일, NumPy 기대값과 일치 | `test_threshold.py` |
-| ROI | 2×2 영상(어두운 픽셀 2개, 밝은 픽셀 2개)의 마스크 ROI 평균이 127.5, 모집단 분산이 16256.25 | `test_threshold.py` |
-| 입력 거절 | 범위 밖 값, 실수, NaN, bool, 문자열, 배열, 복소수, RGB가 아닌 영상 | `test_threshold.py` |
-| B06 | 처리 예외나 잘못된 크기 결과는 실패로 표시, 원본 유지, 재적용하면 복구 | `test_threshold_ui.py` |
-| 웹 상태 | 설정 화면 전환, 정수 기록, 설정만 바꾸면 재계산하지 않음, 알고리즘 전환·영상 교체·로그아웃 시 정리 | `test_threshold_ui.py` |
-| ROI 연결 | t=0, 128, 236에서 결과 ROI 평균이 255×(L ≥ t인 픽셀 비율) | `test_threshold_ui.py` |
+| B03 | 임계값 1, 100, 128, 254에서 바로 아래는 검은색, 같은 값과 바로 위는 흰색 | `tests/test_threshold.py` |
+| 극단값 | t=0이면 전부 흰색, t=255이면 255만 흰색 | `tests/test_threshold.py` |
+| 컬러 | 빨강 L=76 확인, t=76이면 흰색, t=77이면 검은색 | `tests/test_threshold.py` |
+| B01 | 무작위 영상과 여러 크기에서 크기·RGB 유지, 원본 불변, 값은 {0,255}, 세 채널 동일, NumPy 기대값과 일치 | `tests/test_threshold.py` |
+| ROI | 2×2 영상(어두운 픽셀 2개, 밝은 픽셀 2개)의 마스크 ROI 평균이 127.5, 모집단 분산이 16256.25 | `tests/test_threshold.py` |
+| 입력 거절 | 범위 밖 값, 실수, NaN, bool, 문자열, 배열, 복소수, RGB가 아닌 영상 | `tests/test_threshold.py` |
+| B06 | 처리 예외나 잘못된 크기 결과는 실패로 표시, 원본 유지, 재적용하면 복구 | `tests/test_threshold_ui.py` |
+| 웹 상태 | 설정 화면 전환, 정수 기록, 설정만 바꾸면 재계산하지 않음, 알고리즘 전환·영상 교체·로그아웃 시 정리 | `tests/test_threshold_ui.py` |
+| ROI 연결 | t=0, 128, 236에서 결과 ROI 평균이 255×(L ≥ t인 픽셀 비율) | `tests/test_threshold_ui.py` |
 
 ### 브라우저 확인
 

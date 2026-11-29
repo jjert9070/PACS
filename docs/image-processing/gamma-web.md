@@ -53,13 +53,13 @@ $$
 
 | 시험 | 내용 | 위치 |
 |---|---|---|
-| B01 | 여러 크기와 γ에서 크기·RGB 유지, 원본 불변 | `test_gamma.py` |
-| B02 | γ=1은 원본과 같은 독립 복사본, LUT 항등 | `test_gamma.py`, `test_gamma_ui.py` |
-| 정의 | 알려진 값(128→64, 64→16, 128→181), 끝점 고정, 단조성, 밝기 방향 | `test_gamma.py` |
-| 입력 거절 | 범위 밖·NaN·무한대·bool·문자열·배열·복소수, RGB가 아닌 영상 | `test_gamma.py` |
-| B06 | 처리 예외와 잘못된 크기 결과는 실패로 표시, 원본 유지, 재적용 후 복구 | `test_gamma_ui.py` |
-| 웹 상태 | 설정 화면 전환, 실제 적용값 기록, 설정 변경만으로 재계산하지 않음, 알고리즘 전환·영상 교체·로그아웃 시 결과 제거 | `test_gamma_ui.py` |
-| ROI 연결 | γ=0.5에서 ROI 평균 증가, γ=2에서 감소 | `test_gamma_ui.py` |
+| B01 | 여러 크기와 γ에서 크기·RGB 유지, 원본 불변 | `tests/test_gamma.py` |
+| B02 | γ=1은 원본과 같은 독립 복사본, LUT 항등 | `tests/test_gamma.py`, `tests/test_gamma_ui.py` |
+| 정의 | 알려진 값(128→64, 64→16, 128→181), 끝점 고정, 단조성, 밝기 방향 | `tests/test_gamma.py` |
+| 입력 거절 | 범위 밖·NaN·무한대·bool·문자열·배열·복소수, RGB가 아닌 영상 | `tests/test_gamma.py` |
+| B06 | 처리 예외와 잘못된 크기 결과는 실패로 표시, 원본 유지, 재적용 후 복구 | `tests/test_gamma_ui.py` |
+| 웹 상태 | 설정 화면 전환, 실제 적용값 기록, 설정 변경만으로 재계산하지 않음, 알고리즘 전환·영상 교체·로그아웃 시 결과 제거 | `tests/test_gamma_ui.py` |
+| ROI 연결 | γ=0.5에서 ROI 평균 증가, γ=2에서 감소 | `tests/test_gamma_ui.py` |
 
 ### 브라우저 확인
 

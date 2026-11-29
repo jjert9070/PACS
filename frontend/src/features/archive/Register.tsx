@@ -1,0 +1,177 @@
+import { useState } from "react";
+import dicomParser from "dicom-parser";
+import { ApiClient, assertUpload, seriesPath } from "../../api";
+import { Dialog } from "../../Dialog";
+import type { Study } from "../../types";
+
+export function Register({
+  api,
+  onClose,
+  onDone,
+}: {
+  api: ApiClient;
+  onClose: () => void;
+  onDone: (study: Study) => void;
+}) {
+  const [form, setForm] = useState({
+      issuer: "",
+      patient_id: "",
+      study_id: "",
+      series_id: "",
+    }),
+    [files, setFiles] = useState<File[]>([]),
+    [rejectedFile, setRejectedFile] = useState(false),
+    [busy, setBusy] = useState(false),
+    [message, setMessage] = useState(""),
+    [complete, setComplete] = useState(false);
+  async function choose(nextList: FileList | null) {
+    setMessage("");
+    setComplete(false);
+    setFiles([]);
+    setRejectedFile(false);
+    const picked = nextList ? Array.from(nextList) : [];
+    if (picked.length === 0) return;
+    try {
+      for (const f of picked) assertUpload(f);
+      const ds = dicomParser.parseDicom(
+        new Uint8Array(await picked[0].arrayBuffer()),
+        { untilTag: "x7fe00010" },
+      );
+      const value = (tag: string) => ds.string(tag)?.trim() || "";
+      setForm({
+        issuer: value("x00100021"),
+        patient_id: value("x00100020"),
+        study_id: value("x0020000d"),
+        series_id: value("x0020000e"),
+      });
+      setFiles(picked);
+      if (picked.length > 1) {
+        setMessage(`${picked.length}개 DICOM 파일이 선택되었습니다.`);
+      }
+    } catch (error) {
+      setRejectedFile(true);
+      const raw =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "";
+      setMessage(
+        raw && !raw.startsWith("dicomParser")
+          ? raw
+          : "올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요.",
+      );
+    }
+  }
+  return (
+    <Dialog title="가상 환자·검사 및 원본 등록" onClose={onClose}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setMessage("");
+          setComplete(false);
+          try {
+            await api.post("/patients", {
+              issuer: form.issuer,
+              patient_id: form.patient_id,
+            });
+            await api.post("/studies", {
+              issuer: form.issuer,
+              patient_id: form.patient_id,
+              study_id: form.study_id,
+            });
+            for (let i = 0; i < files.length; i++) {
+              const currentFile = files[i];
+              if (files.length > 1) {
+                setMessage(
+                  `원본 업로드 중 (${i + 1}/${files.length}): ${currentFile.name}`,
+                );
+              }
+              const data = new FormData();
+              data.set("issuer", form.issuer);
+              data.set("patient_id", form.patient_id);
+              data.set("allow_multiframe", "true");
+              data.set("file", currentFile);
+              const result = await api.upload<any>(
+                seriesPath(form.study_id, form.series_id) + "/instances",
+                data,
+              );
+              if (!result.completed) {
+                setMessage(
+                  `등록 보류 / 부분 실패 (${i + 1}/${files.length}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`,
+                );
+                return;
+              }
+            }
+            setComplete(true);
+            setMessage(
+              files.length > 1
+                ? `환자·검사와 원본 ${files.length}장 일괄 등록 완료`
+                : files.length === 1
+                  ? "환자·검사와 원본 등록 완료"
+                  : "환자와 검사 등록 완료 · 연결된 영상은 아직 없습니다.",
+            );
+          } catch (error) {
+            setMessage((error as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <p>
+          실제 환자 정보 없이 가상 데이터로 확인하세요. DICOM 선택 시 원본
+          헤더의 식별 정보를 채웁니다. 여러 슬라이스(.dcm)를 한 번에 선택해 3D
+          시리즈로 일괄 등록할 수 있습니다.
+        </p>
+        <label>
+          DICOM 원본 (.dcm, 최대 20 MB)
+          <input
+            disabled={busy}
+            type="file"
+            multiple
+            accept=".dcm,application/dicom"
+            onChange={(e) => void choose(e.target.files)}
+          />
+        </label>
+        {Object.entries({
+          issuer: "환자 ID 발급 주체",
+          patient_id: "환자 ID",
+          study_id: "검사 UID / 식별자",
+          series_id: "시리즈 UID (원본 등록 시 필수)",
+        }).map(([key, label]) => (
+          <label key={key}>
+            {label}
+            <input
+              required={key !== "series_id" || files.length > 0}
+              disabled={busy}
+              maxLength={128}
+              value={form[key as keyof typeof form]}
+              onChange={(e) => {
+                setComplete(false);
+                setForm({ ...form, [key]: e.target.value });
+              }}
+            />
+          </label>
+        ))}
+        <p className="hint">
+          기존 검사와 다른 환자를 연결하면 서버가 거절합니다. 동일 이름으로
+          환자를 합치지 않습니다.
+        </p>
+        <button className="primary" disabled={busy || rejectedFile}>
+          {busy ? "등록 중…" : "검사 및 선택한 원본 등록"}
+        </button>
+        {message && (
+          <p role="status" className={complete ? "good" : "warning"}>
+            {message}
+          </p>
+        )}
+        {complete && (
+          <button type="button" onClick={() => onDone(form)}>
+            등록한 검사 열기
+          </button>
+        )}
+      </form>
+    </Dialog>
+  );
+}

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from local_storage import LocalStorageError  # noqa: E402
 from review_store import load_review, save_review  # noqa: E402
-import test_review_store  # noqa: E402
+from tests import test_review_store  # noqa: E402
 
 OUTPUT = ROOT / "docs" / "handoff" / "c-review-results-examples.json"
 

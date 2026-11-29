@@ -18,7 +18,7 @@ import {
   pointInImage,
   refKey,
 } from "./model";
-import { orientationLabels } from "./orientation";
+import { orientationLabels } from "./features/dicom/orientation";
 import {
   COLOR_LUT_PRESETS,
   computeAutoWindowLevel,

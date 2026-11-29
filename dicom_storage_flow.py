@@ -188,14 +188,19 @@ def retry_pending(project_id: str, session, root: Path, sop_uid: str) -> DicomFi
 def open_dicom_display(project_id: str, session, root: Path, selected, series_uid: str, sop_uid: str,
                        *, frame_index: int | None = None) -> DicomDisplay:
     """Reopen through C (relationship, hash and re-decode checks), then decode for display."""
-    from dicom_instance_store import DicomInputError, DicomInstanceConflict, get_dicom_instance, open_dicom_original
+    from dicom_instance_store import (
+        DicomInputError,
+        DicomInstanceConflict,
+        open_dicom_original_with_instance,
+    )
     from firebase_client import FirebaseRequestError
     from local_storage import LocalStorageError
 
     decoder = storage_metadata if frame_index is None else storage_metadata_multiframe
     try:
-        stored = get_dicom_instance(project_id, session, sop_uid)
-        data = open_dicom_original(project_id, session, root, selected, series_uid, sop_uid, decoder)
+        stored, data = open_dicom_original_with_instance(
+            project_id, session, root, selected, series_uid, sop_uid, decoder,
+        )
     except FirebaseRequestError as error:
         raise DicomOpenError(_request_code(error), "저장된 DICOM 정보를 조회하지 못했습니다.") from None
     except LocalStorageError as error:

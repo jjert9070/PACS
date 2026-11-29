@@ -65,9 +65,9 @@ C 저장 모듈은 통계를 다시 계산하거나 알고리즘의 설정값별
 ## 검증 결과와 직접 확인 방법
 
 2026년 11월 17일 BC 연결과 추가 점검 후 전체 자동 시험 148개가 통과했다.
-이 중 `test_bc_integration.py`의 BC 통합 시험은 13개다.
+이 중 `tests/test_bc_integration.py`의 BC 통합 시험은 13개다.
 
-PACS 폴더에서 `python -m unittest test_case_records -v`로 저장과 복원 시험을,
+PACS 폴더에서 `python -m unittest tests.test_case_records -v`로 저장과 복원 시험을,
 `python -m unittest discover -v`로 전체 회귀 시험을 실행할 수 있다.
 프로젝트 환경에서 Python을 실행해야 한다.
 
@@ -80,7 +80,7 @@ PACS 폴더에서 `python -m unittest test_case_records -v`로 저장과 복원 
 3. 다른 원본 처리 기록의 표시 거절과 저장 버튼 비활성화.
 4. 저장 실패 뒤 호출자가 이미지와 설정을 변경해도 최초 요청으로 재시도.
 
-`test_bc_integration.py`는 실제 앱의 B 처리 버튼을 조작하고 C 저장과 재열기를 연결한다.
+`tests/test_bc_integration.py`는 실제 앱의 B 처리 버튼을 조작하고 C 저장과 재열기를 연결한다.
 세 알고리즘과 미적용 설정의 저장 제외, 별도 AppTest 세션 재열기와 알고리즘 재실행
 방지, 설정과 ROI 입력 복원, 재처리 후 새 버전 저장, 이전 결과 보존, ROI 변경과 해제,
 실패 시 저장 차단과 재적용 복구, 잘못된 ROI 차단, 범위 밖 설정의 입력 제외,
@@ -97,7 +97,7 @@ PACS 폴더에서 `python -m unittest test_case_records -v`로 저장과 복원 
 
 시험용 원본은 합성 데이터다. BC 시험에서는 실제 B 알고리즘을 실행한다.
 파일 저장은 임시 디렉터리에서 실제 수행하고 Firestore 응답은 모의 구현을 사용한다.
-`python -m unittest test_bc_integration -v`로 BC 시험만 실행할 수 있다.
+`python -m unittest tests.test_bc_integration -v`로 BC 시험만 실행할 수 있다.
 
 이번 자동 시험에서 실제 Firebase 쓰기, 보안 규칙 강제 적용, 실제 브라우저 조작,
 프로세스 재시작과 JCloud 보존은 수행하지 않았다.

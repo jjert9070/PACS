@@ -19,7 +19,7 @@ function contrastRatio(fg: string, bg: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-vi.mock("../dicom", () => ({
+vi.mock("../features/dicom/dicom", () => ({
   readSource: async (_blob: Blob, study: any, series: any, instance: any) => ({
     blob: new Blob(["DICOM"]),
     hash: "b".repeat(64),

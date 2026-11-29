@@ -71,7 +71,7 @@
 - C가 쓰는 원본 키 `<sha256>.dcm`과 같은 해시다.
 - 원본 저장값은 원래 자료형(예: `uint16`)으로 보관하고 읽기 전용으로 둔다.
 
-압축 해제한 파일로 원본을 교체하지 않는다. 무손실 압축은 합성 자료의 픽셀 일치를 확인했지만 JPEG 2000 `.91`은 손실 압축을 포함하므로 압축 전 픽셀과의 완전 일치를 보장하지 않는다. `test_dicom_compression.py`의 9개 시험은 합성 자료만 사용한다. 압축 지원 후 ABC 전체는 345개 통과했으며 인증과 Firestore는 모의다. 실제 코덱의 모든 입력이나 임상 적합성을 증명한 결과가 아니다.
+압축 해제한 파일로 원본을 교체하지 않는다. 무손실 압축은 합성 자료의 픽셀 일치를 확인했지만 JPEG 2000 `.91`은 손실 압축을 포함하므로 압축 전 픽셀과의 완전 일치를 보장하지 않는다. `tests/test_dicom_compression.py`의 9개 시험은 합성 자료만 사용한다. 압축 지원 후 ABC 전체는 345개 통과했으며 인증과 Firestore는 모의다. 실제 코덱의 모든 입력이나 임상 적합성을 증명한 결과가 아니다.
 
 ### 다중 프레임 읽기 (#49 B-D01, B-D05)
 
@@ -151,7 +151,7 @@
 
 - **프리셋 값:** 교육용 기본값이며 임상 프로토콜이 아니다.
 - **기록 모양:** 파일 윈도우와 수동 윈도우의 `display_mapping`은 2차와 같은 키 5개다. 프리셋과 자동 맞춤일 때만 키가 하나 추가된다.
-- **Lean 대응:** `test_dicom_window.py`가 Python 결과를 `verification/lean/BRules.lean`의 정의와 대조한다.
+- **Lean 대응:** `tests/test_dicom_window.py`가 Python 결과를 `verification/lean/BRules.lean`의 정의와 대조한다.
   - width 허용(`acceptWidth`: 1 이상만): −3~3의 정수 폭
   - 폭 1의 흑백 규칙(`unitWindow`): 정수 Modality 값
   - Lean 파일은 바꾸지 않았다.
@@ -230,7 +230,7 @@ storage_metadata(original_bytes)
 
 미지원, 손상, 필수 정보 누락 입력은 `DicomReadError`를 일으킨다. C의 `_inspect`가 이를 해석 실패로 거절한다.
 
-C 브랜치(`feature/C-patient-study-storage` `8a9518e`) 사본에서 실제 샘플로 `register_dicom_original`을 실행해 다음을 확인했다(`test_dicom_c_handoff.py`, Firestore는 C 테스트와 같은 모의 구현).
+C 브랜치(`feature/C-patient-study-storage` `8a9518e`) 사본에서 실제 샘플로 `register_dicom_original`을 실행해 다음을 확인했다(`tests/test_dicom_c_handoff.py`, Firestore는 C 테스트와 같은 모의 구현).
 
 - 원본 키의 해시가 B의 `source_id`와 같다.
 - 같은 파일을 다시 등록하면 기존 원본을 재사용한다.
@@ -266,9 +266,9 @@ C 브랜치(`feature/C-patient-study-storage` `8a9518e`) 사본에서 실제 샘
 ## 5. 검증
 
 - 자동 테스트: 이 브랜치에서 `uv run --locked python -m unittest discover -v`를 실행하면 **193개 중 181개 통과, 12개 건너뜀**이다. 건너뛴 12개는 C 모듈이 필요한 시험이다. C 브랜치(`8a9518e`) 사본에 B 파일을 넣어 실행하면 **263개가 모두 통과**한다(C 기존 시험 포함).
-  - `test_dicom_input.py` 20개: 해석, 표시, 오류, 뷰어 연결
-  - `test_dicom_c_handoff.py` 3개: C Decoder 계약
-  - `test_dicom_storage_flow.py` 8개: 등록·재시도·다시 열기
+  - `tests/test_dicom_input.py` 20개: 해석, 표시, 오류, 뷰어 연결
+  - `tests/test_dicom_c_handoff.py` 3개: C Decoder 계약
+  - `tests/test_dicom_storage_flow.py` 8개: 등록·재시도·다시 열기
 - 등록 흐름 시험(실제 샘플과 C 코드, Firestore는 프로세스 사이에 공유되는 JSON 파일로 모의):
   - 6개 파일을 한 번에 등록할 때 파일별 결과가 입력 순서대로 나온다(등록, 재사용, 선택 불일치, 미지원, 손상, 20 MB 초과).
   - 같은 SOP UID에 다른 내용이 들어오면 보류하고 기존 원본을 보존한다.

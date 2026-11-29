@@ -1058,13 +1058,24 @@ def create_app(
         session: Session = Depends(require_session),
     ) -> dict:
         try:
-            return save_viewer_overlays(
+            result = save_viewer_overlays(
                 cfg.firebase_project_id,
                 session,
                 body.source_ref,
                 body.drawings,
                 key_image=body.key_image,
+                expected_version=body.expected_version,
+                operation_id=body.operation_id,
             )
+            if result.get("status") == "conflict":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": result.get("code", "stale_version"),
+                        "current_version": result.get("current_version"),
+                    },
+                )
+            return result
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error)) from None
         except Exception as error:

@@ -55,4 +55,4 @@ UID 문법의 기준은 [DICOM PS3.5 9.1](https://dicom.nema.org/medical/dicom/c
 
 ## 모아서 확인할 테스트
 
-재시도 기록은 `test_study_link_recovery.py`, 서버 조건과 페이지 경계는 `test_storage_query.py`, 화면 호출 경계는 `test_patient_storage_service.py`에 확인 항목을 작성했다. 기존 저장 흐름 예는 `test_patient_storage_integration.py`에 있다. DICOM 보관과 충돌, 재시도는 `test_dicom_storage.py`에 작성했다. DICOM 테스트의 원본 바이트와 해석기는 인공 시험값이며 실제 DICOM 파일의 지원 시험이 아니다. 추가 경로 수정 후 Git Bash에서 전체 코드 테스트 228개가 통과했다. Ubuntu 백엔드 분리 시험 48개와 두 운영체제의 프로세스 시험 결과는 backend-command-checks.md에 기록했다. 테스트의 Firestore 응답은 모의 구현이며 DICOM 해석기는 스텁이다. 실제 Firebase 보안 규칙과 색인, 서버 조회 응답 및 화면 연결도 검증 대기다.
+재시도 기록은 `tests/test_study_link_recovery.py`, 서버 조건과 페이지 경계는 `tests/test_storage_query.py`, 화면 호출 경계는 `tests/test_patient_storage_service.py`에 확인 항목을 작성했다. 기존 저장 흐름 예는 `tests/test_patient_storage_integration.py`에 있다. DICOM 보관과 충돌, 재시도는 `tests/test_dicom_storage.py`에 작성했다. DICOM 테스트의 원본 바이트와 해석기는 인공 시험값이며 실제 DICOM 파일의 지원 시험이 아니다. 추가 경로 수정 후 Git Bash에서 전체 코드 테스트 228개가 통과했다. Ubuntu 백엔드 분리 시험 48개와 두 운영체제의 프로세스 시험 결과는 backend-command-checks.md에 기록했다. 테스트의 Firestore 응답은 모의 구현이며 DICOM 해석기는 스텁이다. 실제 Firebase 보안 규칙과 색인, 서버 조회 응답 및 화면 연결도 검증 대기다.

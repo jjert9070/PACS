@@ -162,6 +162,8 @@ class OverlaySaveRequest(BaseModel):
     source_ref: dict[str, Any]
     drawings: list[dict[str, Any]] = Field(default_factory=list)
     key_image: bool = False
+    expected_version: str | None = None
+    operation_id: str | None = Field(default=None, min_length=32, max_length=32)
 
 
 class ViewerOverlaySaveRequest(BaseModel):
