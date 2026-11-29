@@ -43,6 +43,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { captureElementSnapshot } from "./snapshot";
+import { download } from "./download";
 import {
   exportMeasurementsCsv,
   exportStructuredReportJson,
@@ -55,7 +56,6 @@ import {
   ApiClient,
   ApiError,
   collectPages,
-  download,
   query,
   segment,
   seriesPath,
@@ -1084,15 +1084,16 @@ export default function App() {
           ) ?? stageRef.current);
     const suffix =
       mode === "volume" ? "3d" : `f${pane.frame + 1}`;
-    const ok = await captureElementSnapshot(
-      target,
+    const png = await captureElementSnapshot(target);
+    if (!png) {
+      setNotice("현재 화면을 PNG 스냅샷으로 만들지 못했습니다.");
+      return;
+    }
+    download(
+      png,
       `pacs-snap-${pane.source.series.series_id.slice(-8)}-${suffix}.png`,
     );
-    setNotice(
-      ok
-        ? "현재 화면 스냅샷(PNG) 다운로드를 시작했습니다."
-        : "현재 화면을 PNG 스냅샷으로 만들지 못했습니다.",
-    );
+    setNotice("현재 화면 스냅샷(PNG) 다운로드를 시작했습니다.");
   }
   async function saveReport() {
     if (!frame) return;
@@ -2819,7 +2820,7 @@ export default function App() {
           >
             {pane && (
               <div className="tool-guide-bar" role="status">
-                <span>
+                <span tabIndex={0}>
                   {mode === "volume"
                     ? "MPR/3D: 3D 화면 드래그 자유 회전 | 휠 확대 및 축소 | 상단 절단(Crop) 버튼으로 내부 단면 보기"
                     : toolGuideText[tool]}

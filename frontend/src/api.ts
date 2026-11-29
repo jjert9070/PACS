@@ -188,14 +188,6 @@ export function query(
 export const segment = (value: string) => encodeURIComponent(value);
 export const seriesPath = (study: string, series: string) =>
   `/studies/${segment(study)}/series/${segment(series)}`;
-export function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 export function assertUpload(file: File) {
   if (file.size > 20 * 1024 * 1024) throw new ApiError(413);
   if (!file.size) throw new ApiError(422);

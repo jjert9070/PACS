@@ -2156,6 +2156,16 @@ dialog > header button {
   min-height: 28px;
 }
 
+.tool-guide-bar > span {
+  min-inline-size: 0;
+  block-size: 2.8em;
+  line-height: 1.4;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+
 .guide-quick {
   display: inline-flex;
   align-items: center;
