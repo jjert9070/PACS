@@ -1,11 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
-import { Archive, DicomwebStatus } from "../StorageDialogs";
-import { PendingQueue } from "../features/worklist/Worklist";
-import { ApiClient } from "../api";
-import { readSource } from "../features/dicom/dicom";
-vi.mock("../features/dicom/dicom", () => ({
+import { Archive, DicomwebStatus } from "./Archive";
+import { PendingQueue } from "../worklist/Worklist";
+import { ApiClient } from "../../api";
+import { readSource } from "../dicom/dicom";
+vi.mock("../dicom/dicom", () => ({
   readSource: vi.fn(async (blob, study, series, instance) => ({
     blob,
     study,

@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
-import { Register } from "../StorageDialogs";
-import { ApiClient } from "../api";
+import { Register } from "./Register";
+import { ApiClient } from "../../api";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
