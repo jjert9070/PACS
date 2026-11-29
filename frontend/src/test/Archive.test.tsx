@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 import { Archive, DicomwebStatus } from "../StorageDialogs";
-import { PendingQueue } from "../Worklist";
+import { PendingQueue } from "../features/worklist/Worklist";
 import { ApiClient } from "../api";
 import { readSource } from "../features/dicom/dicom";
 vi.mock("../features/dicom/dicom", () => ({

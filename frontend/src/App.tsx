@@ -108,7 +108,7 @@ import {
   clearViewerMemory,
   type MouseProfile,
 } from "./Viewport";
-import { Worklist } from "./Worklist";
+import { Worklist } from "./features/worklist/Worklist";
 const VolumeView = lazy(() =>
   import("./VolumeView").then((m) => ({ default: m.VolumeView })),
 );

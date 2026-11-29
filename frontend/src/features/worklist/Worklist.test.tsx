@@ -1,8 +1,8 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { Worklist } from "../Worklist";
-import { ApiClient } from "../api";
+import { Worklist } from "./Worklist";
+import { ApiClient } from "../../api";
 const row = { issuer: "HOSP-A", patient_id: "SYN-1", study_id: "study-new" };
 function mount() {
   const api = new ApiClient();
