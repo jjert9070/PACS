@@ -3,7 +3,7 @@ import { ProcessingPanel } from "./features/processing/ProcessingPanel";
 import { LoginParticles } from "./LoginParticles";
 import { assertFrameContext } from "./model";
 import type { FrameContext } from "./types";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -100,7 +100,6 @@ import type {
   SaveResult,
   Series,
   Session,
-  SourceRef,
   Study,
   Tool,
   View,
@@ -110,6 +109,7 @@ import {
   clearViewerMemory,
   type MouseProfile,
 } from "./Viewport";
+import { useViewerOverlays } from "./features/overlays/useViewerOverlays";
 import { Worklist } from "./features/worklist/Worklist";
 const VolumeView = lazy(() =>
   import("./VolumeView").then((m) => ({ default: m.VolumeView })),
@@ -239,10 +239,6 @@ export default function App() {
   const apiRef = useRef<ApiClient | null>(null);
   const contextAttempts = useRef(new Set<string>());
   const profileRequest = useRef(0);
-  const overlayLoaded = useRef(new Set<string>());
-  const [overlaySyncState, setOverlaySyncState] = useState<
-    "" | "syncing" | "synced" | "local"
-  >("");
   const [role, setRole] = useState("조회 중");
   if (!apiRef.current)
     apiRef.current = new ApiClient(() => {
@@ -296,36 +292,8 @@ export default function App() {
     return saved;
   }
   useEffect(() => {
-    if (!session) {
-      clearViewerMemory();
-      overlayLoaded.current.clear();
-      setOverlaySyncState("");
-    }
+    if (!session) clearViewerMemory();
   }, [session]);
-  useEffect(() => {
-    if (!session || !frame) return;
-    const key = refKey(frame.ref);
-    if (overlayLoaded.current.has(key)) return;
-    overlayLoaded.current.add(key);
-    api
-      .post<any>("/overlays/load", { source_ref: frame.ref })
-      .then((res) => {
-        if (!res?.exists) return;
-        updateFrame(key, (f) => ({
-          ...f,
-          drawings:
-            (f.drawings?.length ?? 0) > 0
-              ? f.drawings
-              : Array.isArray(res.drawings)
-                ? res.drawings
-                : [],
-          keyImage: Boolean(f.keyImage || res.key_image),
-        }));
-      })
-      .catch(() => {
-        /* Ignore overlay load errors in offline/mock environments */
-      });
-  }, [session?.uid, pane?.source.hash, pane?.frame]);
   useEffect(() => {
     for (const p of panes)
       if (p)
@@ -402,7 +370,7 @@ export default function App() {
       });
     else run();
   }
-  function updateFrame(key: string, update: (frame: FrameDraft) => FrameDraft) {
+  const updateFrame = useCallback((key: string, update: (frame: FrameDraft) => FrameDraft) => {
     setPanes((old) =>
       old.map((p) => {
         if (!p) return p;
@@ -416,7 +384,10 @@ export default function App() {
         return changed ? { ...p, frames } : p;
       }),
     );
-  }
+  }, []);
+  const { overlaySyncState, syncOverlaysToCloud } = useViewerOverlays(
+    api, session, frame?.ref, updateFrame,
+  );
   useEffect(() => {
     for (const p of panes) {
       if (!p) continue;
@@ -935,57 +906,6 @@ export default function App() {
     }));
     void syncOverlaysToCloud(frame.ref, next.drawings, Boolean(frame.keyImage));
   }
-  async function syncOverlaysToCloud(
-    targetRef: SourceRef,
-    drawings: DrawingOverlay[],
-    keyImage: boolean,
-  ) {
-    if (!state.current.session) return;
-    setOverlaySyncState("syncing");
-    try {
-      await api.post("/overlays/save", {
-        source_ref: targetRef,
-        drawings,
-        key_image: keyImage,
-      });
-      setOverlaySyncState("synced");
-    } catch {
-      setOverlaySyncState("local");
-    }
-  }
-  useEffect(() => {
-    if (!session || !frame) return;
-    const k = refKey(frame.ref);
-    if (overlayLoaded.current.has(k)) return;
-    overlayLoaded.current.add(k);
-    let cancelled = false;
-    api
-      .post<{
-        exists?: boolean;
-        drawings?: DrawingOverlay[];
-        key_image?: boolean;
-      }>("/overlays/load", { source_ref: frame.ref })
-      .then((res) => {
-        if (cancelled || !res?.exists) return;
-        updateFrame(k, (f) => ({
-          ...f,
-          drawings:
-            f.drawings && f.drawings.length > 0
-              ? f.drawings
-              : Array.isArray(res.drawings)
-                ? res.drawings
-                : [],
-          keyImage: Boolean(f.keyImage || res.key_image),
-        }));
-        setOverlaySyncState("synced");
-      })
-      .catch(() => {
-        /* Fallback to local DraftStore if offline or mock API */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session, frame ? refKey(frame.ref) : ""]);
   function addDrawing(drawing: DrawingOverlay) {
     if (!frame) return;
     pushHistory(frame);
