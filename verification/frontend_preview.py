@@ -10,6 +10,7 @@ import time
 from unittest.mock import patch
 from urllib.parse import urlparse, unquote, parse_qs
 import json
+import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.test_fastapi_backend import FastApiBackendTests
@@ -26,7 +27,10 @@ def main():
     import uvicorn
     from starlette.responses import JSONResponse
     fixture = FastApiBackendTests()
-    fixture.setUp()
+    # Seeding 55 slices exercises more than the production per-minute write budget.
+    # Scope this larger budget to this loopback-only fake store, not api/configuration.
+    with patch.dict(os.environ, {"PACS_RATE_LIMIT_WRITE_PER_MIN": "600"}):
+        fixture.setUp()
     fixture.app.title = "LOCAL SYNTHETIC QA ONLY — not Firebase/JCloud"
     faults = {"path": "", "status": 0}
 

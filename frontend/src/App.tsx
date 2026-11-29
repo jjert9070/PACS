@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { captureElementSnapshot } from "./snapshot";
 import { download } from "./download";
+import { navigateFrames } from "./frameNavigation";
 import {
   exportMeasurementsCsv,
   exportStructuredReportJson,
@@ -510,35 +511,13 @@ export default function App() {
     const current = state.current.panes[index],
       owner = state.current.session;
     if (!current || !owner || n < 0 || n >= current.source.frameCount) return;
-    const delta = n - current.frame;
     setCine(false);
     setPanes((old) =>
-      old.map((p, i) => {
-        if (!p) return p;
-        const shouldSync =
-          i === index ||
-          (linked && p.source.hash === current.source.hash) ||
-          paneSync;
-        if (!shouldSync) return p;
-        const targetFrame =
-          i === index
-            ? n
-            : Math.max(
-                0,
-                Math.min(p.source.frameCount - 1, p.frame + delta),
-              );
-        const f = frameFor(p, targetFrame, owner.uid, __PACS_PROJECT_ID__);
-        return {
-          ...p,
-          frame: targetFrame,
-          viewRevision: p.viewRevision + 1,
-          selected: null,
-          frames: {
-            ...p.frames,
-            [targetFrame]: p.frames[targetFrame] || store.current.restoreFrame(f),
-          },
-        };
-      }),
+      navigateFrames(old, index, n, linked || paneSync, (p, targetFrame) =>
+        store.current.restoreFrame(
+          frameFor(p, targetFrame, owner.uid, __PACS_PROJECT_ID__),
+        ),
+      ),
     );
   }
   useEffect(() => {
@@ -550,22 +529,10 @@ export default function App() {
       const owner = state.current.session;
       if (!owner) return;
       setPanes((old) =>
-        old.map((item, i) =>
-          i === active && item
-            ? {
-                ...item,
-                frame: next,
-                viewRevision: item.viewRevision + 1,
-                frames: {
-                  ...item.frames,
-                  [next]:
-                    item.frames[next] ||
-                    store.current.restoreFrame(
-                      frameFor(item, next, owner.uid, __PACS_PROJECT_ID__),
-                    ),
-                },
-              }
-            : item,
+        navigateFrames(old, active, next, false, (item, targetFrame) =>
+          store.current.restoreFrame(
+            frameFor(item, targetFrame, owner.uid, __PACS_PROJECT_ID__),
+          ),
         ),
       );
     }, 250);
@@ -2727,8 +2694,9 @@ export default function App() {
                   </button>
                 </div>
                 <p className="hint">
-                  서로 다른 원본의 물리 위치 대응은 검증되지 않아 동기화하지
-                  않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서
+                  멀티페인 링크는 확대, 이동, W/L과 색상 보기를 맞춥니다.
+                  프레임 이동은 동일 원본끼리만 연동합니다. 서로 다른 원본의
+                  물리 위치는 대응시키지 않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서
                   사용할 수 있습니다. 자유 회전, 각도기, 펜, 원/타원, 메모,
                   스냅샷 도구를 상단 리본에서 바로 사용할 수 있습니다.
                 </p>
