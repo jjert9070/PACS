@@ -6,6 +6,7 @@ simulated; DICOM bytes, B's decoder and C's storage code are real.
 
 from contextlib import ExitStack, contextmanager
 from copy import deepcopy
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -30,7 +31,7 @@ except ModuleNotFoundError:
 from pydicom import dcmread
 from pydicom.filewriter import dcmwrite
 
-from dicom_input import read_dicom
+from dicom_input import read_dicom, read_dicom_frame
 from dicom_storage_flow import (AFTER_SAVE, BEFORE_SAVE, CONFLICT, FAILED, REGISTERED, REJECTED, REUSED,
                                 SAVED_NOT_LINKED, DicomOpenError, list_pending, open_dicom_display,
                                 register_dicom_file, register_dicom_files, retry_pending, summarize)
@@ -206,15 +207,61 @@ class RegistrationFlowTests(unittest.TestCase):
         self.assertEqual(self.dcm_files(), [])
 
     def test_reopen_decodes_the_stored_original(self):
+        from dicom_instance_store import get_dicom_instance
+
         registered = self.register("ct.dcm", CT)
-        display = open_dicom_display("p", session(), self.root, self.selected, self.imported.series_uid,
-                                     self.imported.sop_uid)
+        with patch("dicom_instance_store.get_dicom_instance", wraps=get_dicom_instance) as lookup:
+            display = open_dicom_display("p", session(), self.root, self.selected,
+                                         self.imported.series_uid, self.imported.sop_uid)
+        lookup.assert_called_once()
         self.assertEqual(display.sop_uid, self.imported.sop_uid)
         self.assertEqual(display.source.source_id, registered.original_key[:-4])
         self.assertEqual(display.source.original_bytes, CT)
         self.assertEqual((display.object_frame_count, display.displayable_frame_count), (1, 1))
         self.assertEqual(display.source.image.getpixel((128, 128)), (102, 102, 102))
         self.assertTrue((display.imported.stored_pixels == dicom_samples.ct_phantom_array()).all())
+
+    def test_multiframe_reopen_reuses_registration_and_preserves_frame_display(self):
+        from dicom_instance_store import get_dicom_instance
+        from test_dicom_multiframe import multiframe
+
+        data, stack = multiframe()
+        registered = register_dicom_file(
+            "p",
+            session(),
+            self.root,
+            self.selected,
+            self.imported.series_uid,
+            "enhanced.dcm",
+            data,
+            allow_multiframe=True,
+        )
+        self.assertEqual(registered.status, REGISTERED)
+        self.assertEqual(registered.original_key, sha256(data).hexdigest() + ".dcm")
+        expected = read_dicom_frame("enhanced.dcm", data, 2)
+        with patch(
+            "dicom_instance_store.get_dicom_instance",
+            wraps=get_dicom_instance,
+        ) as lookup:
+            display = open_dicom_display(
+                "p",
+                session(),
+                self.root,
+                self.selected,
+                self.imported.series_uid,
+                self.imported.sop_uid,
+                frame_index=2,
+            )
+        lookup.assert_called_once()
+        self.assertEqual(display.source.original_bytes, data)
+        self.assertEqual(display.source.source_id, sha256(data).hexdigest())
+        self.assertEqual(
+            (display.object_frame_count, display.displayable_frame_count),
+            (4, 4),
+        )
+        self.assertEqual(display.imported.frame_index, 2)
+        self.assertEqual(display.imported.display_image.tobytes(), expected.display_image.tobytes())
+        self.assertEqual(display.imported.stored_pixels.tolist(), stack[2].tolist())
 
     def test_reopen_refuses_missing_corrupt_or_mismatched_originals(self):
         registered = self.register("ct.dcm", CT)

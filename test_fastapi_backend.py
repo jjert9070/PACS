@@ -34,6 +34,7 @@ class FastApiBackendTests(unittest.TestCase):
         for mod in (
             "patient_study_store", "series_store", "study_image_store",
             "dicom_instance_store", "review_store", "review_commit_transport", "report_store",
+            "viewer_overlay_store",
         ):
             stack.enter_context(patch(mod + "._request", side_effect=self._request))
 
@@ -141,6 +142,71 @@ class FastApiBackendTests(unittest.TestCase):
         viewer_me = self.client.get("/api/v1/auth/me", headers=self.viewer_auth)
         self.assertEqual(viewer_me.status_code, 200)
         self.assertEqual(viewer_me.json(), {"uid": "viewer1", "email": "viewer1@example.com", "role": "viewer"})
+
+    def test_overlay_save_uses_version_preconditions_and_returns_conflict(self):
+        source_ref = {
+            "schema": "pacs_source_ref_v1",
+            "owner_uid": "owner",
+            "project_id": "pacs-test",
+            "patient_issuer": "SYNTHETIC",
+            "patient_id": "P1",
+            "study_id": "1.2.3",
+            "series_id": "1.2.4",
+            "object_id": "1.2.5",
+            "source_id": "a" * 64,
+            "file_format": "DICOM",
+            "frame_index": 0,
+            "width": 256,
+            "height": 256,
+            "coordinate_space": COORDINATE_SYSTEM,
+        }
+        drawings = [
+            {
+                "id": "note-1",
+                "kind": "note",
+                "point": [10, 10],
+                "text": "synthetic note",
+                "color": "#fff",
+            }
+        ]
+        first = self.client.post(
+            "/api/v1/overlays/save",
+            headers=self.auth,
+            json={
+                "source_ref": source_ref,
+                "drawings": drawings,
+                "key_image": False,
+                "expected_version": None,
+                "operation_id": "1" * 32,
+            },
+        )
+        self.assertEqual(first.status_code, 200)
+        saved = first.json()
+        self.assertEqual((saved["status"], saved["revision"]), ("saved", 1))
+
+        stale = self.client.post(
+            "/api/v1/overlays/save",
+            headers=self.auth,
+            json={
+                "source_ref": source_ref,
+                "drawings": [],
+                "key_image": True,
+                "expected_version": None,
+                "operation_id": "2" * 32,
+            },
+        )
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(stale.json()["detail"]["code"], "stale_version")
+        self.assertEqual(stale.json()["detail"]["current_version"], saved["version_token"])
+
+        loaded = self.client.post(
+            "/api/v1/overlays/load",
+            headers=self.auth,
+            json={"source_ref": source_ref},
+        )
+        self.assertEqual(loaded.status_code, 200)
+        self.assertEqual(loaded.json()["drawings"], drawings)
+        self.assertEqual(loaded.json()["version_token"], saved["version_token"])
 
     def test_multiframe_upload_raw_frame_measure_profile_report_pdf_and_anonymize(self):
         from dicom_input import read_dicom_frame

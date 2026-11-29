@@ -3406,7 +3406,9 @@ export default function App() {
                         ? "Firestore 동기화 중…"
                         : overlaySyncState === "synced"
                           ? "Firestore 동기화됨"
-                          : "Firestore 동기화"}
+                          : overlaySyncState === "conflict"
+                            ? "최신 버전 충돌 확인 필요"
+                            : "Firestore 동기화"}
                     </button>
                     <button
                       type="button"
@@ -3424,7 +3426,21 @@ export default function App() {
                     </button>
                   </div>
                   {overlaySyncState && (
-                    <small className="hint">화면 주석 상태: {overlaySyncState}</small>
+                    <small
+                      className="hint"
+                      role={
+                        overlaySyncState === "conflict" || overlaySyncState === "local"
+                          ? "alert"
+                          : undefined
+                      }
+                    >
+                      화면 주석 상태:{" "}
+                      {overlaySyncState === "conflict"
+                        ? "다른 창의 최신 버전과 충돌했습니다. 내 초안은 유지되며 자동 덮어쓰기는 하지 않았습니다."
+                        : overlaySyncState === "local"
+                          ? "Firestore 저장을 확인하지 못했습니다. 내 초안은 유지됩니다."
+                          : overlaySyncState}
+                    </small>
                   )}
                   {profile && profileRef === refKey(frame.ref) && (
                     <Profile data={profile} />
