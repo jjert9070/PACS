@@ -2,11 +2,19 @@
 
 import json
 import unittest
+from unittest.mock import patch
 
 from experiments import measurement_examples as examples
 
 
 class HandoffExampleTests(unittest.TestCase):
+    def test_documentation_fixture_is_independent_of_host_library_versions(self):
+        with patch("processing_compat.library_versions", return_value={
+            "numpy": "different", "pillow": "different", "opencv": "different",
+        }):
+            actual = examples.render()
+        self.assertEqual(examples.OUTPUT.read_text(encoding="utf-8").replace("\r\n", "\n"), actual)
+
     def test_committed_file_matches_the_code(self):
         committed = examples.OUTPUT.read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertEqual(committed, examples.render(),
