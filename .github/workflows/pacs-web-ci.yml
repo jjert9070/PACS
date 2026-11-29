@@ -43,7 +43,21 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync --locked --python 3.12
       - name: Python regression with branch coverage
-        run: uv run --locked --python 3.12 --with coverage==7.8.2 python -m coverage run --branch --source=. -m unittest discover -q
+        shell: bash
+        run: |
+          # OpenCV bootstrap traces synthetic filenames relative to the checkout.
+          # Exclude only missing root-level files, never api/config.py or a real source.
+          omit=()
+          for name in config.py config-3.py config-3.12.py; do
+            if [ ! -e "$PWD/$name" ]; then
+              omit+=("$PWD/$name")
+            fi
+          done
+          opts=()
+          if [ "${#omit[@]}" -gt 0 ]; then
+            opts+=("--omit=$(IFS=,; echo "${omit[*]}")")
+          fi
+          uv run --locked --python 3.12 --with coverage==7.8.2 python -m coverage run --branch --source=. "${opts[@]}" -m unittest discover -q
       - name: Coverage reports
         if: always()
         shell: bash
@@ -63,4 +77,5 @@ jobs:
           name: pacs-coverage
           path: ci-reports/
           retention-days: 14
+          if-no-files-found: error
 
