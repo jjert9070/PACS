@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiClient, query } from "../../api";
 import type { Study } from "../../types";
 import { Dialog } from "../../Dialog";
-import { ReportTemplatePreview } from "../../ReportPanel";
+import { ReportTemplatePreview } from "../reports/ReportPanel";
 
 export function Worklist({
   api,

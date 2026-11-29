@@ -82,7 +82,7 @@ import {
   samePatient,
   splitNote,
 } from "./model";
-import { ReportPanel, ReportTemplatePreview } from "./ReportPanel";
+import { ReportPanel, ReportTemplatePreview } from "./features/reports/ReportPanel";
 import { PaneSourcePicker, SourceThumbnail } from "./SourcePicker";
 import { Administration, Archive, Register } from "./StorageDialogs";
 import type {

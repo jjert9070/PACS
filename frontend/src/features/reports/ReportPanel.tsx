@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Dialog } from "./Dialog";
-import { frameDirty } from "./model";
-import type { FrameDraft, ReportSnapshot, ReportState } from "./types";
+import { Dialog } from "../../Dialog";
+import { frameDirty } from "../../model";
+import type { FrameDraft, ReportSnapshot, ReportState } from "../../types";
 
 export function ReportTemplatePreview() {
   return (
