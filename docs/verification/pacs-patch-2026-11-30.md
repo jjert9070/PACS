@@ -32,13 +32,16 @@
 - 스냅샷 저장 뒤 실제 내려받은 PNG를 다시 열었다. `원본 DICOM · SHA-256 확인`,
   하단 W/L과 배율 및 미확인 단위 안내의 끝 글자가 잘리지 않음을 확인했다.
   합성 영상만 포함된 [PNG](pacs-patch-2026-11-30/frame2-view-preserved.png)를 첨부한다.
+- 같은 Chrome에서 합성 CT 55/55단면을 로드하고 MPR/3D PNG를 저장해 다시 열었다.
+  세 방향 단면과 3D 볼륨이 포함되고 `3D Volume (CT-Bone)` 및 각 단면의 LPS
+  제목이 끝까지 보였다. [MPR/3D PNG](pacs-patch-2026-11-30/mpr-3d-labels.png) 참조.
 - 수정한 `verification/frontend_preview.py`가 외부 쓰기 한도 설정 없이 55단면을
   등록하고 로그인·검사 조회·원본 열기까지 동작하는 것을 확인했다.
 
 ## 적용 및 남은 범위
 
 로컬 합성 자료·가짜 인증/저장소 검증이며 JCloud에 배포하거나 운영 자료를
-변경하지 않았다. MPR/3D PNG 글자와 실제 4창 링크 직접 조작은 배포 전 추가
-확인이 필요하다. iPad Safari/Android Chrome 실기기와 JCloud 전체 흐름은 #73의
+변경하지 않았다. 실제 4창 링크 직접 조작은 배포 전 추가 확인이 필요하다.
+iPad Safari/Android Chrome 실기기와 JCloud 전체 흐름은 #73의
 미검증 체크리스트에 남긴다. 새 치과 CBCT 데이터 검수는 #80과 별도 브랜치에서
 진행하며, B/C 알고리즘이나 공통 API 계약은 변경하지 않는다.
