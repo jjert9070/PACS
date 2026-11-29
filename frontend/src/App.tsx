@@ -1,5 +1,5 @@
 import { GeometryEntry } from "./GeometryEntry";
-import { ProcessingPanel } from "./ProcessingPanel";
+import { ProcessingPanel } from "./features/processing/ProcessingPanel";
 import { LoginParticles } from "./LoginParticles";
 import { assertFrameContext } from "./model";
 import type { FrameContext } from "./types";

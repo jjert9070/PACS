@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ApiClient, ApiError, segment } from "./api";
-import { canonicalJson } from "./canonical-json";
+import { ApiClient, ApiError, segment } from "../../api";
+import { canonicalJson } from "../../canonical-json";
 import {
   acceptReview,
   annotationSignature,
@@ -9,14 +9,14 @@ import {
   reviewDirty,
   reviewRequest,
   reviewSignature,
-} from "./model";
+} from "../../model";
 import type {
   DrawingOverlay,
   FrameDraft,
   RoiEvaluation,
   ReviewSnapshot,
   SaveResult,
-} from "./types";
+} from "../../types";
 
 function clampRoiBounds(
   raw: [number, number, number, number],
