@@ -1,20 +1,8 @@
 name: PACS A web CI
 on:
   push:
-    branches: [develop]
   pull_request:
     branches: [develop, intergrationBCv3]
-    paths:
-      - 'frontend/**'
-      - 'api/**'
-      - '*.py'
-      - 'verification/frontend/**'
-      - 'verification/frontend_preview.py'
-      - 'verification/comparison_fixture.py'
-      - 'firestore.rules'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - '.github/workflows/pacs-web-ci.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,4 +42,40 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - run: uv sync --locked --python 3.12
-      - run: uv run --no-sync python -m unittest discover -q
+      - name: Python regression with branch coverage
+        shell: bash
+        run: |
+          # OpenCV bootstrap traces synthetic filenames relative to the checkout.
+          # Exclude only missing root-level files, never api/config.py or a real source.
+          omit=()
+          for name in config.py config-3.py config-3.12.py; do
+            if [ ! -e "$PWD/$name" ]; then
+              omit+=("$PWD/$name")
+            fi
+          done
+          opts=()
+          if [ "${#omit[@]}" -gt 0 ]; then
+            opts+=("--omit=$(IFS=,; echo "${omit[*]}")")
+          fi
+          uv run --locked --python 3.12 --with coverage==7.8.2 python -m coverage run --branch --source=. "${opts[@]}" -m unittest discover -q
+      - name: Coverage reports
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -f .coverage ]; then
+            echo 'No coverage data produced' >&2
+            exit 1
+          fi
+          mkdir -p ci-reports
+          uv run --locked --python 3.12 --with coverage==7.8.2 python -m coverage xml -o ci-reports/coverage.xml
+          uv run --locked --python 3.12 --with coverage==7.8.2 python -m coverage json -o ci-reports/coverage.json
+          python3 -c 'import json; d=json.load(open("ci-reports/coverage.json")); print("Branch-aware coverage: " + d["totals"]["percent_covered_display"] + "%")' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacs-coverage
+          path: ci-reports/
+          retention-days: 14
+          if-no-files-found: error
+

@@ -1,0 +1,102 @@
+name: PACS static quality and security
+on:
+  push:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    name: Static quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked --python 3.12
+      - run: mkdir -p ci-reports
+      - name: Ruff blocking syntax and undefined names
+        run: uvx --python 3.12 --from ruff==0.11.13 ruff check --select E9,F63,F7,F82 --output-format github .
+      - name: Ruff full baseline report
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-reports
+          set +e
+          uvx --python 3.12 --from ruff==0.11.13 ruff check --output-format json . > ci-reports/ruff.json
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          echo "Ruff full baseline exit: $rc (1 = findings; report only)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Pyright existing Core baseline
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-reports
+          set +e
+          uvx --python 3.12 --from pyright==1.1.401 pyright --pythonpath "$PWD/.venv/bin/python" --outputjson api *.py > ci-reports/pyright.json
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          python3 -c 'import json; d=json.load(open("ci-reports/pyright.json"))["summary"]; print("Core Pyright baseline: %s errors, %s warnings (report only)" % (d["errorCount"],d["warningCount"]))' >> "$GITHUB_STEP_SUMMARY"
+      - name: Mandatory checks on new plugin package
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -d plugins ]; then
+            echo 'Plugin package not yet implemented; plugin-specific gate not applicable.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          uvx --python 3.12 --from ruff==0.11.13 ruff check --output-format github plugins
+          uvx --python 3.12 --from pyright==1.1.401 pyright --pythonpath "$PWD/.venv/bin/python" plugins
+      - name: Static reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacs-static-reports
+          path: ci-reports/
+          retention-days: 14
+  security:
+    name: Security advisory
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked --python 3.12
+      - run: mkdir -p ci-reports
+      - name: Bandit report
+        shell: bash
+        run: |
+          set +e
+          uvx --python 3.12 --from bandit==1.8.3 bandit -r . -x ./.venv,./.git,./frontend/node_modules -f json -o ci-reports/bandit.json
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          echo "Bandit exit: $rc (1 = findings; advisory)" >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json; d=json.load(open("ci-reports/bandit.json")); print("Bandit findings: %s; scan errors: %s" % (len(d["results"]),len(d["errors"])))' >> "$GITHUB_STEP_SUMMARY"
+      - name: Audit locked Python dependencies
+        shell: bash
+        run: |
+          uv export --locked --no-dev --no-hashes --no-emit-project --format requirements-txt -o ci-reports/locked-requirements.txt
+          set +e
+          uvx --python 3.12 --from pip-audit==2.9.0 pip-audit --no-deps --disable-pip -r ci-reports/locked-requirements.txt -f json -o ci-reports/pip-audit.json
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+          echo "pip-audit exit: $rc (1 = findings or audit failure; inspect report)" >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json; d=json.load(open("ci-reports/pip-audit.json")); print("Reported dependency vulnerabilities: %s" % sum(len(x.get("vulns",[])) for x in d["dependencies"]))' >> "$GITHUB_STEP_SUMMARY"
+      - name: Security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacs-security-reports
+          path: ci-reports/
+          retention-days: 14
