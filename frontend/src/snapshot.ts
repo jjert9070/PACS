@@ -1,3 +1,5 @@
+import { triggerDownload } from "./clinicalTools";
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -181,10 +183,14 @@ export async function captureElementSnapshot(
     ctx.restore();
   }
 
-  const dataUrl = out.toDataURL("image/png");
-  const link = document.createElement("a");
-  link.href = dataUrl;
-  link.download = filename;
-  link.click();
+  const png = await new Promise<Blob | null>((resolve, reject) => {
+    try {
+      out.toBlob(resolve, "image/png");
+    } catch (error) {
+      reject(error);
+    }
+  }).catch(() => null);
+  if (!png) return false;
+  triggerDownload(png, filename);
   return true;
 }

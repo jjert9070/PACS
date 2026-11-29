@@ -83,6 +83,7 @@ lake build
 | 검증 영역 | 범위 및 결과 | 상세 문서 |
 |---|---|---|
 | **라이브 실사 QA 및 국제표준 검증** | 2D/3D 전 기능, IEC 62366-1 uFMEA(U-01~U-07), WCAG 2.1 AA, 정전 및 서버 다운 복구(RTO `966 ms`), DoS `429` 차단, DICOM PS3.15 비식별화, IHE ATNA 감사 로그, PDF `pdfcraft` 검수, Orthanc QIDO/STOW/WADO 전 항목 **PASS** (실전 결함 13건 발견 및 수정) | [live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md) |
+| **뷰어 편집과 내보내기** | 로컬 합성 Enhanced CT에서 Alt 올가미 부분 삭제와 실행 취소, 3D 가위 절단 입력과 복원, CSV/SR JSON과 2D/3D PNG 파일을 확인했다. 실기기와 JCloud 로그인 후 재검증은 인수인계 체크리스트를 참조한다. | [뷰어 검증 기록 및 인수인계](docs/verification/viewer-object-editing-2026-11-29.md) |
 | **IEC 62366-1 사용적합성 및 uFMEA** | 의료기기 사용 오류 7대 시나리오 정의 및 UI 위험 통제 적용 | [PACS_IEC62366_1_Usability_and_uFMEA.md](docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md) |
 | **상용 PACS 기능 근거 문서** | INFINITT, Sectra, Philips Vue, RadiAnt, Horos/OsiriX, OHIF/Cornerstone3D, 3D Slicer 공식 문서 기반 기능 설계 | [pacs-viewer-tools-evidence.md](docs/design/pacs-viewer-tools-evidence.md) |
 | **Lean 4 형식 검증** | 임상 안전, 역할 권한, 프레임/ROI 계약, 복구 상태 머신, Orthanc DICOMweb 브리지 총 **180개 정리** 증명 | `verification/lean/` |
@@ -90,6 +91,8 @@ lake build
 ---
 
 ## 5. 주요 문서 인덱스
+
+- [뷰어 편집 검증 기록 및 다음 담당자 체크리스트](docs/verification/viewer-object-editing-2026-11-29.md)
 
 - **국제표준, 재난 복구, 취약점 라이브 검증 보고서**: [docs/usability/live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md)
 - **IEC 62366-1 사용적합성 및 ISO 14971 uFMEA 보고서**: [docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md](docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md)

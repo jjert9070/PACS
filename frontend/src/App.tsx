@@ -1088,7 +1088,11 @@ export default function App() {
       target,
       `pacs-snap-${pane.source.series.series_id.slice(-8)}-${suffix}.png`,
     );
-    if (ok) setNotice("현재 화면 스냅샷(PNG)을 저장했습니다.");
+    setNotice(
+      ok
+        ? "현재 화면 스냅샷(PNG) 다운로드를 시작했습니다."
+        : "현재 화면을 PNG 스냅샷으로 만들지 못했습니다.",
+    );
   }
   async function saveReport() {
     if (!frame) return;
