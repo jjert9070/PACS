@@ -4,8 +4,8 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { Archive, DicomwebStatus } from "../StorageDialogs";
 import { PendingQueue } from "../Worklist";
 import { ApiClient } from "../api";
-import { readSource } from "../dicom";
-vi.mock("../dicom", () => ({
+import { readSource } from "../features/dicom/dicom";
+vi.mock("../features/dicom/dicom", () => ({
   readSource: vi.fn(async (blob, study, series, instance) => ({
     blob,
     study,

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import dicomParser from "dicom-parser";
 import { expect, it } from "vitest";
-import { readSource } from "../dicom";
+import { readSource } from "./dicom";
 
 it("compares received DICOM to the registered hash even without an HTTP digest", async () => {
   const bytes = Uint8Array.from(readFileSync("../samples/dicom/ct_phantom.dcm"));

@@ -1,4 +1,4 @@
-import type { Point } from "./types";
+import type { Point } from "../../types";
 
 // Screen basis comes from the renderer, so rotation/flip/camera are included.
 export function orientationLabels(

@@ -3,7 +3,7 @@ import dicomParser from "dicom-parser";
 import { ApiClient, ApiError, assertUpload, query, segment, seriesPath } from "./api";
 import { Dialog } from "./Dialog";
 import type { DicomSource, Study } from "./types";
-import { readSource } from "./dicom";
+import { readSource } from "./features/dicom/dicom";
 
 export function Register({
   api,

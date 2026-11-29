@@ -62,7 +62,7 @@ import {
 } from "./api";
 import { Dialog } from "./Dialog";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { readSource } from "./dicom";
+import { readSource } from "./features/dicom/dicom";
 import {
   acceptReport,
   annotationSignature,

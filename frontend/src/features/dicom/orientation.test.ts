@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { orientationLabels } from "../orientation";
+import { orientationLabels } from "./orientation";
 const cases = [
   [0, false, false, "L", "P"],
   [0, true, false, "R", "P"],
