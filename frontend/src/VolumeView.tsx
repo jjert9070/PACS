@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError, collectPages, query, seriesPath } from "./api";
 import {
+  MPR_VIEWS,
   crosshairRatios,
   decodeVolume,
   obliqueNormalFromDegrees,
@@ -325,16 +326,14 @@ export function VolumeView({
               .setColorLevel((p.data_range[1] + p.data_range[0]) / 2);
             renderer.addActor(actor);
             renderer.getActiveCamera().setParallelProjection(true);
-            const normal = [0, 0, 0];
-            normal[i] = 1;
+            const { from, up } = MPR_VIEWS[i];
             const center = image.getCenter();
             renderer.getActiveCamera().setFocalPoint(...center);
             renderer
               .getActiveCamera()
               .setPosition(
-                ...center.map((n: number, j: number) => n + normal[j] * 1000),
+                ...center.map((n: number, j: number) => n + from[j] * 1000),
               );
-            const up = i === 2 ? [0, -1, 0] : [0, 0, 1];
             renderer.getActiveCamera().setViewUp(...up);
             views.current[i] = { mapper, rw, renderer, actor };
             cleanups.push(() => {
@@ -654,8 +653,8 @@ export function VolumeView({
     const s = Math.sin(rad);
     const ups: [number, number, number][] = [
       [0, s, c],
-      [s, 0, c],
-      [s, -c, 0],
+      [-s, 0, c],
+      [-s, -c, 0],
     ];
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
@@ -724,11 +723,7 @@ export function VolumeView({
     setScissorsCutCount(0);
   };
   const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
-  const planeEdges: [string, string, string, string][] = [
-    ["S", "I", "A", "P"],
-    ["S", "I", "R", "L"],
-    ["A", "P", "R", "L"],
-  ];
+  const planeEdges = MPR_VIEWS.map((view) => view.edges);
   const planeCross: [number, number][] = [
     [ratios[1], 1 - ratios[2]],
     [ratios[0], 1 - ratios[2]],
