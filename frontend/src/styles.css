@@ -926,8 +926,8 @@ tr:hover td {
 }
 .mpr-crosshair-v {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: -2000px;
+  bottom: -2000px;
   width: 1px;
   background: rgba(168, 85, 247, 0.75);
   pointer-events: none;
@@ -935,8 +935,8 @@ tr:hover td {
 }
 .mpr-crosshair-h {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -2000px;
+  right: -2000px;
   height: 1px;
   background: rgba(245, 158, 11, 0.75);
   pointer-events: none;

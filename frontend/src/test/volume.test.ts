@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import {
   MPR_VIEWS,
-  crosshairRatios,
+  mprCross,
+  mprViewUp,
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
@@ -62,15 +63,6 @@ it("builds shaded CT-Bone and CT-Soft transfer functions and unit oblique normal
   expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 6);
   const clamped = obliqueNormalFromDegrees(120);
   expect(clamped[0]).toBeCloseTo(Math.sin((85 * Math.PI) / 180), 6);
-  const ratios = crosshairRatios(
-    [
-      [-10, 10],
-      [0, 20],
-      [10, 30],
-    ],
-    [0, 10, 20],
-  );
-  expect(ratios).toEqual([0.5, 0.5, 0.5]);
 });
 
 it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coordinates", () => {
@@ -168,5 +160,38 @@ it("keeps the MPR edge letters on the side the camera really shows", () => {
     ];
     const opposite = (v: readonly number[]) => v.map((n) => -n);
     expect([letter([...up]), letter(opposite(up)), letter(opposite(right)), letter(right)]).toEqual(edges);
+  }
+});
+
+const mprCamera = (pane: number, degrees = 0) => ({
+  focalPoint: [10, 20, 30] as const,
+  direction: MPR_VIEWS[pane].from.map((n) => -n) as unknown as readonly [number, number, number],
+  viewUp: mprViewUp(pane, degrees),
+  parallelScale: 50,
+});
+const pane400 = { width: 600, height: 400 }; // 4 px per mm
+
+it("puts the MPR crosshair on the point the camera shows", () => {
+  const point = [15, 22, 37] as const; // 5 mm left, 2 mm back and 7 mm up of the centre
+  expect(mprCross(0, mprCamera(0), pane400, point)).toEqual({ x: 308, y: 172, vertical: 0, horizontal: 0 });
+  expect(mprCross(1, mprCamera(1), pane400, point)).toEqual({ x: 320, y: 172, vertical: 0, horizontal: 0 });
+  expect(mprCross(2, mprCamera(2), pane400, point)).toEqual({ x: 320, y: 208, vertical: 0, horizontal: 0 });
+  const zoomed = mprCross(1, { ...mprCamera(1), parallelScale: 25 }, pane400, point);
+  expect([zoomed?.x, zoomed?.y]).toEqual([340, 144]);
+  const panned = mprCross(1, { ...mprCamera(1), focalPoint: [15, 0, 37] }, pane400, point);
+  expect([panned?.x, panned?.y]).toEqual([300, 200]);
+  expect(mprCross(1, mprCamera(1), { width: 0, height: 0 }, point)).toBeNull();
+});
+
+it.each([0, 1, 2])("turns image and crosshair the same way in pane %i", (pane) => {
+  for (const degrees of [-45, -30, 15, 45]) {
+    const camera = mprCamera(pane, degrees);
+    const rest = mprCross(pane, mprCamera(pane), pane400, [15, 22, 37])!;
+    const turned = mprCross(pane, camera, pane400, [15, 22, 37])!;
+    expect(turned.vertical).toBeCloseTo(degrees, 6);
+    expect(turned.horizontal).toBeCloseTo(degrees, 6);
+    const clockwise =
+      Math.atan2(turned.y - 200, turned.x - 300) - Math.atan2(rest.y - 200, rest.x - 300);
+    expect(Math.cos(clockwise - (degrees * Math.PI) / 180)).toBeCloseTo(1, 9);
   }
 });
