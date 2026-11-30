@@ -159,6 +159,23 @@ export function obliqueNormalFromDegrees(
   return [Math.sin(rad), 0, Math.cos(rad)];
 }
 
+type Axis3 = readonly [number, number, number];
+/**
+ * Sagittal, coronal and axial MPR cameras in LPS. `from` is the side the camera stands on and
+ * `edges` are the letters drawn at the top, bottom, left and right of the pane.
+ * Screen right is viewing direction x up, so coronal is seen from the front and axial from the feet
+ * to keep the patient's right on the left of the screen.
+ */
+export const MPR_VIEWS: readonly {
+  from: Axis3;
+  up: Axis3;
+  edges: readonly [string, string, string, string];
+}[] = [
+  { from: [1, 0, 0], up: [0, 0, 1], edges: ["S", "I", "A", "P"] },
+  { from: [0, -1, 0], up: [0, 0, 1], edges: ["S", "I", "R", "L"] },
+  { from: [0, 0, -1], up: [0, -1, 0], edges: ["A", "P", "R", "L"] },
+];
+
 export function crosshairRatios(
   bounds: [number, number][],
   indices: number[],

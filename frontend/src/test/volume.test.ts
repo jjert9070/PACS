@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  MPR_VIEWS,
   crosshairRatios,
   decodeVolume,
   obliqueNormalFromDegrees,
@@ -153,4 +154,19 @@ it("computes exact FIPS 180-4 SHA-256 and 32-hex IDs without crypto.subtle", () 
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
   );
   expect(safeRandomHex32()).toMatch(/^[0-9a-f]{32}$/);
+});
+
+it("keeps the MPR edge letters on the side the camera really shows", () => {
+  const letter = (v: number[]) =>
+    ["R", "A", "I", "L", "P", "S"][v.findIndex((n) => n !== 0) + (v.some((n) => n > 0) ? 3 : 0)];
+  for (const { from, up, edges } of MPR_VIEWS) {
+    const d = from.map((n) => -n);
+    const right = [
+      d[1] * up[2] - d[2] * up[1],
+      d[2] * up[0] - d[0] * up[2],
+      d[0] * up[1] - d[1] * up[0],
+    ];
+    const opposite = (v: readonly number[]) => v.map((n) => -n);
+    expect([letter([...up]), letter(opposite(up)), letter(opposite(right)), letter(right)]).toEqual(edges);
+  }
 });

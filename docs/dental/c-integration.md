@@ -68,6 +68,7 @@ PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python
 ## 한계
 
 - 실제 CBCT 3건(#80)은 모두 64M 복셀을 넘어 현재 Core 볼륨으로 열 수 없다. 1건은 FrameOfReferenceUID도 없다.
-- Core MPR의 Coronal·Axial 화면은 영상 좌우가 R/L 표시와 반대이다(기존 코드). 단면 위치 값은 맞지만 교차선과 영상이 어긋난다.
+- Core MPR의 교차선은 영상이 아니라 칸의 비율로 그려져 실제 위치와 어긋난다(기존 코드). 단면 위치 값은 맞다.
+- 사선 회전 때 Sagittal은 영상과 교차선이 서로 반대로 돈다(기존 코드).
 - 저장하지 않은 계측은 패널을 닫아도 남지만 새로고침이나 로그아웃 때는 사라진다.
 - JCloud, 실제 iPad·Android, 동시 사용 부하는 확인하지 않았다.
