@@ -25,6 +25,7 @@ import type {
   Tool,
   VtkBundle,
 } from "./types";
+import { boxLines, type Vec3 } from "./features/dental/dental";
 
 async function vtk() {
   await Promise.all([
@@ -65,6 +66,9 @@ export function VolumeView({
   resetNonce = 0,
   onBackTo2D,
   onError,
+  boxes,
+  target,
+  onPosition,
 }: {
   source: DicomSource;
   api: ApiClient;
@@ -75,7 +79,12 @@ export function VolumeView({
   resetNonce?: number;
   onBackTo2D?: () => void;
   onError: (error: Error) => void;
+  boxes?: { corners: Vec3[]; color: Vec3 }[];
+  target?: { point: Vec3; nonce: number } | null;
+  onPosition?: (point: Vec3) => void;
 }) {
+  const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any } | null>(null);
+  const [sceneNonce, setSceneNonce] = useState(0);
   const rootRef = useRef<HTMLElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
@@ -471,6 +480,8 @@ export function VolumeView({
             rw.delete();
           });
         }
+        boxKit.current = { PolyData, Mapper, Actor };
+        setSceneNonce((n) => n + 1);
       } catch (error) {
         if (!disposed) {
           setFailed((error as Error).message);
@@ -480,6 +491,7 @@ export function VolumeView({
     })();
     return () => {
       disposed = true;
+      boxKit.current = null;
       root?.removeEventListener("webglcontextlost", handleContextLoss, true);
       views.current = [];
       cleanups.reverse().forEach((fn) => {
@@ -491,6 +503,54 @@ export function VolumeView({
       });
     };
   }, [bundle, fallback, renderMode, volumePreset, show2DOverlays, frames]);
+  // Plugin boxes are added to and removed from the 3D pane only; Core annotations are not touched.
+  useEffect(() => {
+    const kit = boxKit.current,
+      view = views.current[3];
+    if (!kit || !view || !boxes?.length) return;
+    const shown = boxes.map(({ corners, color }) => {
+      const shape = boxLines([corners]);
+      const poly = kit.PolyData.newInstance();
+      poly.getPoints().setData(shape.points, 3);
+      poly.getLines().setData(shape.lines);
+      const mapper = kit.Mapper.newInstance();
+      mapper.setInputData(poly);
+      const actor = kit.Actor.newInstance();
+      actor.setMapper(mapper);
+      actor.getProperty().setColor(...color);
+      actor.getProperty().setLineWidth(3);
+      view.renderer.addActor(actor);
+      return { poly, mapper, actor };
+    });
+    view.renderer.resetCameraClippingRange();
+    view.rw.getRenderWindow().render();
+    return () => {
+      const live = views.current[3] === view;
+      for (const { poly, mapper, actor } of shown) {
+        try {
+          if (live) view.renderer.removeActor(actor);
+          actor.delete();
+          mapper.delete();
+          poly.delete();
+        } catch {
+          /* scene already disposed */
+        }
+      }
+      if (live) view.rw.getRenderWindow().render();
+    };
+  }, [boxes, sceneNonce]);
+  useEffect(() => {
+    if (!target || !bundle) return;
+    const limits = volumeBounds(bundle.vtk_image_data);
+    setIndices(
+      target.point.map((value, axis) =>
+        Math.max(limits[axis][0], Math.min(limits[axis][1], value)),
+      ),
+    );
+  }, [target?.nonce, bundle]);
+  useEffect(() => {
+    if (bundle) onPosition?.([indices[0], indices[1], indices[2]]);
+  }, [indices, bundle, onPosition]);
   useEffect(() => {
     indices.forEach((value, index) => {
       const v = views.current[index];

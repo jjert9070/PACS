@@ -438,5 +438,43 @@ service cloud.firestore {
         && request.resource.data.source_ref_json == resource.data.source_ref_json;
       // No delete permission; updates can clear drawings_json to '[]' and key_image to false.
     }
+    match /users/{uid}/dental_findings/{findingKey} {
+      function ownsFinding() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validFinding(d) {
+        let fields = ['owner_uid', 'source_ref_json', 'content_json', 'reason',
+                      'revision', 'operation_id', 'request_hash', 'saved_at'];
+        return findingKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.content_json is string && d.content_json.size() > 0 && d.content_json.size() <= 60000
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+          && d.revision is int && d.revision > 0
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/dental_findings/$(findingKey)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get: if ownsFinding();
+      allow create: if ownsFinding() && validFinding(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsFinding() && validFinding(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && pairedVersion(request.resource.data);
+      match /versions/{operationId} {
+        allow get, list: if ownsFinding();
+        allow create: if ownsFinding() && validFinding(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/dental_findings/$(findingKey)).data
+            == request.resource.data;
+      }
+    }
   }
 }

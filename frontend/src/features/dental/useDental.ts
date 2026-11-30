@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ApiClient } from "../../api";
+import type { DicomSource } from "../../types";
+import type { DentalDraft, PluginList, Vec3 } from "./dental";
+
+const COLORS: Record<string, Vec3> = {
+  expert_label: [0.2, 0.83, 0.6],
+  manual: [0.98, 0.75, 0.14],
+  ai_prediction: [0.96, 0.25, 0.37],
+};
+
+/** Connects the plugins to App: which are on, the per-series draft, the 3D boxes and the MPR target. */
+export function useDental(
+  api: ApiClient,
+  uid: string | null,
+  source: DicomSource | null,
+  volumeMode: boolean,
+) {
+  const [list, setList] = useState<{ uid: string; value: PluginList } | null>(null),
+    [drafts, setDrafts] = useState<Record<string, DentalDraft>>({}),
+    [target, setTarget] = useState<{ key: string; point: Vec3; nonce: number } | null>(null),
+    [position, setPositionState] = useState<{ key: string; point: Vec3 } | null>(null);
+  const seriesKey = source
+    ? JSON.stringify([
+        uid,
+        source.study.issuer,
+        source.study.patient_id,
+        source.study.study_id,
+        source.series.series_id,
+      ])
+    : "";
+  useEffect(() => {
+    setDrafts({});
+    setTarget(null);
+    setPositionState(null);
+  }, [uid]);
+  // Asked only when a volume is opened, so 2D work makes no plugin request at all.
+  useEffect(() => {
+    if (!uid || !volumeMode || list?.uid === uid) return;
+    const controller = new AbortController();
+    api
+      .get<PluginList>("/plugins", true, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted && Array.isArray(value?.plugins))
+          setList({ uid, value });
+      })
+      .catch(() => {
+        /* Plugins stay hidden; Core is unaffected. */
+      });
+    return () => controller.abort();
+  }, [api, uid, volumeMode, list?.uid]);
+  const enabled = (id: string) =>
+    list !== null &&
+    list.uid === uid &&
+    list.value.plugins.some((p) => p.id === id && p.enabled);
+  const measurement = enabled("dental-measurement"),
+    panorama = enabled("dental-panorama");
+  const available = !!uid && !!source && volumeMode && (measurement || panorama);
+  const draft = drafts[seriesKey] ?? null;
+  const cards = measurement && available ? draft?.cards : undefined;
+  const boxes = useMemo(
+    () =>
+      cards?.map((c) => ({ corners: c.corners_lps, color: COLORS[c.finding.source] })),
+    [cards],
+  );
+  const setDraft = useCallback(
+    (next: DentalDraft) => setDrafts((old) => ({ ...old, [seriesKey]: next })),
+    [seriesKey],
+  );
+  const moveTo = useCallback(
+    (point: Vec3) =>
+      setTarget((old) => ({ key: seriesKey, point, nonce: (old?.nonce ?? 0) + 1 })),
+    [seriesKey],
+  );
+  const setPosition = useCallback(
+    (point: Vec3) => setPositionState({ key: seriesKey, point }),
+    [seriesKey],
+  );
+  return {
+    available,
+    measurement,
+    panorama,
+    aiMode: list?.value.ai_mode ?? "off",
+    seriesKey,
+    draft,
+    setDraft,
+    boxes,
+    target: available && target?.key === seriesKey ? target : null,
+    moveTo,
+    position: position?.key === seriesKey ? position.point : null,
+    onPosition: available ? setPosition : undefined,
+  };
+}

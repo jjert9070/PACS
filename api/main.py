@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from anonymize_export import export_anonymized_dicom
 from api.auth import verify_firebase_id_token
 from api.config import ApiSettings, load_settings
+from api.plugins_router import build_router as build_plugins_router
 from api.schemas import (
     AnonymizeExportRequest,
     HoldResolveRequest,
@@ -1215,6 +1216,7 @@ def create_app(
         except Exception as error:
             raise _http_from_error(error) from None
 
+    application.include_router(build_plugins_router(cfg, require_session, _http_from_error))
     return application
 
 
