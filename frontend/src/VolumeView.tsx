@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ApiClient, ApiError, collectPages, query, seriesPath } from "./api";
 import {
   MPR_VIEWS,
-  crosshairRatios,
+  mprCross,
+  mprViewUp,
+  type MprCross,
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
@@ -49,6 +51,8 @@ async function vtk() {
   ]);
   return modules.map((m) => m.default) as any[];
 }
+/** Lines run this far past the pane (see .mpr-crosshair-v/h) so a turned line still crosses all of it. */
+const CROSS_REACH = 2000;
 const planeNames = ["Sagittal · LPS X", "Coronal · LPS Y", "Axial · LPS Z"];
 
 function volumeErrorMessage(error: Error) {
@@ -77,6 +81,8 @@ export function VolumeView({
   onBackTo2D?: () => void;
   onError: (error: Error) => void;
 }) {
+  const [sceneNonce, setSceneNonce] = useState(0);
+  const [crossings, setCrossings] = useState<(MprCross | null)[]>([null, null, null]);
   const rootRef = useRef<HTMLElement>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
@@ -470,6 +476,7 @@ export function VolumeView({
             rw.delete();
           });
         }
+        setSceneNonce((n) => n + 1);
       } catch (error) {
         if (!disposed) {
           setFailed((error as Error).message);
@@ -498,7 +505,7 @@ export function VolumeView({
         v.rw.getRenderWindow().render();
       }
     });
-  }, [indices]);
+  }, [indices, sceneNonce]);
   useEffect(() => {
     if (!fallback) return;
     let cancelled = false;
@@ -648,22 +655,58 @@ export function VolumeView({
     }
   }, [resetNonce]);
   useEffect(() => {
-    const rad = (crosshairAngle * Math.PI) / 180;
-    const c = Math.cos(rad);
-    const s = Math.sin(rad);
-    const ups: [number, number, number][] = [
-      [0, s, c],
-      [-s, 0, c],
-      [-s, -c, 0],
-    ];
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
       if (v?.renderer && v?.rw) {
-        v.renderer.getActiveCamera().setViewUp(...ups[i]);
+        v.renderer.getActiveCamera().setViewUp(...mprViewUp(i, crosshairAngle));
         v.rw.getRenderWindow().render();
       }
     }
-  }, [crosshairAngle]);
+  }, [crosshairAngle, sceneNonce]);
+  // The crosshair follows the camera, because zoom, pan, rotation and pane shape all move the image.
+  useEffect(() => {
+    if (!bundle || fallback) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const next = [0, 1, 2].map((i) => {
+        const camera = views.current[i]?.renderer?.getActiveCamera?.();
+        const host = hosts.current[i];
+        if (!camera || !host) return null;
+        return mprCross(
+          i,
+          {
+            focalPoint: camera.getFocalPoint(),
+            direction: camera.getDirectionOfProjection(),
+            viewUp: camera.getViewUp(),
+            parallelScale: camera.getParallelScale(),
+          },
+          { width: host.clientWidth, height: host.clientHeight },
+          [indices[0], indices[1], indices[2]],
+        );
+      });
+      setCrossings((old) =>
+        JSON.stringify(old) === JSON.stringify(next) ? old : next,
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    const listeners = [0, 1, 2].map((i) =>
+      views.current[i]?.renderer?.getActiveCamera?.().onModified?.(schedule),
+    );
+    const observer = new ResizeObserver(schedule);
+    for (let i = 0; i < 3; i++) {
+      const host = hosts.current[i];
+      if (host) observer.observe(host);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      listeners.forEach((l) => l?.unsubscribe());
+    };
+  }, [indices, sceneNonce, bundle, fallback]);
   const apply3DScissorsLasso = (lassoPx: Point[], boxW: number, boxH: number) => {
     const img = vtkImageRef.current;
     const v3 = views.current[3];
@@ -722,13 +765,7 @@ export function VolumeView({
     for (let i = 0; i < 4; i++) views.current[i]?.rw?.getRenderWindow().render();
     setScissorsCutCount(0);
   };
-  const ratios = bounds ? crosshairRatios(bounds, indices) : [0.5, 0.5, 0.5];
   const planeEdges = MPR_VIEWS.map((view) => view.edges);
-  const planeCross: [number, number][] = [
-    [ratios[1], 1 - ratios[2]],
-    [ratios[0], 1 - ratios[2]],
-    [ratios[0], ratios[1]],
-  ];
   const bundleDeriv =
     bundle?.vtk_image_data?.derivation &&
     typeof bundle.vtk_image_data.derivation === "object"
@@ -1224,25 +1261,23 @@ export function VolumeView({
                     : undefined
                 }
               />
-              {i < 3 && showCrosshairs && (
+              {i < 3 && showCrosshairs && crossings[i] && (
                 <>
                   <div
                     className="mpr-crosshair-v"
                     style={{
-                      left: `${planeCross[i][0] * 100}%`,
-                      transform: crosshairAngle
-                        ? `rotate(${crosshairAngle}deg)`
-                        : undefined,
+                      left: crossings[i].x,
+                      transformOrigin: `50% ${crossings[i].y + CROSS_REACH}px`,
+                      transform: `translateX(-50%) rotate(${crossings[i].vertical}deg)`,
                     }}
                     aria-hidden="true"
                   />
                   <div
                     className="mpr-crosshair-h"
                     style={{
-                      top: `${planeCross[i][1] * 100}%`,
-                      transform: crosshairAngle
-                        ? `rotate(${crosshairAngle}deg)`
-                        : undefined,
+                      top: crossings[i].y,
+                      transformOrigin: `${crossings[i].x + CROSS_REACH}px 50%`,
+                      transform: `translateY(-50%) rotate(${crossings[i].horizontal}deg)`,
                     }}
                     aria-hidden="true"
                   />
