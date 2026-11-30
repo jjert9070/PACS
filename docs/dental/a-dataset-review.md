@@ -49,6 +49,49 @@ Drive 세부정보의 수정 ZIP은 **11.15GB**로 표시되어 공식 ZIP 길�
 폴더에는 `Expert.zip`, `Radiographs.zip`, `Segmentation.zip`, `Student.zip`이 있다.
 폴더 목록을 확인했으며 해당 ZIP들의 내부·라이선스·무결성까지 검증한 것은 아니다.
 
+
+## 팀 전달 MD5 대조
+
+팀에서 전달한 값은 ScienceDB V2 파일 메타데이터와 일치한다. 아래 실제값은
+게시 메타데이터를 복사한 값이 아니라 다운로드한 로컬 전체 파일로 계산했다.
+
+| 파일 | 공식 바이트 수 | 전달 MD5 | 실제 전체 파일 대조 |
+| --- | ---: | --- | --- |
+| `Code.zip` | 424,748 | `22d87fce32f3d7b703cb71d46004f4b1` | 일치, ZIP 전체 멤버 CRC 통과 |
+| `Visualization cases.zip` | 61,110,579 | `9324a00840a7abb529430325348b1d49` | 일치, ZIP 전체 멤버 CRC 통과 |
+| `Dataset_repaired.zip` | 23,534,221,851 | `e7dd6e6372aa6b966730bea8a01c2c99` | 다운로드 중, 아직 미검증 |
+
+대용량 ZIP은 HTTP Range의 전체 길이와 요청 구간/응답 길이를 확인하며
+이어받는다. 내려받을 공간을 미리 확보한 `.part` 파일의 크기는 완료 근거가
+아니다. 모든 구간을 받은 뒤 전체 MD5가 일치해야 정식 `.zip`으로 확정한다.
+소형 ZIP은 코드/노트북과 시각화 PNG를 포함하며 배포 코드는 실행하지 않았다.
+Drive 보유본은 별도이며, 공식본의 MD5 일치를 Drive 파일의 일치로 간주하지 않는다.
+
+Windows에서는 내려받은 파일에 대해 `Get-FileHash -Algorithm MD5 -LiteralPath
+'C:/local/archive.zip'`으로 같은 대조를 재현할 수 있다. 원본 ZIP과 로컬
+다운로드 기록은 Git 밖에 보관한다.
+
+## 자동 시험과 검증 환경
+
+- A 검수 도구 시험 3개, 합성 RAS/LPS 꼭짓점 검사와 실제 Slicer 3건 수치 대조 통과.
+- `c12c15e`의 GitHub CI 네 종류 모두 통과. Linux Python 전체 677개에서 실패/오류
+  0건, 건너뜀 1건은 Windows 확장 경로 시험의 OS 조건이다.
+- Windows Python 3.12.14와 `uv.lock`의 고정 의존성에서도 전체 677개를 실행해
+  실패/오류 0건, POSIX 디렉터리 동기화 시험 1건을 OS 조건으로 건너뛰었다.
+  이 실행은 테스트 검색 전에 `pydicom.pixels.decoders.pylibjpeg`를 로드했다.
+- 오래된 의존성 재사용 실행 및 Windows의 decoder 초기화 순서에서 발생한
+  앞선 실패는 위 최종 통과 결과와 구분한다. 이를 운영 코덱 수정으로 처리하지 않았다.
+
+Windows 통과 실행의 순서는 다음과 같다. 고정 의존성이 설치된 Python에서 실행한다.
+
+```python
+import unittest
+from pydicom.pixels.decoders import pylibjpeg  # 테스트 검색 전 decoder 로드
+suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+result = unittest.TextTestRunner(verbosity=1).run(suite)
+raise SystemExit(not result.wasSuccessful())
+```
+
 ## ROI 좌표와 원본 대조 방법
 
 실제 주석은 [Slicer markups v1.0.3 스키마](https://github.com/Slicer/Slicer/blob/main/Modules/Loadable/Markups/Resources/Schema/markups-schema-v1.0.3.json)를
