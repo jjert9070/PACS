@@ -126,6 +126,9 @@ class ScoreTests(unittest.TestCase):
     def test_iou_matches_hand_computed_values(self):
         self.assertAlmostEqual(rect_iou((0, 0, 2, 2), (1, 0, 3, 2)), 1 / 3)
         self.assertEqual(rect_iou((0, 0, 1, 1), (1, 1, 2, 2)), 0)
+        thin = OrientedBox((0.0, 0.0, 0.0), (6.0, 4.0, 4.9), fx.IDENTITY)
+        self.assertLessEqual(box_iou(FLAT, thin, samples=3), 1)
+        self.assertLess(box_iou(thin, FLAT), 1)
         self.assertAlmostEqual(box_iou(FLAT, FLAT), 1)
         moved = OrientedBox((20.0, 5.0, -3.0), FLAT.size_mm, FLAT.axes_lps)
         self.assertAlmostEqual(box_iou(moved, moved), 1)

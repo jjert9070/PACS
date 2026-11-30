@@ -1,6 +1,6 @@
 # 치과 플러그인 연동 (#82)
 
-기준 설계 #78, B 결과 형식은 [b-contract-draft.md](b-contract-draft.md). 교육·연구용이며 **합성 자료로만 확인했다.**
+기준 설계 #78, B 결과 형식은 [b-contract-draft.md](b-contract-draft.md). 교육·연구용이며 합성 자료와 로컬 축소 작업본 2건으로 확인했다.
 
 ## 켜고 끄기
 
@@ -55,7 +55,7 @@ Firestore `users/{uid}/dental_findings/{key}`이며 2D 주석(`viewer_overlays`)
 ## B 데이터 코드 (#81)
 
 `ml_training/dental_data.py`: 환자 단위 분할, ROI → 슬라이스 사각형, 슬라이스 검출 → LPS 박스, 3D IoU·정밀도·재현율·크기 MAE.
-모델 종류와 무관하며 실제 자료로 실행하지 않았다. 병합한 박스는 영상 축에 맞춰지므로 기울어진 공간은 크게 나온다.
+실제 자료 결과와 모델 명세는 [b-ai-experiment.md](b-ai-experiment.md). 병합한 박스는 영상 축에 맞춰지므로 기울어진 공간은 크게 나온다.
 
 ## 확인 방법
 
@@ -68,6 +68,6 @@ PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python
 
 ## 한계
 
-- 실제 CBCT 3건(#80)은 모두 64M 복셀을 넘어 현재 Core 볼륨으로 열 수 없다. 1건은 FrameOfReferenceUID도 없다.
+- 실제 CBCT는 64M 복셀을 넘고 PatientID가 없어 PACS에 등록할 수 없다. 로컬 축소 작업본 2건(M01, K01)으로만 화면을 확인했다.
 - 저장하지 않은 계측은 패널을 닫아도 남지만 새로고침이나 로그아웃 때는 사라진다.
 - JCloud, 실제 iPad·Android, 동시 사용 부하는 확인하지 않았다.

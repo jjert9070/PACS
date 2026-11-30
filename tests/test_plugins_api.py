@@ -263,6 +263,34 @@ class MeasurementApiTests(PluginApiCase):
         self.assertEqual(card["measurement"]["reliability"], "not_computed")
 
 
+class RealPredictionPathTests(PluginApiCase):
+    def test_prediction_file_reaches_the_card_and_can_be_saved_but_is_not_called_simulated(self):
+        from dicom_input import read_dicom
+        from ml_training.dental_data import slice_labels
+        from ml_training.predictions import findings_from_rows, write_predictions
+        from mpr_volume import build_volume
+        from plugins.contracts import OrientedBox
+
+        volume = build_volume([read_dicom("x.dcm", p.read_bytes()) for p in self.root.rglob("*.dcm")])
+        box = OrientedBox((2.0, -3.0, 1.0), (6.0, 5.0, 4.0), fx.IDENTITY)
+        rows = [[k, *rect, 0.6] for k, rect in slice_labels(box, volume).items()]
+        folder = self.root / "predictions"
+        write_predictions(folder, volume, findings_from_rows(rows, volume, 1, "frcnn-test", 0.3), "frcnn-test")
+        client = self.app(BOTH, dental_ai_mode="precomputed", dental_prediction_dir=folder)
+        answer = self.post("dental-measurement/analyze", {"mode": "ai"}, client)
+        card = answer["cards"][0]
+        self.assertEqual((answer["status"], card["simulated"], card["finding"]["model_version"]),
+                         ("ok", False, "frcnn-test"))
+        self.assertEqual((card["measurement"]["reliability"], card["measurement"]["error_mm"]), ("not_computed", None))
+        for value, known in zip(card["finding"]["center_mm"], box.center_mm):
+            self.assertAlmostEqual(value, known, delta=0.3)
+        self.assertEqual(self.save(client, findings=[card["finding"]])["revision"], 1)
+        missing = self.app(BOTH, dental_ai_mode="precomputed", dental_prediction_dir=self.root / "none")
+        answer = self.post("dental-measurement/analyze", {"mode": "ai"}, missing)
+        self.assertEqual((answer["status"], answer["fallback"]["code"]), ("unavailable", "prediction_missing"))
+        self.post("dental-measurement/analyze", {"mode": "manual", "boxes": [BOX]}, missing)
+
+
 class DetectorTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

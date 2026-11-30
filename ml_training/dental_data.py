@@ -142,7 +142,7 @@ def box_iou(a: OrientedBox, b: OrientedBox, samples: int = 40) -> float:
     points = grid @ np.array(a.axes_lps) + np.array(a.center_mm)
     local = np.abs((points - np.array(b.center_mm)) @ np.array(b.axes_lps).T)
     inside = float((local <= np.array(b.size_mm) / 2).all(1).mean())
-    both = inside * math.prod(a.size_mm)
+    both = min(inside * math.prod(a.size_mm), math.prod(b.size_mm))     # the grid can overshoot a small `b`
     return both / (math.prod(a.size_mm) + math.prod(b.size_mm) - both)
 
 
