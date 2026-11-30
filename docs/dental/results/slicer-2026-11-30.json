@@ -1,0 +1,81 @@
+{
+  "method": "headless Slicer DICOM and Markups readers, not anatomical visual review",
+  "cases": [
+    {
+      "alias": "A-01",
+      "slicer_version": "5.12.4",
+      "dicom_volume_count": 1,
+      "dimensions": [
+        640,
+        640,
+        448
+      ],
+      "roi_center_max_error_mm": 1.7763568394002505e-15,
+      "roi_size_max_error_mm": 0.0,
+      "roi_axes_max_error": 0.0,
+      "volume_corner_max_error_mm": 0.0,
+      "parent_transform_present": false,
+      "explicit_annotation_dicom_uid": false,
+      "source_association": "folder_pairing_only",
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": true
+      },
+      "anatomical_label_accuracy": "not_evaluated",
+      "status": "pass_spatial_comparison"
+    },
+    {
+      "alias": "A-02",
+      "slicer_version": "5.12.4",
+      "dicom_volume_count": 1,
+      "dimensions": [
+        480,
+        480,
+        320
+      ],
+      "roi_center_max_error_mm": 0.0,
+      "roi_size_max_error_mm": 0.0,
+      "roi_axes_max_error": 0.0,
+      "volume_corner_max_error_mm": 1.4210854715202004e-14,
+      "parent_transform_present": false,
+      "explicit_annotation_dicom_uid": false,
+      "source_association": "folder_pairing_only",
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": false,
+        "PatientID_present": false,
+        "IssuerOfPatientID_present": false
+      },
+      "anatomical_label_accuracy": "not_evaluated",
+      "status": "pass_spatial_comparison"
+    },
+    {
+      "alias": "A-03",
+      "slicer_version": "5.12.4",
+      "dicom_volume_count": 1,
+      "dimensions": [
+        820,
+        820,
+        505
+      ],
+      "roi_center_max_error_mm": 0.0,
+      "roi_size_max_error_mm": 0.0,
+      "roi_axes_max_error": 0.0,
+      "volume_corner_max_error_mm": 3.4809342861069267e-14,
+      "parent_transform_present": false,
+      "explicit_annotation_dicom_uid": false,
+      "source_association": "folder_pairing_only",
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": true,
+        "PatientID_present": false,
+        "IssuerOfPatientID_present": false
+      },
+      "anatomical_label_accuracy": "not_evaluated",
+      "status": "pass_spatial_comparison"
+    }
+  ]
+}

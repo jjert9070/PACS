@@ -1,0 +1,83 @@
+{
+  "actual_public_dataset": true,
+  "cases": [
+    {
+      "alias": "A-01",
+      "status": "geometry_consistent",
+      "slicer_review": "not_performed_by_this_tool",
+      "dicom_count": 448,
+      "coordinate_system": "LPS",
+      "units": "mm",
+      "center_size_finite": true,
+      "positive_size": true,
+      "orientation_orthonormal": true,
+      "dimensions": [
+        640,
+        640,
+        448
+      ],
+      "dicom_series_consistent": true,
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": true,
+        "PatientID_present": false,
+        "IssuerOfPatientID_present": false
+      },
+      "roi_corners_inside_volume": true,
+      "annotation_source_reference": "folder_pairing_only_no_explicit_dicom_uid"
+    },
+    {
+      "alias": "A-02",
+      "status": "geometry_consistent",
+      "slicer_review": "not_performed_by_this_tool",
+      "dicom_count": 320,
+      "coordinate_system": "LPS",
+      "units": "mm",
+      "center_size_finite": true,
+      "positive_size": true,
+      "orientation_orthonormal": true,
+      "dimensions": [
+        480,
+        480,
+        320
+      ],
+      "dicom_series_consistent": true,
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": false,
+        "PatientID_present": false,
+        "IssuerOfPatientID_present": false
+      },
+      "roi_corners_inside_volume": true,
+      "annotation_source_reference": "folder_pairing_only_no_explicit_dicom_uid"
+    },
+    {
+      "alias": "A-03",
+      "status": "geometry_consistent",
+      "slicer_review": "not_performed_by_this_tool",
+      "dicom_count": 505,
+      "coordinate_system": "LPS",
+      "units": "mm",
+      "center_size_finite": true,
+      "positive_size": true,
+      "orientation_orthonormal": true,
+      "dimensions": [
+        820,
+        820,
+        505
+      ],
+      "dicom_series_consistent": true,
+      "dicom_reference_presence": {
+        "StudyInstanceUID_present": true,
+        "SeriesInstanceUID_present": true,
+        "FrameOfReferenceUID_present": true,
+        "PatientID_present": false,
+        "IssuerOfPatientID_present": false
+      },
+      "roi_corners_inside_volume": true,
+      "annotation_source_reference": "folder_pairing_only_no_explicit_dicom_uid"
+    }
+  ]
+}
