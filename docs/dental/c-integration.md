@@ -50,7 +50,7 @@ PACS는 AI 라이브러리를 불러오지 않는다. 별도 학습 환경이 �
 
 Firestore `users/{uid}/dental_findings/{key}`이며 2D 주석(`viewer_overlays`)과 분리했다. 원본이 바뀌면 다른 문서가 된다.
 기준 버전이 다르면 409, 같은 작업 ID와 같은 내용의 재시도는 저장된 영수증으로 답한다. 모든 버전을 `versions`에 남긴다.
-**`firestore.rules`의 새 규칙을 배포하기 전에는 저장과 불러오기가 거절된다.** 규칙은 필드 목록 일치만 시험했고 에뮬레이터로 실행하지 않았다.
+**`firestore.rules`의 새 규칙을 배포하기 전에는 저장과 불러오기가 거절된다.** 규칙은 로컬 Firestore 에뮬레이터(firebase-tools 15.37.0)에서 실제 저장 코드로 28개 항목을 확인했다: `verification/dental/firestore_rules_check.py`. 운영 규칙은 배포하거나 확인하지 않았다.
 
 ## B 데이터 코드 (#81)
 
