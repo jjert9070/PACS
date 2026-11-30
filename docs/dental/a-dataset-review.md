@@ -1,114 +1,132 @@
 # A 데이터셋 조사와 ROI 검수 기록 (#80)
 
-확인일: 2026-11-30. 기준: `develop@62b0e13`. 담당 범위는 #80의 독립적인
-데이터 조사와 검수이다. #78의 이전 역할표보다 #80의 역할 분담을 적용한다.
-BC 3차 통합과 React 화면 연결은 기존 완료 사항이며 다시 구현하지 않는다.
-AI 학습·검출은 B, 시스템/API/UI 통합은 C의 범위이다.
+확인일: 2026-11-30. 기준 `develop@9ad972d` (PR #84, #85 반영).
+A는 독립 데이터 조사·검수·문서화, B는 AI와 공간 알고리즘, C는 통합을 맡는다.
+작업 브랜치는 `feature/dental-a-roi-review-complete`이다.
 
-## 확인된 출처와 사용 조건
+## 출처, 버전과 사용 조건
 
 | 항목 | 확인 결과 |
 | --- | --- |
 | 데이터셋 | Adults’ dental cone beam computed tomography images dataset for detecting and classifying missing teeth |
-| 공식 레코드 | [ScienceDB DOI](https://doi.org/10.57760/sciencedb.26465), [공개 상세 페이지](https://www.scidb.cn/en/detail?dataSetId=7524d88b52574de28477eb341eb33ee4) |
-| 확인한 버전 | V2, 2026-08-07 수정. 이전 `Dataset.zip`의 ZIP64 문제를 고친 `Dataset_repaired.zip` |
-| 수정본 크기 | 공식 설명 기준 23,534,221,851 bytes. 다운로드한 파일의 크기·해시는 아직 확인하지 않음 |
-| 라이선스 | 레코드에 표시된 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 저자·제목·DOI·버전·라이선스와 수정 여부를 함께 기록 |
-| 자료 구성 설명 | 주석 포함 85명과 주석 없는 73명의 CBCT. 실제 보유본의 파일 트리와 ROI JSON은 아직 미확인 |
-| 관련 논문 | [Scientific Data 논문](https://doi.org/10.1038/s41597-026-07156-9). 논문 이용 조건과 데이터셋 라이선스를 혼동하지 않음 |
+| 공식 출처 | [ScienceDB DOI](https://doi.org/10.57760/sciencedb.26465), [상세 페이지](https://www.scidb.cn/en/detail?dataSetId=7524d88b52574de28477eb341eb33ee4) |
+| 버전 | V2, 2026-08-07 수정. ZIP64 문제를 고친 `Dataset_repaired.zip` |
+| 전체 ZIP | 공식 크기 및 HTTP Range 전체 길이 23,534,221,851 bytes. 게시 MD5 `e7dd6e6372aa6b966730bea8a01c2c99`는 전체 ZIP 미다운로드로 미검증 |
+| 사용 조건 | 데이터 레코드의 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 저자·제목·DOI·버전·라이선스와 수정 여부 기록 |
+| 논문 | [Scientific Data](https://doi.org/10.1038/s41597-026-07156-9). 논문과 데이터 라이선스 구분 |
 
-공식 수정 공지는 ZIP 컨테이너만 수정했고 증례, DICOM, JSON과 디렉터리 구성은
-유지했다고 설명한다. 이 설명은 배포자의 메타데이터 확인 결과이며 실제 압축
-해제·파일 무결성 검증 결과는 아니다. 공개 라이선스 표시만으로 임상 사용이나
-실제 환자 자료의 Git 게시를 허용한다고 판단하지 않는다.
+인용: Lan Feng, Zhi Li, Qihang Gu, et al. Adults’ dental cone beam computed
+ tomography images dataset for detecting and classifying missing teeth. V2,
+Science Data Bank, 2026. DOI: 10.57760/sciencedb.26465.
 
-## 보유본 탐색 결과
+## 실제 파일 구조와 확보 범위
 
-다음 위치에서 ScienceDB/CBCT 이름, 수정 ZIP, Slicer markups와 볼륨 파일을
-검색했다. 일치하는 ScienceDB 보유본이나 실제 ROI JSON은 발견하지 못했다.
-검색으로 파일 부재를 단정할 수 없으며 이름이 다른 압축 파일 내부와 접근하지
-못한 외부 저장소는 확인 범위에 포함하지 않는다.
+공식 ZIP 중앙 디렉터리 60,350항목을 읽었다. 아래 파일 수는 디렉터리를 제외한
+확장자 기준 집계이며, 모든 파일의 DICOM 유효성을 전수 검증한 결과는 아니다.
 
-- 현재 PACS 저장소, Git의 파일 이력과 이전 Codex PACS 작업 폴더
-- 사용자 Documents, Downloads, OneDrive, VM-Share 및 연결된 E 드라이브
-- GitHub의 ScienceDB 이름 검색과 이슈 #78, #80
-
-Downloads에서 두 기획서 PDF를 확인했지만 데이터셋 원본은 아니었다.
-사용자가 제시한 PACS 화면은 `TUFTS-DENTAL`의 DX 단일 프레임 파노라마로,
-ScienceDB 3D CBCT와 ROI JSON의 보유·연결 근거로 사용할 수 없다.
-실서버 목록에 CT 항목이 있다는 것만으로 ScienceDB 자료라고 판단하지 않는다.
-
-공식 페이지의 파일 다운로드 영역에서 실제 파일 링크를 확인하지 못했다.
-대용량 수정본을 내려받거나 압축 해제한 상태가 아니다. 원본 보유 담당자에게
-허용된 3건의 **로컬/공유 폴더 위치와 버전**을 확인해야 한다. 환자 정보나
-원본 파일을 공개 이슈에 첨부하지 않는다.
-
-## ROI 좌표 확인 기준
-
-[3D Slicer 공식 markups 스키마 v1.0.3](https://github.com/Slicer/Slicer/blob/main/Modules/Loadable/Markups/Resources/Schema/markups-schema-v1.0.3.json)을
-참조한다. 실제 데이터의 스키마 버전이 다르면 그 버전을 먼저 대조한다.
-스키마가 기본값을 정의하더라도 검수에서 생략된 좌표계·단위를 확인 완료로
-간주하지 않고 원본 생성 환경에서 확인한다.
-
-| 필드 | 검수 기준 |
+| 경로 | 확인된 파일 |
 | --- | --- |
-| `type` | ROI인지 확인. 다른 markup을 ROI로 처리하지 않음 |
-| `coordinateSystem` | RAS 또는 LPS를 명시적으로 확인 |
-| `coordinateUnits` | `mm` 또는 `['mm', 'UCUM', 'millimeter']` 등 실제 단위를 확인. `um`은 별도 단위 변환 필요 |
-| `center`, `size` | 각각 유한한 3개 값. 크기는 전체 변 길이이며 반길이가 아님 |
-| `orientation` | 유한한 9개 값. 행 우선 3×3 행렬이며 각 열이 ROI 축 방향 |
-| 변환과 참조 | 부모 변환, 참조 볼륨, DICOM 시리즈와 위치·방향·간격을 확인. JSON만으로 원본과 일치한다고 판단하지 않음 |
+| `Dataset/annotated/image/{vendor}/{case}/` | 85개 증례 폴더, DICOM 30,422개와 TXT 1개 |
+| `Dataset/annotated/mask/{vendor}/{case}/` | `.mrk.json` 114개 |
+| `Dataset/unannotated/image/{vendor}/{case}/` | 73개 증례 폴더, DICOM 29,555개 |
 
-부모 변환이 없는 mm 좌표에서 `F = diag(-1,-1,1)`일 때
-`center_LPS = F × center_RAS`, `orientation_LPS = F × orientation_RAS`이다.
-`size`는 유지한다. 물리 좌표에 픽셀 간격을 다시 곱하지 않는다.
-검수용 식은 `corner = center + orientation × (signs * size / 2)`이다.
-부모 변환이 있거나 방향 행렬이 비정상인 자료는 이 단순식의 적용 대상에서
-제외하고 Slicer 장면 및 참조 변환을 먼저 확인한다.
+전체 `.dcm`은 59,977개다. 공식 설명의 annotated 30,423은 위 TXT를 포함한 파일
+수와 일치하므로 이를 DICOM 전수 개수로 옮기지 않는다. TXT/배포 코드는 실행하지 않았다.
 
-## 재현 가능한 합성 예시
+기존 로컬 보유본 탐색 후, 공식 배포처에서 HTTP Range로 ZIP 디렉터리와 검수에
+필요한 3건만 확보했다. 제조사별 한 건씩 고른 편의 표본이며 전체 자료나 성능의
+대표 표본이라고 주장하지 않는다. 1,273 DICOM과 ROI 3개를 각각 ZIP 멤버 CRC로
+검증하고 SHA-256을 로컬 대응표에 기록했다. 전체 ZIP MD5와 나머지 증례는 미검증이다.
+원본 DICOM/ROI와 대응표는 저장소 밖 로컬 데이터 폴더에 보관했다.
 
-`examples/synthetic-roi-ras.mrk.json`과 `examples/synthetic-roi-lps.mrk.json`은
-실제 증례에서 가져오지 않은 두 표현이다. 같은 물리 상자를 RAS/LPS로
-표현하며, B/C의 공통 입력 계약이나 실제 데이터 형식을 새로 정하지 않는다.
+사용자가 추가로 제공한 Google Drive의 `Dental_CBCT_Missing_Teeth_ScienceDB`에는
+`Code.zip`, `Dataset_repaired.zip`, `Visualization cases.zip`과 다운로드 노트북이 있다.
+Drive 세부정보의 수정 ZIP은 **11.15GB**로 표시되어 공식 ZIP 길이와 차이가 있다.
+사용자가 전달한 팀의 최종 연락에서도 크기가 다르다고 확인했다. 재압축본인지
+불완전한 파일인지는 미확인이며 전체 해시 동일성도 직접 대조하지 않았다.
+이번 결과는 공식 배포처에서 받은
+자료에 대한 것이다. 두 번째 `Tufts_Dental_Database`
+폴더에는 `Expert.zip`, `Radiographs.zip`, `Segmentation.zip`, `Student.zip`이 있다.
+폴더 목록을 확인했으며 해당 ZIP들의 내부·라이선스·무결성까지 검증한 것은 아니다.
 
-- RAS 중심 `(10,20,30)` → LPS 중심 `(-10,-20,30)` mm
-- 전체 크기 `(8,12,16)` mm, RAS 방향은 Z축 기준 90도 회전
-- 변환 후 LPS 경계: X `[-16,-4]`, Y `[-24,-16]`, Z `[22,38]` mm
-- 실제 원본 참조·Slicer 육안 검증·진단 결과·AI 신뢰도는 포함하지 않음
+## ROI 좌표와 원본 대조 방법
 
-표준 라이브러리만으로 예제를 확인한다.
+실제 주석은 [Slicer markups v1.0.3 스키마](https://github.com/Slicer/Slicer/blob/main/Modules/Loadable/Markups/Resources/Schema/markups-schema-v1.0.3.json)를
+지정한 ROI/Box였다. 3건 모두 LPS와 mm가 명시되어 있고 중심과 전체 크기가
+유한하며 크기는 양수, 방향의 세 축은 정규직교하고 행렬식은 +1이었다.
+방향 배열은 행 우선 3×3이며 열이 박스 축이다. mm 크기에 복셀 간격을 다시 곱하지 않았다.
+
+1. 읽기 전용 도구가 모든 단면의 Study/Series UID 일관성, 방향·위치·간격과
+   크기를 확인하고 ROI 꼭짓점 8개를 원본 복셀 범위와 대조했다.
+2. DICOM 위치의 반올림으로 간격이 번갈아 표기되는 경우 전체 위치 범위로
+   평균 간격을 구한 뒤 각 단면의 위치 오차를 별도로 검사했다. 실제 두 번째
+   표본의 선형 위치 잔차는 약 0.0000731mm였다. 위치나 UID를 원본에 새로 삽입하지 않았다.
+3. **3D Slicer 5.12.4**의 독립 DICOM/Markups reader로 원본 볼륨과 실제 ROI를
+   함께 읽었다. ROI의 중심·크기·방향과 원본의 물리 꼭짓점을 수치 비교했다.
+   Slicer의 슬라이스 역순 로딩은 전체 물리 꼭짓점 집합으로 비교했다.
+4. 부모 변환은 없었다. 중심·크기 허용 오차 0.0001mm, 방향 0.00001,
+   볼륨 꼭짓점 0.001mm를 적용했다. 원본 픽셀은 Slicer가 실제 로드했지만
+   이 결과는 **headless 공간 좌표 대조**이며 GUI 육안 검수나 해부학적 라벨 정답 판독이 아니다.
+
+RAS→LPS는 `F=diag(-1,-1,1)`을 중심과 방향 행렬의 왼쪽에 곱한다.
+크기는 유지한다. `corner = center + orientation × (signs * size / 2)`로 경계를 구한다.
+실제 3건이 모두 LPS이므로 RAS와 90도 회전 예시는 별도의 합성 자료로 확인했다.
+
+## 실제 비식별 결과표
+
+| 별칭 | DICOM / 볼륨 크기 | 중심·크기·방향 / 단위 | ROI 경계 | Slicer 물리 꼭짓점 최대 차이 | 참조 한계 |
+| --- | --- | --- | --- | --- | --- |
+| A-01 | 448 / 640×640×448 | 확인 / LPS mm | 8개 모두 내부 | 0mm | 주석의 직접 DICOM UID 없음 |
+| A-02 | 320 / 480×480×320 | 확인 / LPS mm | 8개 모두 내부 | 약 1.42e-14mm | 주석의 직접 UID와 원본 FrameOfReferenceUID 없음 |
+| A-03 | 505 / 820×820×505 | 확인 / LPS mm | 8개 모두 내부 | 약 3.49e-14mm | 주석의 직접 DICOM UID 없음 |
+
+ROI 중심의 최대 차이는 약 1.78e-15mm였고 크기·방향 차이는 0이었다.
+결과는 [헤더·ROI 검사 JSON](results/roi-geometry-2026-11-30.json)과
+[Slicer 검사 JSON](results/slicer-2026-11-30.json)에 있다. 실제 중심 좌표,
+환자 정보, UID, 원본 파일명과 원본/ROI 내용은 Git에 넣지 않았다.
+
+세 표본 모두 PatientID와 IssuerOfPatientID가 없다. Slicer가 사용한 임시
+식별값은 원본 환자 식별값으로 인정하지 않는다. 주석과 DICOM의 대응은 배포
+폴더와 공간 일치에 근거하며 **직접 UID 연결은 확인 불가**이다. 해부학적 부위
+분류·박스의 임상적 타당성 및 AI 검출 성능은 평가하지 않았다.
+
+## 재현 명령과 합성 입력
 
 ```bash
 python verification/dental/check_synthetic_roi.py
+python -m unittest tests.test_dental_data_review -q
+python verification/dental/review_local_roi.py /local/review-data --output /local/redacted.json
 ```
 
-## 실제 3건 검수 절차와 결과표
+실제 도구 입력 폴더는 `A-01`~`A-03`이며 각 폴더에 `roi.mrk.json`과 해당
+원본 DICOM만 둔다. 로컬의 대응표로 원본을 추적하되 Git에는 추가하지 않는다.
+Slicer는 공식 배포본의 SHA-512를 확인한 5.12.4를 사용했다. 각 별칭에 대해
+아래 환경 변수를 지정한 뒤 `--python-script`로 실행한다.
 
-1. 허용된 보유본에서 버전·ZIP 크기·해시·무결성·최상위 구조를 확인한다.
-   자료는 저장소 밖에 보관하고 원본은 수정하지 않는다.
-2. DICOM과 주석이 함께 있는 3건을 골라 검수 별칭 A-01~03을 부여한다.
-   파일명·UID 대응표와 해시는 접근 제한된 로컬 기록에 둔다.
-3. 실제 ROI의 중심·전체 크기·방향·좌표계·단위 및 원본 참조를 기록한다.
-   누락값을 정상값으로 채우지 않고 확인 불가 사유를 남긴다.
-4. Slicer 버전과 부모 변환을 기록하고 DICOM 시리즈와 ROI를 함께 연다.
-   축/관상/시상면에서 중심과 경계를 비교한다. 회전 ROI도 확인한다.
-5. 아래 표에 실제 결과와 익명화된 캡처 근거를 연결한다. 불일치·자료 누락·
-   실행 불가를 통과와 구분한다. 캡처에 환자 정보가 노출되지 않는지 확인한다.
+```powershell
+$env:PACS_CBCT_REVIEW_ROOT = 'C:/local/review-data'
+$env:PACS_CBCT_REVIEW_CASE = 'A-01' # A-02, A-03도 각각 실행
+& 'C:/path/to/Slicer.exe' --no-splash --no-main-window --disable-cli-modules --disable-settings --ignore-slicerrc --python-script 'C:/path/to/PACS/verification/dental/slicer_roi_review.py'
+```
 
-| 검수 별칭 | 실제 자료 | 중심/크기/방향 | 좌표계/단위 | 원본 참조 | Slicer 비교 | 상태·사유 |
-| --- | --- | --- | --- | --- | --- | --- |
-| A-01 | 미확보 | 미확인 | 미확인 | 미확인 | 미실행 | 대기: 보유본 위치 필요 |
-| A-02 | 미확보 | 미확인 | 미확인 | 미확인 | 미실행 | 대기: 보유본 위치 필요 |
-| A-03 | 미확보 | 미확인 | 미확인 | 미확인 | 미실행 | 대기: 보유본 위치 필요 |
+Slicer 보고서는 로컬 입력 폴더에 비식별 JSON으로 저장한다. 로그에는 원본
+식별값이 출력될 수 있어 Git에 올리지 않는다. 로컬 기하 검사는 Slicer 비교와
+별도이며 하나의 결과를 다른 시험의 통과로 재사용하지 않는다.
 
-이 표의 세 행은 실제 검수 건수가 아니다. 합성 예제 두 개를 실제 3건으로
-대체하거나 체크리스트를 완료 처리하지 않는다. CBCT 픽셀 값을 보정된 HU나
-골밀도로 해석하지 않으며 주석 없는 부위를 음성 정답으로 취급하지 않는다.
+`examples/synthetic-roi-ras.mrk.json`과 `examples/synthetic-roi-lps.mrk.json`은
+같은 물리 상자의 두 표현이며 실제 환자에서 가져오지 않았다. RAS 중심
+(10,20,30), 크기 (8,12,16)mm와 Z축 90도 회전에서 LPS 경계는
+X[-16,-4], Y[-24,-16], Z[22,38]mm로 일치한다. B/C의 공통 계약은 변경하지 않았다.
 
-## 남은 확인
+## B/C 전달 사항과 남은 범위
 
-- ScienceDB 보유본 위치 및 허용된 3건 확보, 파일 구조·실제 JSON·무결성 검증
-- 실제 3건의 좌표 및 Slicer 원본 참조 비교와 비식별 검수 결과 기록
-- 문서 PR의 팀원 검토 후, 확인된 항목만 #80 체크리스트에 반영
-- 기존 A 실기기/MPR 검증은 #73에서 별도 추적. 이 문서는 그 검증을 대체하지 않음
+- 세 볼륨은 각각 183,500,800 / 73,728,000 / 339,562,000복셀로 기존 64M
+  볼륨 한도를 넘는다. 512단면 제한 이내라는 이유만으로 현재 PACS 3D 지원을
+  확인했다고 볼 수 없다. B/C의 원본 공간·시각화 처리 범위를 확인해야 한다.
+- 등록 시 가상 환자와 원본을 연결하는 방법과 누락 UID 정책은 기존 C 계약에
+  따라 합의한다. A 검수 도구는 원본을 수정하거나 누락 UID를 생성하지 않는다.
+- Drive 보유본의 크기 차이는 팀의 최종 연락을 반영했다. 재압축/완전성 및 공식본과의 전체 해시 동일성,
+  나머지 증례, 임상/해부학적 정확도,
+  AI·신뢰도·CPR 품질은 이번 검수 범위 밖이다.
+- 기존 실서버·실기기 검증 #73과 #48은 별도 추적한다. 최근 변경 대조는
+  [A 작업 현황](a-work-audit-2026-11-30.md)에 기록했다.
