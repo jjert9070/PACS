@@ -69,5 +69,5 @@ PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python
 ## 한계
 
 - 실제 CBCT는 64M 복셀을 넘고 PatientID가 없어 PACS에 등록할 수 없다. 로컬 축소 작업본 2건(M01, K01)으로만 화면을 확인했다.
-- 저장하지 않은 계측은 패널을 닫아도 남지만 새로고침이나 로그아웃 때는 사라진다.
+- 저장하지 않은 계측과 곡선은 이 기기의 브라우저에 사용자별로 보관하고, 다시 열 때 이어서 할지 묻는다. 로그아웃 때 지울 수 있다. 다른 기기로는 옮겨지지 않는다.
 - JCloud, 실제 iPad·Android, 동시 사용 부하는 확인하지 않았다.

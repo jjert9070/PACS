@@ -7,6 +7,13 @@ import type { DicomSource } from "../../types";
 import { DentalPanel } from "./DentalPanel";
 import { useDental } from "./useDental";
 import {
+  clearDentalDrafts,
+  forgetDentalDraft,
+  hasDentalDrafts,
+  loadDentalDraft,
+  saveDentalDraft,
+} from "./draftStore";
+import {
   BOX_EDGES,
   axesAboutZ,
   boxLines,
@@ -70,9 +77,11 @@ let handlers: Record<string, Handler>;
 let post: ReturnType<typeof vi.spyOn>;
 let api: ApiClient;
 const moved = vi.fn();
+const KEY = JSON.stringify(["u1", "SYN", "P", "1.2", "1.3"]);
 
 beforeEach(() => {
   moved.mockReset();
+  localStorage.clear();
   api = new ApiClient();
   handlers = {
     "findings/load": () => ({ findings: [], arch: null, cards: [], revision: 0, version_token: null, reason: "" }),
@@ -100,8 +109,13 @@ function Host({ start = null, measurement = true, panorama = true, aiMode = "off
       aiMode={aiMode}
       draft={draft}
       position={[4, 5, 6]}
-      onDraft={setDraft}
+      onDraft={(next) => {
+        setDraft(next);
+        if (next.dirty) saveDentalDraft(KEY, next);
+      }}
       onMove={moved}
+      savedDraft={() => loadDentalDraft(KEY)}
+      onForget={() => forgetDentalDraft(KEY)}
     />
   );
 }
@@ -214,7 +228,7 @@ it("ignores an answer that arrives after the panel closed", async () => {
   const changed = vi.fn();
   const view = render(
     <DentalPanel source={dicom} api={api} measurement panorama aiMode="mock" draft={draftOf([])}
-      position={null} onDraft={changed} onMove={moved} />,
+      position={null} onDraft={changed} onMove={moved} savedDraft={() => null} onForget={() => {}} />,
   );
   await click("모의 예측 불러오기");
   view.unmount();
@@ -430,4 +444,115 @@ it("asks for plugins only in volume mode and hides everything when they are off"
   const broken = renderHook(() => useDental(api, "u3", dicom, true));
   await waitFor(() => expect(get).toHaveBeenCalled());
   expect(broken.result.current.available).toBe(false);
+});
+
+it("keeps unsaved work over a reload and lets the user continue or discard it", async () => {
+  saveDentalDraft(KEY, draftOf([card("m")], { version: null }));
+  const first = render(<Host />);
+  await click("이 시리즈로 시작");
+  await screen.findByText(/저장하지 않은 작업이 있습니다 \(계측 1개/);
+  expect(screen.queryByRole("button", { name: "박스 추가" })).not.toBeInTheDocument();
+  await click("이어서 하기");
+  expect(screen.getByLabelText("계측 카드 수동")).toBeInTheDocument();
+  expect(screen.getByText(/저장하지 않은 변경 있음/)).toBeInTheDocument();
+  first.unmount();
+  render(<Host />);
+  await click("이 시리즈로 시작");
+  await screen.findByText(/저장하지 않은 작업이 있습니다/);
+  await click("버리기");
+  expect(loadDentalDraft(KEY)).toBeNull();
+  expect(screen.getByRole("button", { name: "박스 추가" })).toBeInTheDocument();
+});
+
+it("asks again when the panel is reopened before the user answered", async () => {
+  saveDentalDraft(KEY, draftOf([card("m")]));
+  const view = render(<Host start={draftOf([], { dirty: false })} />);
+  expect(screen.getByRole("button", { name: "이어서 하기" })).toBeInTheDocument();
+  view.unmount();
+  expect(loadDentalDraft(KEY)?.cards).toHaveLength(1);
+});
+
+it("warns about a later save and refuses work made from other originals", async () => {
+  saveDentalDraft(KEY, draftOf([card("m")], { version: "v1" }));
+  handlers["findings/load"] = () => ({ findings: [], arch: null, cards: [], revision: 2, version_token: "v2", reason: "" });
+  const view = render(<Host />);
+  await click("이 시리즈로 시작");
+  await screen.findByText(/저장할 때 충돌합니다/);
+  view.unmount();
+  handlers["findings/load"] = (body) => ({
+    findings: [], arch: null, cards: [], revision: 0, version_token: null, reason: "",
+    source: { ...base, request_id: body.request_id, source_snapshot_id: "sha256:b" },
+  });
+  render(<Host />);
+  await click("이 시리즈로 시작");
+  await screen.findByText(/원본이 바뀌어 이어서 할 수 없습니다/);
+  expect(screen.queryByRole("button", { name: "이어서 하기" })).not.toBeInTheDocument();
+});
+
+it("forgets the kept work only after the server saved it", async () => {
+  let fail = true;
+  handlers["findings/save"] = () => {
+    if (fail) throw new ApiError(502);
+    return { revision: 1, version_token: "v1" };
+  };
+  render(<Host start={draftOf([card("m"), card("n")])} />);
+  await userEvent.setup().click(screen.getAllByRole("button", { name: "목록에서 빼기" })[0]);
+  await userEvent.setup().type(screen.getByLabelText("수정 사유"), "확인");
+  await click("검토 후 저장");
+  await screen.findByRole("alert");
+  expect(loadDentalDraft(KEY)?.cards).toHaveLength(1);
+  expect(loadDentalDraft(KEY)?.pending?.operation_id).toMatch(/^[0-9a-f]{32}$/);
+  fail = false;
+  await click("검토 후 저장");
+  await screen.findByText("버전 1(으)로 저장했습니다.");
+  expect(loadDentalDraft(KEY)).toBeNull();
+});
+
+it("does not trust damaged or altered kept work", () => {
+  const good = draftOf([card("m")]);
+  saveDentalDraft(KEY, good);
+  expect(loadDentalDraft(KEY)?.cards).toHaveLength(1);
+  const bad = (change: (d: any) => void) => {
+    const copy = structuredClone(good) as any;
+    change(copy);
+    saveDentalDraft(KEY, copy);
+    return loadDentalDraft(KEY);
+  };
+  expect(bad((d) => (d.cards[0].measurement.axis_lengths_mm = [1, 1, 1]))).toBeNull();
+  expect(bad((d) => (d.cards[0].measurement.error_mm = [0.1, 0.1, 0.1]))).toBeNull();
+  expect(bad((d) => (d.cards[0].finding.series_uid = "9"))).toBeNull();
+  expect(bad((d) => (d.cards[0].finding.source_snapshot_id = "x"))).toBeNull();
+  expect(bad((d) => (d.cards[0].finding.center_mm = [0, 0]))).toBeNull();
+  expect(bad((d) => (d.cards[0].finding.model_version = "mock-v1"))).toBeNull();
+  expect(bad((d) => (d.cards = Array(65).fill(d.cards[0])))).toBeNull();
+  expect(bad((d) => (d.arch = { control_points: [] }))).toBeNull();
+  localStorage.setItem("pacs.dental." + KEY, "{");
+  expect(loadDentalDraft(KEY)).toBeNull();
+});
+
+it("separates users and clears only the one who discards at logout", () => {
+  const other = JSON.stringify(["u2", "SYN", "P", "1.2", "1.3"]);
+  saveDentalDraft(KEY, draftOf([card("m")]));
+  saveDentalDraft(other, draftOf([card("m")]));
+  localStorage.setItem("pacs.report.x", "keep");
+  clearDentalDrafts("u1");
+  expect([hasDentalDrafts("u1"), hasDentalDrafts("u2")]).toEqual([false, true]);
+  expect(localStorage.getItem("pacs.report.x")).toBe("keep");
+});
+
+it("reports when the device could not keep the draft", async () => {
+  vi.spyOn(api, "get").mockResolvedValue({
+    plugins: [{ id: "dental-measurement", enabled: true, api_version: 1, reason: "" }], ai_mode: "off",
+  });
+  const hook = renderHook(() => useDental(api, "u1", dicom, true));
+  await waitFor(() => expect(hook.result.current.available).toBe(true));
+  act(() => hook.result.current.setDraft(draftOf([card("m")])));
+  expect(hook.result.current.savedDraft()?.cards).toHaveLength(1);
+  expect(hook.result.current.hasDrafts()).toBe(true);
+  const broken = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  act(() => hook.result.current.setDraft(draftOf([card("m"), card("n")])));
+  expect(hook.result.current.storageFailed).toBe(true);
+  broken.mockRestore();
 });

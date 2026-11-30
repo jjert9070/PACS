@@ -49,6 +49,7 @@ async function vtk() {
     import("@kitware/vtk.js/Common/DataModel/Plane"),
     import("@kitware/vtk.js/Rendering/Core/Mapper"),
     import("@kitware/vtk.js/Rendering/Core/Actor"),
+    import("@kitware/vtk.js/Rendering/Core/Renderer"),
   ]);
   return modules.map((m) => m.default) as any[];
 }
@@ -88,7 +89,7 @@ export function VolumeView({
   target?: { point: Vec3; nonce: number } | null;
   onPosition?: (point: Vec3) => void;
 }) {
-  const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any } | null>(null);
+  const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any; Renderer: any } | null>(null);
   const [sceneNonce, setSceneNonce] = useState(0);
   const [crossings, setCrossings] = useState<(MprCross | null)[]>([null, null, null]);
   const rootRef = useRef<HTMLElement>(null);
@@ -296,6 +297,7 @@ export function VolumeView({
           Plane,
           Mapper,
           Actor,
+          Renderer,
         ] = await vtk();
         if (disposed || contextLost) return;
         const p = bundle.vtk_image_data,
@@ -484,7 +486,7 @@ export function VolumeView({
             rw.delete();
           });
         }
-        boxKit.current = { PolyData, Mapper, Actor };
+        boxKit.current = { PolyData, Mapper, Actor, Renderer };
         setSceneNonce((n) => n + 1);
       } catch (error) {
         if (!disposed) {
@@ -507,11 +509,20 @@ export function VolumeView({
       });
     };
   }, [bundle, fallback, renderMode, volumePreset, show2DOverlays, frames]);
-  // Plugin boxes are added to and removed from the 3D pane only; Core annotations are not touched.
+  // Plugin boxes live in their own layer of the 3D pane, drawn after the volume with the same camera, so bone
+  // cannot hide them. Core annotations are not touched.
   useEffect(() => {
     const kit = boxKit.current,
       view = views.current[3];
     if (!kit || !view || !boxes?.length) return;
+    const window3d = view.rw.getRenderWindow(),
+      camera = view.renderer.getActiveCamera(),
+      layer = kit.Renderer.newInstance();
+    layer.setLayer(1);
+    layer.setInteractive(false);
+    layer.setActiveCamera(camera);
+    window3d.setNumberOfLayers(2);
+    window3d.addRenderer(layer);
     const shown = boxes.map(({ corners, color }) => {
       const shape = boxLines([corners]);
       const poly = kit.PolyData.newInstance();
@@ -523,16 +534,15 @@ export function VolumeView({
       actor.setMapper(mapper);
       actor.getProperty().setColor(...color);
       actor.getProperty().setLineWidth(3);
-      view.renderer.addActor(actor);
+      layer.addActor(actor);
       return { poly, mapper, actor };
     });
-    view.renderer.resetCameraClippingRange();
-    view.rw.getRenderWindow().render();
+    window3d.render();
     return () => {
       const live = views.current[3] === view;
       for (const { poly, mapper, actor } of shown) {
         try {
-          if (live) view.renderer.removeActor(actor);
+          if (live) layer.removeActor(actor);
           actor.delete();
           mapper.delete();
           poly.delete();
@@ -540,7 +550,10 @@ export function VolumeView({
           /* scene already disposed */
         }
       }
-      if (live) view.rw.getRenderWindow().render();
+      if (!live) return;
+      window3d.removeRenderer(layer);
+      window3d.setNumberOfLayers(1);
+      window3d.render();
     };
   }, [boxes, sceneNonce]);
   useEffect(() => {

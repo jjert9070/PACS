@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 from fastapi.staticfiles import StaticFiles
 import numpy as np
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 from pydicom import dcmread
 from pydicom.filewriter import dcmwrite
@@ -114,6 +115,13 @@ def mpr_position(page):
             for n in range(3)]
 
 
+def box_pixels(page):
+    """Green pixels (expert box colour) in the 3D pane."""
+    image = np.array(Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot())).convert("RGB"), int)
+    red, green, blue = image.transpose(2, 0, 1)
+    return int(((green > 150) & (green - red > 80) & (green - blue > 30)).sum())
+
+
 def use_plugins(page, volume, shots):
     page.get_by_role("tab", name="치과").click()
     page.get_by_role("button", name="이 시리즈로 시작").click()
@@ -128,6 +136,17 @@ def use_plugins(page, volume, shots):
     expect(card).to_contain_text("축1 5.0 mm · 축2 4.0 mm · 축3 8.0 mm", timeout=30000)
     page.get_by_role("button", name="모의 예측 불러오기").click()
     expect(page.get_by_label("계측 카드 모의값 (모델 결과 아님)")).to_be_visible(timeout=30000)
+    page.get_by_label("계측 카드 모의값 (모델 결과 아님)").get_by_role("button", name="목록에서 빼기").click()
+    page.wait_for_timeout(800)
+    assert box_pixels(page) > 100, "The expert box is hidden in the 3D pane"
+    page.reload()
+    open_volume(page, page.url)
+    page.get_by_role("tab", name="치과").click()
+    page.get_by_role("button", name="이 시리즈로 시작").click()
+    page.get_by_role("button", name="이어서 하기").click(timeout=30000)
+    expect(card).to_contain_text("축1 5.0 mm · 축2 4.0 mm · 축3 8.0 mm")
+    page.wait_for_timeout(800)
+    assert box_pixels(page) > 100, "The restored box is not drawn"
     card.get_by_role("button", name="위치로 이동").click()
     page.wait_for_timeout(500)
     assert math.dist(mpr_position(page), gap) < 0.2, (mpr_position(page), gap)
@@ -190,6 +209,7 @@ def main(shots):
             page.get_by_role("tab", name="치과").click()
             page.get_by_role("button", name="이 시리즈로 시작").click()
             expect(page.get_by_text("저장 버전 1")).to_be_visible(timeout=30000)
+            assert page.get_by_role("button", name="이어서 하기").count() == 0
             expect(page.get_by_label("계측 카드 전문가 ROI")).to_be_visible()
             page.get_by_role("button", name="저장된 곡선 열기").click()
             expect(page.get_by_label("치열 곡선").locator("circle")).to_have_count(7, timeout=30000)

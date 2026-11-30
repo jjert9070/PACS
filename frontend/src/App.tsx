@@ -113,6 +113,7 @@ import { useViewerOverlays } from "./features/overlays/useViewerOverlays";
 import { Worklist } from "./features/worklist/Worklist";
 import { DentalPanel } from "./features/dental/DentalPanel";
 import { useDental } from "./features/dental/useDental";
+import { clearDentalDrafts } from "./features/dental/draftStore";
 const VolumeView = lazy(() =>
   import("./VolumeView").then((m) => ({ default: m.VolumeView })),
 );
@@ -602,9 +603,10 @@ export default function App() {
   }
   function logout() {
     const owner = state.current.session;
-    const hadDrafts = state.current.panes.some(paneDirty);
+    const hadDrafts = state.current.panes.some(paneDirty) || dental.hasDrafts();
+    const dentalSaved = !dental.storageFailed;
     api.setSession(null);
-    const draftsSaved = clearWorkspace();
+    const draftsSaved = clearWorkspace() && dentalSaved;
     state.current.session = null;
     setSession(null);
     setDialog("");
@@ -1827,6 +1829,7 @@ export default function App() {
               className="danger"
               onClick={() => {
                 store.current.clearOwner(__PACS_PROJECT_ID__, logoutDraft.uid);
+                clearDentalDrafts(logoutDraft.uid);
                 setLogoutDraft(null);
               }}
             >
@@ -3141,6 +3144,9 @@ export default function App() {
                   position={dental.position}
                   onDraft={dental.setDraft}
                   onMove={dental.moveTo}
+                  savedDraft={dental.savedDraft}
+                  onForget={dental.forgetDraft}
+                  storageFailed={dental.storageFailed}
                 />
               ) : rightTab === "dental" ? (
                 <p className="empty">MPR/3D 화면에서 사용할 수 있습니다.</p>

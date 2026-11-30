@@ -40,6 +40,9 @@ export function DentalPanel({
   position,
   onDraft,
   onMove,
+  savedDraft,
+  onForget,
+  storageFailed = false,
 }: {
   source: DicomSource;
   api: ApiClient;
@@ -50,6 +53,9 @@ export function DentalPanel({
   position: Vec3 | null;
   onDraft: (draft: DentalDraft) => void;
   onMove: (point: Vec3) => void;
+  savedDraft: () => DentalDraft | null;
+  onForget: () => void;
+  storageFailed?: boolean;
 }) {
   const alive = useRef<AbortController>(new AbortController());
   const latest = useRef(draft);
@@ -58,6 +64,9 @@ export function DentalPanel({
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [conflict, setConflict] = useState(""),
+    [kept, setKept] = useState<DentalDraft | null>(() =>
+      draft && !draft.dirty ? savedDraft() : null,
+    ),
     [reason, setReason] = useState(""),
     [assumeMm, setAssumeMm] = useState(false),
     [center, setCenter] = useState(["", "", ""]),
@@ -126,7 +135,12 @@ export function DentalPanel({
         pending: null,
       });
       setConflict("");
+      setKept(savedDraft());
     });
+  const reload = () => {
+    onForget();
+    void open();
+  };
 
   const addCards = (cards: DentalCard[]) => {
     const now = latest.current;
@@ -211,6 +225,7 @@ export function DentalPanel({
           dirty: false,
           pending: null,
         });
+        onForget();
         setReason("");
         setConflict("");
         setNotice(`버전 ${saved.revision}(으)로 저장했습니다.`);
@@ -258,12 +273,53 @@ export function DentalPanel({
       {conflict && (
         <div className="conflict" role="alert">
           <p>{conflict}</p>
-          <button type="button" disabled={!!busy} onClick={() => void open()}>
+          <button type="button" disabled={!!busy} onClick={reload}>
             초안을 버리고 저장된 결과 불러오기
           </button>
         </div>
       )}
-      {measurement && (
+      {storageFailed && (
+        <p className="warning" role="alert">
+          이 기기에 초안을 보관하지 못했습니다. 창을 닫기 전에 저장하세요.
+        </p>
+      )}
+      {kept && (
+        <div className="conflict" role="alert">
+          {kept.source.source_snapshot_id === draft.source.source_snapshot_id ? (
+            <>
+              <p>
+                이 기기에 저장하지 않은 작업이 있습니다 (계측 {kept.cards.length}개
+                {kept.arch ? ", 곡선 있음" : ""}).
+                {kept.version !== draft.version &&
+                  " 그 뒤에 다른 저장이 있어, 이어서 하면 저장할 때 충돌합니다."}
+              </p>
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  onDraft({ ...kept, source: draft.source });
+                  setKept(null);
+                }}
+              >
+                이어서 하기
+              </button>
+            </>
+          ) : (
+            <p>저장하지 않은 작업이 있지만 원본이 바뀌어 이어서 할 수 없습니다.</p>
+          )}
+          <button
+            type="button"
+            disabled={!!busy}
+            onClick={() => {
+              onForget();
+              setKept(null);
+            }}
+          >
+            버리기
+          </button>
+        </div>
+      )}
+      {measurement && !kept && (
         <>
           <h3>3D 결손 공간 계측</h3>
           <label>
@@ -388,7 +444,7 @@ export function DentalPanel({
           ))}
         </>
       )}
-      {panorama && (
+      {panorama && !kept && (
         <PanoramaSection
           draft={draft}
           busy={!!busy}
@@ -426,7 +482,7 @@ export function DentalPanel({
       </label>
       <button
         type="button"
-        disabled={!!busy || !draft.dirty || !reason.trim()}
+        disabled={!!busy || !!kept || !draft.dirty || !reason.trim()}
         onClick={() => void save()}
       >
         검토 후 저장

@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ApiClient } from "../../api";
 import type { DicomSource } from "../../types";
 import type { DentalDraft, PluginList, Vec3 } from "./dental";
+import {
+  forgetDentalDraft,
+  hasDentalDrafts,
+  loadDentalDraft,
+  saveDentalDraft,
+} from "./draftStore";
 
 const COLORS: Record<string, Vec3> = {
   expert_label: [0.2, 0.83, 0.6],
@@ -20,6 +26,7 @@ export function useDental(
     [drafts, setDrafts] = useState<Record<string, DentalDraft>>({}),
     [target, setTarget] = useState<{ key: string; point: Vec3; nonce: number } | null>(null),
     [position, setPositionState] = useState<{ key: string; point: Vec3 } | null>(null);
+  const [storageFailed, setStorageFailed] = useState(false);
   const seriesKey = source
     ? JSON.stringify([
         uid,
@@ -64,9 +71,17 @@ export function useDental(
     [cards],
   );
   const setDraft = useCallback(
-    (next: DentalDraft) => setDrafts((old) => ({ ...old, [seriesKey]: next })),
+    (next: DentalDraft) => {
+      setDrafts((old) => ({ ...old, [seriesKey]: next }));
+      if (next.dirty) setStorageFailed(!saveDentalDraft(seriesKey, next));
+    },
     [seriesKey],
   );
+  const savedDraft = useCallback(() => loadDentalDraft(seriesKey), [seriesKey]);
+  const forgetDraft = useCallback(() => {
+    forgetDentalDraft(seriesKey);
+    setStorageFailed(false);
+  }, [seriesKey]);
   const moveTo = useCallback(
     (point: Vec3) =>
       setTarget((old) => ({ key: seriesKey, point, nonce: (old?.nonce ?? 0) + 1 })),
@@ -84,6 +99,10 @@ export function useDental(
     seriesKey,
     draft,
     setDraft,
+    savedDraft,
+    forgetDraft,
+    storageFailed,
+    hasDrafts: () => storageFailed || (!!uid && hasDentalDrafts(uid)),
     boxes,
     target: available && target?.key === seriesKey ? target : null,
     moveTo,

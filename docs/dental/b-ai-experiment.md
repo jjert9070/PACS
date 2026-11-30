@@ -58,4 +58,4 @@ uv run --locked python -m ml_training.evaluate ARCHIVE LISTING LABELS OUT/detect
 | M01 | 160×240×240 | 0.06mm | 157×349, 유효 100% | ROI 중심과 0.26mm |
 | K01 | 224×320×320 | 0.05mm | 157×356, 유효 100% | 4.66mm. 손으로 그린 곡선과 ROI의 깊이 차이(4.66mm)와 같다 |
 
-CT-Bone 3D 화면에서는 뼈에 가려 ROI 선이 잘 보이지 않는다.
+3D 화면의 ROI 상자는 볼륨 뒤에 겹쳐 그려 뼈에 가리지 않는다. 따라서 상자가 뼈의 앞인지 뒤인지는 이 선만으로 알 수 없다.
