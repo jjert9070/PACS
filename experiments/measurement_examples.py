@@ -8,6 +8,7 @@ test_measurement_examples.py checks that the committed file matches this code.
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -46,7 +47,10 @@ def error(source, geometry, calibration=None):
 
 
 def compatibility(*args):
-    check = check_compatibility(*args)
+    # These are fixed documentation examples, not a check of the host runtime.
+    # Keep production compatibility checks unchanged and isolate this fixture.
+    with patch("processing_compat.library_versions", return_value=ENVIRONMENT["libraries"]):
+        check = check_compatibility(*args)
     return {"status": check.status, "environment_status": check.environment_status,
             "can_restore_settings": check.can_restore_settings, "can_rerun": check.can_rerun,
             "same_conditions": check.same_conditions}
