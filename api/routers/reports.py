@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api.config import ApiSettings
 from api.schemas import ReportListRequest, ReportLoadRequest, ReportSaveRequest
-from firebase_client import Session
-from report_store import export_report_pdf, list_reports, load_report, save_report
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.report.report_store import export_report_pdf, list_reports, load_report, save_report
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

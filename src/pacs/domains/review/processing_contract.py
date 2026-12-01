@@ -8,8 +8,8 @@ from copy import deepcopy
 from dataclasses import replace
 import json
 
-from case_records import ProcessingRecord, _processing_json
-from roi import validate_roi
+from src.pacs.domains.study.case_records import ProcessingRecord, _processing_json
+from src.pacs.domains.imaging.roi import validate_roi
 from src.pacs.shared.viewer_core import ViewerSource
 
 

@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import PatientCreateRequest, SeriesCreateRequest, StudyCreateRequest
-from firebase_client import Session
-from patient_study_identity import PatientIdentity, StudyIdentity
-from patient_study_store import list_patients, list_studies, save_patient, save_study
-from series_store import Series, list_study_series, save_series
+from src.pacs.infra.firebase_client import Session
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.domains.study.patient_study_store import list_patients, list_studies, save_patient, save_study
+from src.pacs.domains.dicom.series_store import Series, list_study_series, save_series
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

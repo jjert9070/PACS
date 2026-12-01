@@ -5,7 +5,7 @@ import logging
 import streamlit as st
 from PIL import Image
 
-from image_processing import (
+from src.pacs.domains.imaging.image_processing import (
     GAMMA_ALGORITHM_ID,
     GAMMA_ALGORITHM_VERSION,
     GAUSSIAN_ALGORITHM_ID,
@@ -22,7 +22,7 @@ from image_processing import (
     threshold_segmentation,
 )
 try:
-    from processing_compat import check_compatibility, processing_environment
+    from src.pacs.domains.imaging.processing_compat import check_compatibility, processing_environment
 except ModuleNotFoundError as error:
     if error.name != "processing_compat":
         raise

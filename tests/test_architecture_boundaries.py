@@ -1,7 +1,12 @@
-"""Automated Python architectural boundary and cycle enforcement tests (PR 1).
+"""Automated Python architectural boundary and cycle enforcement tests (PR 1-3).
 
-Enforces unidirectional dependency rules across core backend, plugins, shared
-helpers, and isolated legacy Streamlit UI modules.
+Enforces strict unidirectional dependency rules across:
+  shared -> (leaf)
+  infra  -> shared
+  domains -> infra, shared
+  plugins -> domains, infra, shared
+  api    -> domains, infra, shared (and plugins via api.plugins_router only)
+  legacy_streamlit -> domains, infra, shared
 """
 
 import ast
@@ -27,6 +32,13 @@ LEGACY_STREAMLIT_SHIMS = frozenset({
 })
 
 
+def _is_root_shim(path: Path) -> bool:
+    if path.parent != ROOT:
+        return False
+    head = path.read_text(encoding="utf-8", errors="ignore")[:120]
+    return head.startswith('"""Root compatibility ')
+
+
 def _module_name(path: Path) -> str:
     rel = path.relative_to(ROOT).with_suffix("")
     name = ".".join(rel.parts)
@@ -38,7 +50,7 @@ def _module_name(path: Path) -> str:
 def _iter_production_files() -> list[Path]:
     files: list[Path] = []
     for p in sorted(ROOT.glob("*.py")):
-        if p.stem not in LEGACY_STREAMLIT_SHIMS:
+        if not _is_root_shim(p):
             files.append(p)
     for folder in ("api", "plugins", "src"):
         base = ROOT / folder
@@ -86,7 +98,6 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 if target and target != mod:
                     graph[mod].add(target)
 
-        # Detect any cycle via 3-color DFS
         state: dict[str, int] = {}
         cycles: list[list[str]] = []
 
@@ -138,14 +149,24 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
         self.assertEqual(violations, [], f"Core/UI modules must not import plugins directly: {violations}")
 
-    def test_viewer_core_stays_framework_and_dicom_free(self):
-        path = ROOT / "src" / "pacs" / "shared" / "viewer_core.py"
-        imports = _raw_imports(path)
-        for bad in ("streamlit", "fastapi", "dicom_input", "plugins", "api"):
-            self.assertFalse(
-                any(i == bad or i.startswith(bad + ".") for i in imports),
-                f"viewer_core.py must not import {bad}",
-            )
+    def test_strict_layer_boundaries_shared_infra_domains(self):
+        violations: list[str] = []
+        for path in _iter_production_files():
+            mod = _module_name(path)
+            imports = _raw_imports(path)
+            if mod.startswith("src.pacs.shared"):
+                for imp in imports:
+                    if imp.startswith(("src.pacs.infra", "src.pacs.domains", "src.pacs.legacy_streamlit", "api", "plugins")):
+                        violations.append(f"shared violation: {mod} -> {imp}")
+            elif mod.startswith("src.pacs.infra"):
+                for imp in imports:
+                    if imp.startswith(("src.pacs.domains", "src.pacs.legacy_streamlit", "api", "plugins")):
+                        violations.append(f"infra violation: {mod} -> {imp}")
+            elif mod.startswith("src.pacs.domains"):
+                for imp in imports:
+                    if imp.startswith(("src.pacs.legacy_streamlit", "api", "plugins")):
+                        violations.append(f"domain violation: {mod} -> {imp}")
+        self.assertEqual(violations, [], f"Layer boundary violations: {violations}")
 
     def test_api_routers_do_not_import_each_other_or_main(self):
         routers_dir = ROOT / "api" / "routers"

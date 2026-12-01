@@ -13,11 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.config import ApiSettings
 from api.deps import execute_b_algorithm, http_from_error
 from api.schemas import ReviewLoadRequest, ReviewSaveRequest
-from case_records import ProcessingRecord
-from firebase_client import Session
-from processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
-from review_sources import open_review_context
-from review_store import load_review, save_review
+from src.pacs.domains.study.case_records import ProcessingRecord
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.imaging.processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
+from src.pacs.domains.review.review_sources import open_review_context
+from src.pacs.domains.review.review_store import load_review, save_review
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

@@ -4,13 +4,13 @@
 import streamlit as st
 
 from annotation_ui import consume_event, get_measurement_api, measurement_text, render_canvas
-from comparison_state import (VIEW, change_view, dirty, make_source_ref, new_pane,
+from src.pacs.domains.study.comparison_state import (VIEW, change_view, dirty, make_source_ref, new_pane,
                               processing_record, same_patient, set_roi)
-from firebase_client import FirebaseRequestError
+from src.pacs.infra.firebase_client import FirebaseRequestError
 from gaussian_ui import (ALGORITHM_IDS, GAMMA, GAUSSIAN, THRESHOLD, _run,
                          check_compatibility, processing_environment)
-from image_processing import MAX_GAMMA, MAX_GAUSSIAN_RADIUS, MIN_GAMMA
-from local_storage import storage_root
+from src.pacs.domains.imaging.image_processing import MAX_GAMMA, MAX_GAUSSIAN_RADIUS, MIN_GAMMA
+from src.pacs.infra.local_storage import storage_root
 
 LABELS = {"left": "왼쪽", "right": "오른쪽"}
 TOOLS = {"선택": "select", "선": "line", "사각형": "rectangle", "ROI": "roi"}
@@ -82,7 +82,7 @@ def _assign(pane_id, project_id, session):
         metadata = st.session_state.get("patient_ui_geometry")
         # C's source checker verifies the registered links, file bytes and B metadata.
         try:
-            from review_sources import open_review_context
+            from src.pacs.domains.review.review_sources import open_review_context
         except ModuleNotFoundError as error:
             if error.name != "review_sources":
                 raise

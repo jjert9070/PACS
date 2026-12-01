@@ -6,9 +6,9 @@ import logging
 import streamlit as st
 
 from case_records_ui import _dirty as case_dirty, _switch as switch_case
-from firebase_client import FirebaseRequestError
-from local_storage import storage_root
-from patient_study_api import BackendUnavailable, get_api
+from src.pacs.infra.firebase_client import FirebaseRequestError
+from src.pacs.infra.local_storage import storage_root
+from src.pacs.domains.study.patient_study_api import BackendUnavailable, get_api
 from src.pacs.legacy_streamlit.session_helpers import (
     ERRORS as ERRORS,
     end_session as _end_session,
@@ -187,7 +187,7 @@ def _load_filter_metadata(api, project_id, session, items):
 
 
 def _study_filters(api, project_id, session, items):
-    from study_filters import matches, valid_date
+    from src.pacs.domains.study.study_filters import matches, valid_date
     with st.expander("불러온 검사 촬영일·종류 필터"):
         st.caption("현재 불러온 검사만 대상입니다. 다음 페이지를 불러오면 조건 정보를 다시 조회하세요.")
         st.button("불러온 검사 조건 조회 / 재시도", key=PREFIX + "filter_load",

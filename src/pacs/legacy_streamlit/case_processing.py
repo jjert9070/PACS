@@ -2,8 +2,8 @@
 
 import streamlit as st
 
-from case_records import ProcessingRecord
-from src.pacs.shared.processing_contract import (
+from src.pacs.domains.study.case_records import ProcessingRecord
+from src.pacs.domains.review.processing_contract import (
     freeze_processing as freeze_processing,
     processing_from_state as processing_from_state,
     validate_processing as validate_processing,

@@ -12,12 +12,12 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from api.config import ApiSettings
-from dicom_input import DicomReadError
-from dicom_instance_store import DicomInputError, DicomInstanceConflict
-from dicom_storage_flow import DicomOpenError
-from dicomweb_client import DicomWebClient, DicomWebError
-from firebase_client import FirebaseRequestError, Session
-from image_processing import (
+from src.pacs.domains.dicom.dicom_input import DicomReadError
+from src.pacs.domains.dicom.dicom_instance_store import DicomInputError, DicomInstanceConflict
+from src.pacs.domains.dicom.dicom_storage_flow import DicomOpenError
+from src.pacs.infra.dicomweb_client import DicomWebClient, DicomWebError
+from src.pacs.infra.firebase_client import FirebaseRequestError, Session
+from src.pacs.domains.imaging.image_processing import (
     GAMMA_ALGORITHM_ID,
     GAUSSIAN_ALGORITHM_ID,
     THRESHOLD_ALGORITHM_ID,
@@ -25,10 +25,10 @@ from image_processing import (
     gaussian_blur,
     threshold_segmentation,
 )
-from local_storage import LocalStorageError
-from measurement_tools import MeasurementInputError
-from patient_study_identity import StudyPatientConflict
-from review_sources import ReviewSourceError
+from src.pacs.infra.local_storage import LocalStorageError
+from src.pacs.domains.imaging.measurement_tools import MeasurementInputError
+from src.pacs.shared.patient_study_identity import StudyPatientConflict
+from src.pacs.domains.review.review_sources import ReviewSourceError
 
 
 def execute_b_algorithm(image, algorithm_id: str, parameters: dict):

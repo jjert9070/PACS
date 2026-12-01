@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 from plugins.contracts import ContractError, SpatialFinding, placement, require_same_source, volume_snapshot_id
 
 PREDICTION_SCHEMA = "dental_predictions_v1"

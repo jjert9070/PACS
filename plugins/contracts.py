@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 
 SCHEMA_VERSION = 1
 COORDINATE_SYSTEM = "DICOM_LPS_MM"

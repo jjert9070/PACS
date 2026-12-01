@@ -18,8 +18,8 @@ from api.deps import (
 )
 from api.plugins_router import build_router as build_plugins_router
 from api.routers import admin, auth, dicom, imaging, orthanc, overlays, patients, reports, reviews
-from dicomweb_client import DicomWebClient
-from firebase_client import Session
+from src.pacs.infra.dicomweb_client import DicomWebClient
+from src.pacs.infra.firebase_client import Session
 
 __all__ = ["app", "create_app", "_execute_b_algorithm", "_http_from_error"]
 

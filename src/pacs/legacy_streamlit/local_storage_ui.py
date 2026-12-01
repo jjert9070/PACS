@@ -2,8 +2,8 @@
 
 import streamlit as st
 
-from firebase_client import Session
-from local_storage import (
+from src.pacs.infra.firebase_client import Session
+from src.pacs.infra.local_storage import (
     LocalStorageError,
     list_originals,
     open_original,

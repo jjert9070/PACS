@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import OverlayLoadRequest, OverlaySaveRequest
-from firebase_client import Session
-from viewer_overlay_store import load_viewer_overlays, save_viewer_overlays
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.overlay.viewer_overlay_store import load_viewer_overlays, save_viewer_overlays
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

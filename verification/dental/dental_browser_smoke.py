@@ -77,7 +77,7 @@ def serve(dist, fixture, plugins):
                      token_verifier=verify)
     app.mount("/", StaticFiles(directory=dist, html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-    with socket.socket() as listener, patch("api.main.sign_in", return_value=fixture.session):
+    with socket.socket() as listener, patch("api.routers.auth.sign_in", return_value=fixture.session):
         listener.bind(("127.0.0.1", 0))
         thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()

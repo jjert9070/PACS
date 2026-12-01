@@ -5,7 +5,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 from plugins.contracts import ContractError, SpatialFinding, vector3
 from plugins.dental_panorama.auto_arch import extract_arch_from_guide
 from plugins.dental_panorama.cpr import ArchSpec, Panorama, build_panorama

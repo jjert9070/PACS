@@ -18,12 +18,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.config import ApiSettings
-from dental_finding_store import load_findings, save_findings, source_ref
-from dicom_instance_store import list_series_instances
-from firebase_client import Session
-from patient_study_identity import PatientIdentity, StudyIdentity
+from plugins.finding_store import load_findings, save_findings, source_ref
+from src.pacs.domains.dicom.dicom_instance_store import list_series_instances
+from src.pacs.infra.firebase_client import Session
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
 from plugins.manager import PluginManager
-from vtk_handoff import MAX_SERIES_SLICES, load_series_volume_with_meta, slice_to_2d_fallback
+from src.pacs.domains.imaging.vtk_handoff import MAX_SERIES_SLICES, load_series_volume_with_meta, slice_to_2d_fallback
 
 MAX_CACHE_BYTES = 64_000_000
 BUSY_WAIT_SEC = 10.0

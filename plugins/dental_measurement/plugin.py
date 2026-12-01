@@ -4,7 +4,7 @@ import hashlib
 import json
 from typing import Any, Sequence
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 from plugins.contracts import (
     ContractError,
     OrientedBox,
