@@ -29,6 +29,7 @@ vi.mock("../Viewport", () => ({
   ViewportGroup: ({ pane, onFrame, onView }: any) => (
     <section aria-label="시험 뷰포트">
       <p>시험 프레임 {pane.frame + 1}</p>
+      <output aria-label="시험 보기">{JSON.stringify(pane.frames[pane.frame].view)}</output>
       <button
         onClick={() =>
           onView({
@@ -499,4 +500,15 @@ it("maps a dragged source to the target pane and synchronizes only matching sour
     ),
   );
   expect(screen.getAllByText("시험 프레임 2")).toHaveLength(2);
+});
+
+it("keeps the current W/L and rotation when navigating to a new frame and back", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  await user.click(screen.getByRole("button", { name: "시험 보기 변경" }));
+  const before = screen.getByLabelText("시험 보기").textContent;
+  await user.click(screen.getByRole("button", { name: "시험 프레임 2로" }));
+  expect(screen.getByLabelText("시험 보기")).toHaveTextContent(before!);
+  await user.click(screen.getByRole("button", { name: "시험 프레임 1로" }));
+  expect(screen.getByLabelText("시험 보기")).toHaveTextContent(before!);
 });

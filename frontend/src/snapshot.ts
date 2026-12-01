@@ -8,6 +8,54 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Use the DOM's actual font and wrapped line positions when exporting labels. */
+export function drawSnapshotLabel(
+  ctx: CanvasRenderingContext2D,
+  el: HTMLElement,
+  origin: Pick<DOMRect, "left" | "top">,
+) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent) continue;
+    const style = window.getComputedStyle(parent);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    ctx.font = `${style.fontStyle || "normal"} ${style.fontWeight || "normal"} ${style.fontSize} ${style.fontFamily}`;
+    ctx.fillStyle = style.color;
+    const text = node.textContent || "";
+    let line = "",
+      left = 0,
+      top = 0;
+    const flush = () => {
+      if (line.trim()) ctx.fillText(line, left - origin.left, top - origin.top);
+      line = "";
+    };
+    let offset = 0;
+    for (const character of text) {
+      range.setStart(node, offset);
+      offset += character.length;
+      range.setEnd(node, offset);
+      const box = range.getBoundingClientRect();
+      if (!box.width || !box.height || character === "\n") {
+        flush();
+        continue;
+      }
+      if (line && Math.abs(box.top - top) > 0.5) flush();
+      if (!line) {
+        left = box.left;
+        top = box.top;
+      }
+      line += character;
+    }
+    flush();
+  }
+  ctx.restore();
+}
+
 export async function captureElementSnapshot(
   container: HTMLElement | null,
 ): Promise<Blob | null> {
@@ -17,7 +65,10 @@ export async function captureElementSnapshot(
   const height = Math.max(1, Math.round(rect.height));
   const minTargetDim = 1280;
   const adaptiveScale = Math.max(1, minTargetDim / Math.max(width, height));
-  const dpr = Math.max(2, Math.min(4, (window.devicePixelRatio || 1) * adaptiveScale));
+  const dpr = Math.max(
+    2,
+    Math.min(4, (window.devicePixelRatio || 1) * adaptiveScale),
+  );
   const out = document.createElement("canvas");
   out.width = Math.round(width * dpr);
   out.height = Math.round(height * dpr);
@@ -153,31 +204,12 @@ export async function captureElementSnapshot(
   const labels = Array.from(
     container.querySelectorAll<HTMLElement>(".dicom-overlay, .mpr-label"),
   );
-  ctx.font = "12px ui-monospace, SFMono-Regular, Consolas, monospace";
-  ctx.fillStyle = "#e2e8f0";
   ctx.shadowColor = "rgba(0,0,0,0.85)";
   ctx.shadowBlur = 3;
   for (const el of labels) {
     const eRect = el.getBoundingClientRect();
     if (eRect.width <= 0 || eRect.height <= 0) continue;
-    const lines = (el.innerText || "").split("\n").filter(Boolean);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(
-      eRect.left - rect.left,
-      eRect.top - rect.top,
-      eRect.width,
-      eRect.height + 4,
-    );
-    ctx.clip();
-    lines.forEach((line, idx) => {
-      ctx.fillText(
-        line,
-        eRect.left - rect.left + 4,
-        eRect.top - rect.top + 14 + idx * 15,
-      );
-    });
-    ctx.restore();
+    drawSnapshotLabel(ctx, el, rect);
   }
 
   return new Promise<Blob | null>((resolve) =>

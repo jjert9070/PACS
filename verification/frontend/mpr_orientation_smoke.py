@@ -7,23 +7,64 @@ PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python
 from io import BytesIO
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+from pydicom import dcmread
+from pydicom.filewriter import dcmwrite
 
-from tests.dental_fixtures import volume
-import verification.dental.dental_browser_smoke as dental
+from dicom_input import read_dicom
+from dicom_storage_flow import register_dicom_file
+from patient_study_identity import PatientIdentity, StudyIdentity
+from patient_study_store import save_study
 from verification.comparison_fixture import ComparisonFixture
+from verification.frontend.overlay_browser_smoke import serve
+
+STUDY, SERIES = "2.25.830001", "2.25.830002"
+SHAPE, SPACING = (40, 96, 108), 0.6
 
 
-def corner_block(shape, spacing):
-    """One bright block at the patient's right, front and head side of a centred volume."""
-    voxels = np.zeros(shape)
-    voxels[shape[0] * 5 // 8:shape[0] * 7 // 8, shape[1] // 8:shape[1] * 3 // 8, shape[2] // 8:shape[2] * 3 // 8] = 1000.0
-    return volume(shape, (spacing,) * 3, tuple(-(n - 1) / 2 * spacing for n in reversed(shape)), voxels=voxels)
+def register_block(fixture):
+    """One bright block at the patient's right, front and head side of a centred volume. Returns its LPS centre."""
+    voxels = np.full(SHAPE, 1024, np.uint16)
+    block = tuple(slice(*edge) for edge in ((25, 35), (12, 36), (13, 40)))
+    voxels[block] = 2024
+    z, y, x = (-(n - 1) / 2 * SPACING for n in SHAPE)
+    sample = Path(__file__).resolve().parents[2] / "samples/dicom/ct_phantom.dcm"
+    for k in range(SHAPE[0]):
+        ds = dcmread(sample)
+        ds.StudyInstanceUID, ds.SeriesInstanceUID, ds.SOPInstanceUID = STUDY, SERIES, f"2.25.8310{k:03d}"
+        ds.file_meta.MediaStorageSOPInstanceUID = ds.SOPInstanceUID
+        ds.FrameOfReferenceUID, ds.InstanceNumber = "2.25.830003", k + 1
+        ds.Rows, ds.Columns = SHAPE[1:]
+        ds.PixelData = voxels[k].tobytes()
+        ds.PixelSpacing, ds.SliceThickness = [SPACING, SPACING], SPACING
+        ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
+        ds.ImagePositionPatient = [x, y, z + k * SPACING]
+        stream = BytesIO()
+        dcmwrite(stream, ds, enforce_file_format=True)
+        raw = stream.getvalue()
+        item = read_dicom("block.dcm", raw)
+        selected = StudyIdentity(STUDY, PatientIdentity(item.patient_issuer, item.patient_id))
+        if k == 0:
+            save_study("p", fixture.session, selected)
+        assert register_dicom_file("p", fixture.session, fixture.root, selected, SERIES, "block.dcm", raw).completed
+    k, i, j = ((edge.start + edge.stop - 1) / 2 for edge in block)
+    return x + j * SPACING, y + i * SPACING, z + k * SPACING
+
+
+def open_volume(page, url):
+    page.goto(url)
+    page.get_by_role("textbox", name="이메일").fill("owner@example.com")
+    page.get_by_label("비밀번호").fill("synthetic-only")
+    page.get_by_role("button", name="로그인 →").click()
+    page.get_by_role("row", name=re.compile(re.escape(STUDY))).get_by_role("button", name="검사 열기 →").click()
+    expect(page.locator(".dicom-overlay.top-right")).to_contain_text("SHA-256 확인", timeout=30000)
+    page.get_by_role("button", name=re.compile("3D")).first.click()
+    expect(page.locator(".mpr-cell .mpr-label").first).to_contain_text("Sagittal", timeout=60000)
 
 
 def brightest_side(page, pane):
@@ -82,17 +123,14 @@ def block_pixels(page, pane):
 
 def main():
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
-    with TemporaryDirectory() as root, ComparisonFixture(root) as fixture, sync_playwright() as playwright, \
-            patch.object(dental, "jaw", corner_block):
-        block = dental.register_jaw(fixture)
-        k, i, j = (np.array(dental.SHAPE) * (0.75, 0.25, 0.25)).astype(int)
-        target = [float(v) for v in block.affine()[:3] @ [k, i, j, 1]]
+    with TemporaryDirectory() as root, ComparisonFixture(root) as fixture, sync_playwright() as playwright:
+        target = register_block(fixture)
         browser = playwright.chromium.launch(channel=os.environ.get("PACS_E2E_BROWSER_CHANNEL"))
         errors: list[str] = []
-        with dental.serve(dist, fixture, ()) as url:
+        with serve(dist, fixture) as url:
             page = browser.new_context(viewport={"width": 1440, "height": 950}).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
-            dental.open_volume(page, url)
+            open_volume(page, url)
             for pane, value in enumerate(target):
                 page.locator(".mpr-cell").nth(pane).locator("input[type=range]").fill(str(round(value, 1)))
             page.wait_for_timeout(1500)

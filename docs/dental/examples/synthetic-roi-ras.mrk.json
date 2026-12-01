@@ -1,0 +1,13 @@
+{
+  "@schema": "https://raw.githubusercontent.com/Slicer/Slicer/main/Modules/Loadable/Markups/Resources/Schema/markups-schema-v1.0.3.json#",
+  "markups": [{
+    "type": "ROI",
+    "name": "Synthetic RAS example - no patient source",
+    "coordinateSystem": "RAS",
+    "coordinateUnits": "mm",
+    "roiType": "Box",
+    "center": [10, 20, 30],
+    "size": [8, 12, 16],
+    "orientation": [0, -1, 0, 1, 0, 0, 0, 0, 1]
+  }]
+}
