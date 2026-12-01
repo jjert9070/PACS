@@ -241,18 +241,18 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
     @router.post("/dental-panorama/auto-curve")
     def panorama_auto_curve(body: AutoCurveRequest, session: Session = Depends(require_session)) -> dict:
         with guarded("dental-panorama"), one_at_a_time():
-            from plugins.dental_panorama import plugin
+            from plugins.dental_panorama import auto_arch, plugin
 
             volume, z_meta = open_volume(body, session)
             source = describe_source(body, volume, z_meta)
             index = volume.voxels.shape[0] // 2 if body.index is None else body.index
             try:
                 extracted = plugin.auto_curve(volume, index, body.slab_mm, num_points=body.num_points)
-            except plugin.AutoArchUnavailable as error:
+            except auto_arch.AutoArchUnavailable as error:
                 return {
                     "source": source,
                     "status": "unavailable",
-                    "method": plugin.AUTO_ARCH_METHOD,
+                    "method": auto_arch.METHOD_VERSION,
                     "index": index,
                     "control_points": [],
                     "pixel_points": [],
