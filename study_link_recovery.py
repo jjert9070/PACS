@@ -8,8 +8,15 @@ import sqlite3
 from firebase_client import FirebaseRequestError, Session
 from local_storage import LocalStorageError, _user_dir
 from patient_study_identity import _identifier
-from patient_study_store import _collection_for
-from study_image_store import StudyImage, StudyImageConflict, link_original
+from src.pacs.shared.study_image_base import StudyImage, StudyImageConflict
+from storage_query import _collection_for
+
+link_original = None
+
+
+def register_linker(fn) -> None:
+    global link_original
+    link_original = fn
 
 
 @dataclass(frozen=True)

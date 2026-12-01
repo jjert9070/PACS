@@ -52,7 +52,7 @@ from pydicom.uid import (
     SecondaryCaptureImageStorage,
 )
 
-from viewer import MAX_FILE_BYTES, MAX_PIXELS, ViewerInputError, ViewerSource
+from src.pacs.shared.viewer_core import MAX_FILE_BYTES, MAX_PIXELS, ViewerInputError, ViewerSource
 
 DISPLAY_MAPPING_VERSION = "1.1.1"
 # Multi-frame limits (#49 B-D05). One frame is decoded at a time, but the declared size is

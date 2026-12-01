@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 import re
 
-from case_processing import freeze_processing, validate_processing
+from src.pacs.shared.processing_contract import freeze_processing, validate_processing
 from case_records import ProcessingRecord, _processing_json
 from firebase_client import FirebaseRequestError, Session
 from local_storage import open_original, save_original
 from roi import COORDINATE_SYSTEM
-from viewer import ViewerSource
+from src.pacs.shared.viewer_core import ViewerSource
 
 
 MAX_METADATA_BYTES = 60_000

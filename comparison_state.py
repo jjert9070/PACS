@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from case_records import ProcessingRecord
 from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
-from viewer import VIEW_DEFAULTS, ViewTransform, viewport_box
+from src.pacs.shared.viewer_core import VIEW_DEFAULTS, ViewTransform, viewport_box
 
 
 VIEW = {key.removeprefix("viewer_"): value for key, value in VIEW_DEFAULTS.items()}

@@ -8,15 +8,12 @@ from urllib.request import Request
 from case_client import _collection, _request
 from firebase_client import FirebaseRequestError, Session, request_json
 from patient_study_identity import PatientIdentity, StudyIdentity, _identifier, validate_study_patient
+from storage_query import _collection_for, query_page
 
 
 def _key(*parts: str) -> str:
     encoded = json.dumps(parts, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
     return sha256(encoded).hexdigest()
-
-
-def _collection_for(project_id: str, session: Session, kind: str) -> str:
-    return _collection(project_id, session).removesuffix("case_drafts") + kind
 
 
 def _patient_key(patient: PatientIdentity) -> str:

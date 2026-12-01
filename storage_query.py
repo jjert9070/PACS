@@ -7,8 +7,12 @@ import re
 from urllib.parse import quote
 from urllib.request import Request
 
+from case_client import _collection
 from firebase_client import FirebaseRequestError, Session, request_json
-from patient_study_store import _collection_for
+
+
+def _collection_for(project_id: str, session: Session, kind: str) -> str:
+    return _collection(project_id, session).removesuffix("case_drafts") + kind
 
 
 def query_page(project_id: str, session: Session, kind: str, field: str, value: str,

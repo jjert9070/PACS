@@ -2,7 +2,7 @@
 
 import math
 
-from viewer import ViewTransform
+from src.pacs.shared.viewer_core import ViewTransform
 
 
 def _number(value):
