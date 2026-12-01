@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, ApiError, seriesPath } from "../../api";
-import { safeRandomHex32 } from "../../cryptoCompat";
-import type { DicomSource } from "../../types";
+import { ApiClient, ApiError, seriesPath } from "../../shared/api";
+import { safeRandomHex32 } from "../../shared/lib/cryptoCompat";
+import type { DicomSource } from "../../entities";
 import { PanoramaSection } from "./PanoramaSection";
 import {
   assertCurrent,
@@ -12,14 +12,10 @@ import {
   type DentalDraft,
   WrongSource,
   type DentalSource,
+  type Send,
   type StoredFindings,
   type Vec3,
 } from "./dental";
-
-export type Send = <T extends { source?: DentalSource; request_id?: string; series_uid?: string }>(
-  path: string,
-  body?: object,
-) => Promise<T>;
 
 type Analyze = {
   source: DentalSource;

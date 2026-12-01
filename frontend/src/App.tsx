@@ -63,7 +63,7 @@ import {
 } from "./api";
 import { Dialog } from "./Dialog";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { readSource } from "./features/dicom/dicom";
+import { readSource } from "./entities/dicom";
 import {
   acceptReport,
   annotationSignature,
@@ -2378,6 +2378,7 @@ export default function App() {
             setAdminTab(tab);
             setDialog("admin");
           }}
+          reportPreview={<ReportTemplatePreview />}
         />
       ) : (
         <main

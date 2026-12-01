@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ApiClient } from "../../api";
-import type { DicomSource } from "../../types";
+import type { ApiClient } from "../../shared/api";
+import type { DicomSource } from "../../entities";
 import { boxSummary, type DentalDraft, type PluginList, type Vec3 } from "./dental";
 import {
   forgetDentalDraft,

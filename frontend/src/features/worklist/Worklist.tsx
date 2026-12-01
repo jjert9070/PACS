@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { ApiClient, query } from "../../api";
-import type { Study } from "../../types";
-import { Dialog } from "../../Dialog";
-import { ReportTemplatePreview } from "../reports/ReportPanel";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiClient, query } from "../../shared/api";
+import type { Study } from "../../entities/study";
+import { Dialog } from "../../shared/ui";
 
 export function Worklist({
   api,
@@ -10,12 +9,14 @@ export function Worklist({
   onUpload,
   onArchive,
   onAdmin,
+  reportPreview,
 }: {
   api: ApiClient;
   onStudy: (study: Study) => void;
   onUpload: () => void;
   onArchive: () => void;
   onAdmin: (tab: string) => void;
+  reportPreview?: ReactNode;
 }) {
   const [preview, setPreview] = useState(false);
   const [rows, setRows] = useState<Study[]>([]),
@@ -288,7 +289,7 @@ export function Worklist({
           title="검사 선택 전 보고서 미리보기"
           onClose={() => setPreview(false)}
         >
-          <ReportTemplatePreview />
+          {reportPreview}
         </Dialog>
       )}
     </main>

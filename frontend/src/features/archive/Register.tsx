@@ -1,8 +1,8 @@
 import { useState } from "react";
 import dicomParser from "dicom-parser";
-import { ApiClient, assertUpload, seriesPath } from "../../api";
-import { Dialog } from "../../Dialog";
-import type { Study } from "../../types";
+import { ApiClient, assertUpload, seriesPath } from "../../shared/api";
+import { Dialog } from "../../shared/ui";
+import type { Study } from "../../entities";
 
 export function Register({
   api,
