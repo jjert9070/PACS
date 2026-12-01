@@ -15,7 +15,7 @@ import numpy as np
 
 from mpr_volume import Volume
 from plugins.contracts import ContractError, Vector3
-from plugins.dental_panorama.cpr import ArchSpec, MIN_POINT_GAP_MM, _catmull_rom, _crosses_itself
+from plugins.dental_panorama.cpr import ArchSpec, _catmull_rom, _crosses_itself
 
 METHOD_VERSION = "mip_polar_v1"
 MIN_NUM_POINTS = 5
