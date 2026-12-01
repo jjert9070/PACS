@@ -431,6 +431,29 @@ class PanoramaApiTests(PluginApiCase):
                 self.assertEqual(self.code("dental-panorama/reconstruct", {"curve": {**CURVE, **change}}, status=422),
                                  code)
 
+    def test_auto_curve_falls_back_to_manual_on_low_signal_volume(self):
+        answer = self.post("dental-panorama/auto-curve", {"slab_mm": 6.0})
+        self.assertEqual(answer["status"], "unavailable")
+        self.assertEqual(answer["control_points"], [])
+        self.assertEqual(answer["fallback"]["use"], "manual")
+        self.assertEqual(self.code("dental-panorama/auto-curve", {}, self.app(BOTH[:1]), status=404), "plugin_disabled")
+
+    def test_auto_curve_extracts_arch_and_feeds_reconstruct(self):
+        from tests.test_dental_auto_arch import make_arch_volume
+
+        arch_vol, _ = make_arch_volume()
+        with unittest.mock.patch("api.plugins_router.load_series_volume_with_meta",
+                                 return_value=(arch_vol, [], {"z_spacing_verified": True})):
+            answer = self.post("dental-panorama/auto-curve", {"slab_mm": 8.0, "num_points": 9})
+            self.assertEqual(answer["status"], "ok")
+            self.assertIsNone(answer["fallback"])
+            self.assertEqual(len(answer["control_points"]), 9)
+            rebuilt = self.post("dental-panorama/reconstruct", {
+                "curve": {"control_points": answer["control_points"], "above_mm": 6.0, "below_mm": 6.0,
+                          "step_mm": 0.4, "thickness_mm": 4.0, "mode": "mean"},
+            })
+            self.assertGreater(rebuilt["valid_fraction"], 0.5)
+
 
 class StorageApiTests(PluginApiCase):
     def test_save_load_and_stale_version(self):

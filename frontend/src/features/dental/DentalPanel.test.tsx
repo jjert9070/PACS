@@ -348,6 +348,39 @@ it("draws a curve, builds a panorama and moves the MPR to the clicked place", as
   expect(image.querySelectorAll("rect")).toHaveLength(0);
 });
 
+it("extracts an automatic arch curve and falls back to manual editing on failure", async () => {
+  handlers["dental-panorama/guide"] = () => guide;
+  handlers["dental-panorama/auto-curve"] = () => ({
+    status: "unavailable",
+    method: "mip_polar_v1",
+    index: 5,
+    control_points: [],
+    pixel_points: [],
+    metrics: null,
+    fallback: { code: "insufficient_arch", message: "치열 후보 영역을 찾지 못했습니다. 수동으로 점을 찍어 주세요.", use: "manual" },
+  });
+  render(<Host start={draftOf([])} />);
+  await click("축상 영상 열기");
+  const board = await screen.findByLabelText("치열 곡선");
+  await click("자동 곡선 추출");
+  expect(await screen.findByText(/수동으로 점을 찍어 주세요/)).toBeInTheDocument();
+  expect(board.querySelectorAll("circle")).toHaveLength(0);
+
+  handlers["dental-panorama/auto-curve"] = () => ({
+    status: "ok",
+    method: "mip_polar_v1",
+    index: 5,
+    control_points: [[-6, 0, 0], [-3, -3, 0], [0, -4, 0], [3, -3, 0], [6, 0, 0]],
+    pixel_points: [[24, 12], [18, 18], [16, 24], [18, 30], [24, 36]],
+    metrics: { bin_coverage: 1, arch_length_mm: 24, angular_span_deg: 120, foreground_pixels: 400 },
+    fallback: null,
+  });
+  await click("자동 곡선 추출");
+  expect(await screen.findByText(/자동 곡선 후보\(5점\)/)).toBeInTheDocument();
+  expect(board.querySelectorAll("circle")).toHaveLength(5);
+  expect(screen.getByRole("button", { name: "파노라마 만들기" })).toBeEnabled();
+});
+
 it("ignores an earlier click whose answer arrives after a later one", async () => {
   handlers["dental-panorama/guide"] = () => guide;
   handlers["dental-panorama/reconstruct"] = () => ({

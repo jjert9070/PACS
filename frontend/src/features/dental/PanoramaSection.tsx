@@ -6,6 +6,7 @@ import {
   guideToLps,
   lpsToGuide,
   type ArchSpec,
+  type AutoCurveResult,
   type DentalDraft,
   type Guide,
   type LocateResult,
@@ -43,13 +44,34 @@ export function PanoramaSection({
     [result, setResult] = useState<PanoramaResult | null>(null),
     [builtFrom, setBuiltFrom] = useState(""),
     [place, setPlace] = useState<LocateResult | null>(null),
-    [section, setSection] = useState("");
+    [section, setSection] = useState(""),
+    [autoNotice, setAutoNotice] = useState("");
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
 
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
+      setAutoNotice("");
       setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }));
+    });
+  const extractAuto = () =>
+    run("치열 곡선 자동 추출 중", async () => {
+      if (!guide) return;
+      setAutoNotice("");
+      const answer = await send<AutoCurveResult>("dental-panorama/auto-curve", {
+        index: guide.index,
+        slab_mm: slab,
+      });
+      if (answer.status === "unavailable" || answer.control_points.length < 3) {
+        setAutoNotice(
+          answer.fallback?.message ?? "자동 곡선 추출에 실패했습니다. 수동으로 점을 찍어 주세요.",
+        );
+        return;
+      }
+      setPoints(answer.control_points.map((p) => lpsToGuide(guide, p)));
+      setAutoNotice(
+        `자동 곡선 후보(${answer.control_points.length}점)를 추출했습니다. 필요하면 점을 끌어 수동으로 수정하세요.`,
+      );
     });
   const restore = () =>
     run("저장된 곡선 불러오는 중", async () => {
@@ -213,6 +235,9 @@ export function PanoramaSection({
             </svg>
           </div>
           <div className="dental-row">
+            <button type="button" disabled={busy} onClick={() => void extractAuto()}>
+              자동 곡선 추출
+            </button>
             <button
               type="button"
               disabled={busy || !points.length}
@@ -224,6 +249,7 @@ export function PanoramaSection({
               점 모두 지우기
             </button>
           </div>
+          {autoNotice && <p className="hint" role="status">{autoNotice}</p>}
           <div className="dental-row">
             {(
               [

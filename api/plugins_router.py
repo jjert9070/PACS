@@ -50,6 +50,10 @@ class GuideRequest(SourceRequest):
     slab_mm: float = 10.0
 
 
+class AutoCurveRequest(GuideRequest):
+    num_points: int = Field(default=9, ge=5, le=21)
+
+
 class ReconstructRequest(SourceRequest):
     curve: dict[str, Any]
     findings: list[Any] = Field(default_factory=list, max_length=64)
@@ -233,6 +237,29 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
             rows, columns = result["pixels"].shape
             return {"source": describe_source(body, volume, z_meta), "png_b64": png, "width": columns, "height": rows,
                     **{k: v for k, v in result.items() if k not in ("pixels", "derivation")}}
+
+    @router.post("/dental-panorama/auto-curve")
+    def panorama_auto_curve(body: AutoCurveRequest, session: Session = Depends(require_session)) -> dict:
+        with guarded("dental-panorama"), one_at_a_time():
+            from plugins.dental_panorama import plugin
+
+            volume, z_meta = open_volume(body, session)
+            source = describe_source(body, volume, z_meta)
+            index = volume.voxels.shape[0] // 2 if body.index is None else body.index
+            try:
+                extracted = plugin.auto_curve(volume, index, body.slab_mm, num_points=body.num_points)
+            except plugin.AutoArchUnavailable as error:
+                return {
+                    "source": source,
+                    "status": "unavailable",
+                    "method": plugin.AUTO_ARCH_METHOD,
+                    "index": index,
+                    "control_points": [],
+                    "pixel_points": [],
+                    "metrics": None,
+                    "fallback": {"code": error.code, "message": str(error), "use": "manual"},
+                }
+            return {"source": source, "status": "ok", "fallback": None, **extracted}
 
     @router.post("/dental-panorama/reconstruct")
     def reconstruct(body: ReconstructRequest, session: Session = Depends(require_session)) -> dict:
