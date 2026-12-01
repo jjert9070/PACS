@@ -87,9 +87,9 @@ class FastApiBackendTests(unittest.TestCase):
             (
                 "/api/v1/studies/1.2.3/series/1.2.4/instances",
                 {"issuer": "PACS-TEST", "patient_id": "SYNTHETIC"},
-                "api.main.register_dicom_file",
+                "api.routers.dicom.register_dicom_file",
             ),
-            ("/api/v1/dicomweb/studies", {}, "api.main.read_dicom_frame"),
+            ("/api/v1/dicomweb/studies", {}, "api.routers.orthanc.read_dicom_frame"),
         )
         for path, data, operation in uploads:
             with self.subTest(path=path):
