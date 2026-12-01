@@ -303,5 +303,18 @@
     "false_positive": 0
    }
   }
+ },
+ "b_against_c_on_test": {
+  "model_version": "frcnn-r18fpn-scratch-9bbbca1ce379",
+  "min_score": 0.3,
+  "cases": 12,
+  "agree": 12,
+  "boxes_evaluated": 33,
+  "boxes_returned": 33,
+  "largest_center_mm": 2.3840124185880995e-06,
+  "largest_size_mm": 6.103447951488761e-07,
+  "all_real_no_error_range_bound": true,
+  "largest_score_difference": 0.0,
+  "code": "feature/C 1598dfb, local fake storage and login"
  }
 }
