@@ -115,11 +115,40 @@ def mpr_position(page):
             for n in range(3)]
 
 
+def expert_colour(image):
+    red, green, blue = np.array(image.convert("RGB"), int).transpose(2, 0, 1)
+    return (green > 150) & (green - red > 80) & (green - blue > 30)
+
+
 def box_pixels(page):
     """Green pixels (expert box colour) in the 3D pane."""
-    image = np.array(Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot())).convert("RGB"), int)
-    red, green, blue = image.transpose(2, 0, 1)
-    return int(((green > 150) & (green - red > 80) & (green - blue > 30)).sum())
+    return int(expert_colour(Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot()))).sum())
+
+
+def saved_picture(page):
+    """PNG export of the MPR/3D screen: box centre in 3D pane pixels, and how many label text pixels were drawn."""
+    page.wait_for_timeout(800)
+    stage, pane, label = (item.bounding_box() for item in (
+        page.locator(".viewer-stage"), page.locator(".mpr-cell").nth(3).locator("canvas"), page.locator(".mpr-box-label")))
+    with page.expect_download() as got:
+        page.get_by_role("button", name="스냅샷").first.click()
+    image = Image.open(got.value.path())
+    scale = image.width / stage["width"]
+
+    def part(box):
+        x, y = box["x"] - stage["x"], box["y"] - stage["y"]
+        return image.crop([round(v * scale) for v in (x, y, x + box["width"], y + box["height"])])
+
+    rows, cols = np.nonzero(expert_colour(part(pane)))
+    assert len(rows) > 100, "The expert box is missing from the PNG"
+    red, _, blue = np.array(part(label).convert("RGB"), int).transpose(2, 0, 1)
+    return (cols.mean() / scale, rows.mean() / scale), int(((blue > 180) & (blue - red > 60)).sum())
+
+
+def screen_centre(page):
+    pane = Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot()))
+    rows, cols = np.nonzero(expert_colour(pane))
+    return cols.mean(), rows.mean()
 
 
 def use_plugins(page, volume, shots):
@@ -136,7 +165,12 @@ def use_plugins(page, volume, shots):
     expect(card).to_contain_text("축1 5.0 mm · 축2 4.0 mm · 축3 8.0 mm", timeout=30000)
     page.get_by_role("button", name="모의 예측 불러오기").click()
     expect(page.get_by_label("계측 카드 모의값 (모델 결과 아님)")).to_be_visible(timeout=30000)
+    expect(page.locator(".mpr-box-label")).to_have_text("상자: 전문가 ROI 1개 · 모의값 (모델 결과 아님) 1개")
+    centre, text = saved_picture(page)
+    assert math.dist(centre, screen_centre(page)) < 2, (centre, screen_centre(page))
+    assert text > 300, f"The box source is not written in the PNG ({text})"
     page.get_by_label("계측 카드 모의값 (모델 결과 아님)").get_by_role("button", name="목록에서 빼기").click()
+    expect(page.locator(".mpr-box-label")).to_have_text("상자: 전문가 ROI 1개")
     page.wait_for_timeout(800)
     assert box_pixels(page) > 100, "The expert box is hidden in the 3D pane"
     page.reload()

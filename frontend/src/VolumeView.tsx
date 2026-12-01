@@ -73,6 +73,7 @@ export function VolumeView({
   onBackTo2D,
   onError,
   boxes,
+  boxLabel,
   target,
   onPosition,
 }: {
@@ -86,6 +87,7 @@ export function VolumeView({
   onBackTo2D?: () => void;
   onError: (error: Error) => void;
   boxes?: { corners: Vec3[]; color: Vec3 }[];
+  boxLabel?: string;
   target?: { point: Vec3; nonce: number } | null;
   onPosition?: (point: Vec3) => void;
 }) {
@@ -1511,6 +1513,9 @@ export function VolumeView({
                     ? "3D Surface (PolyData)"
                     : `3D Volume (${volumePreset === "ct_bone" ? "CT-Bone" : volumePreset === "ct_soft" ? "CT-Soft" : "Full"})`}
               </span>
+              {i === 3 && !fallback && boxLabel && (
+                <span className="mpr-label mpr-box-label">{boxLabel}</span>
+              )}
               {i < 3 && bundle && bounds && (
                 <input
                   aria-label={`${planeNames[i]} 단면`}

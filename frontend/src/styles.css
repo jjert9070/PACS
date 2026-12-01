@@ -2941,6 +2941,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   max-width: calc(100% - 122px);
 }
 
+.mpr-label.mpr-box-label {
+  top: 34px;
+  white-space: normal;
+}
+
 .notice .badge {
   white-space: nowrap;
   flex-shrink: 0;

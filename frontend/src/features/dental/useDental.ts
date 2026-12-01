@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ApiClient } from "../../api";
 import type { DicomSource } from "../../types";
-import type { DentalDraft, PluginList, Vec3 } from "./dental";
+import { boxSummary, type DentalDraft, type PluginList, type Vec3 } from "./dental";
 import {
   forgetDentalDraft,
   hasDentalDrafts,
@@ -104,6 +104,7 @@ export function useDental(
     storageFailed,
     hasDrafts: () => storageFailed || (!!uid && hasDentalDrafts(uid)),
     boxes,
+    boxLabel: cards ? boxSummary(cards) : "",
     target: available && target?.key === seriesKey ? target : null,
     moveTo,
     position: position?.key === seriesKey ? position.point : null,

@@ -2773,6 +2773,7 @@ export default function App() {
                     onBackTo2D={() => setMode("stack")}
                     onError={fail}
                     boxes={dental.boxes}
+                    boxLabel={dental.boxLabel}
                     target={dental.target}
                     onPosition={dental.onPosition}
                   />

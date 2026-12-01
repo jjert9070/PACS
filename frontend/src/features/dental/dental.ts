@@ -141,6 +141,13 @@ export function assertCurrent(
     throw new WrongSource();
 }
 
+/** Text for the 3D pane, so an exported picture also says what each box is. */
+export function boxSummary(cards: DentalCard[]): string {
+  const count = new Map<string, number>();
+  for (const card of cards) count.set(sourceLabel(card), (count.get(sourceLabel(card)) ?? 0) + 1);
+  return count.size ? `상자: ${[...count].map(([name, n]) => `${name} ${n}개`).join(" · ")}` : "";
+}
+
 export function sourceLabel(card: DentalCard): string {
   if (card.simulated) return "모의값 (모델 결과 아님)";
   return {

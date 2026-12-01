@@ -20,6 +20,7 @@ import {
   guideIndexOf,
   guideToLps,
   lpsToGuide,
+  boxSummary,
   sourceLabel,
   type DentalCard,
   type DentalDraft,
@@ -421,6 +422,15 @@ it("draws twelve box edges and labels mocks before anything else", () => {
     expect(p.filter((v, n) => v !== q[n])).toHaveLength(1);
   }
   expect(sourceLabel(card("x", { source: "ai_prediction" }, true))).toContain("모의값");
+  expect(boxSummary([])).toBe("");
+  expect(
+    boxSummary([
+      card("e", { source: "expert_label" }),
+      card("s", { source: "ai_prediction" }, true),
+      card("f", { source: "expert_label" }),
+      card("a", { source: "ai_prediction" }),
+    ]),
+  ).toBe("상자: 전문가 ROI 2개 · 모의값 (모델 결과 아님) 1개 · AI 예측 1개");
 });
 
 it("asks for plugins only in volume mode and hides everything when they are off", async () => {
@@ -436,6 +446,7 @@ it("asks for plugins only in volume mode and hides everything when they are off"
   expect([hook.result.current.measurement, hook.result.current.panorama]).toEqual([false, true]);
   act(() => hook.result.current.setDraft(draftOf([card("m")])));
   expect(hook.result.current.boxes).toBeUndefined();
+  expect(hook.result.current.boxLabel).toBe("");
   hook.rerender({ uid: "u2", volume: true });
   expect(hook.result.current.available).toBe(false);
   expect(hook.result.current.draft).toBeNull();
