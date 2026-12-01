@@ -1,0 +1,333 @@
+import { useRef, useState, type PointerEvent } from "react";
+import type { Send } from "./DentalPanel";
+import {
+  depthText,
+  guideIndexOf,
+  guideToLps,
+  lpsToGuide,
+  type ArchSpec,
+  type DentalDraft,
+  type Guide,
+  type LocateResult,
+  type PanoramaResult,
+  type Vec3,
+} from "./dental";
+
+type Pixel = [number, number];
+
+export function PanoramaSection({
+  draft,
+  busy,
+  run,
+  send,
+  onArch,
+  onMove,
+  crossSection,
+}: {
+  draft: DentalDraft;
+  busy: boolean;
+  run: (label: string, work: () => Promise<void>) => Promise<void>;
+  send: Send;
+  onArch: (arch: ArchSpec) => void;
+  onMove: (point: Vec3) => void;
+  crossSection: (plane: LocateResult["cross_section"]) => Promise<{ png_b64: string }>;
+}) {
+  const [guide, setGuide] = useState<Guide | null>(null),
+    [slab, setSlab] = useState(10),
+    [points, setPoints] = useState<Pixel[]>([]),
+    [above, setAbove] = useState(20),
+    [below, setBelow] = useState(20),
+    [step, setStep] = useState(0.3),
+    [thickness, setThickness] = useState(8),
+    [mode, setMode] = useState<ArchSpec["mode"]>("mean"),
+    [result, setResult] = useState<PanoramaResult | null>(null),
+    [builtFrom, setBuiltFrom] = useState(""),
+    [place, setPlace] = useState<LocateResult | null>(null),
+    [section, setSection] = useState("");
+  const drag = useRef<number | null>(null);
+  const clicks = useRef(0);
+
+  const loadGuide = (index: number | null, slabMm = slab) =>
+    run("축상 영상 불러오는 중", async () => {
+      setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }));
+    });
+  const restore = () =>
+    run("저장된 곡선 불러오는 중", async () => {
+      const arch = draft.arch;
+      if (!arch) return;
+      let view = await send<Guide>("dental-panorama/guide", { index: null, slab_mm: slab });
+      const index = guideIndexOf(view, arch.control_points[0]);
+      if (index !== view.index)
+        view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab });
+      setGuide(view);
+      setPoints(arch.control_points.map((p) => lpsToGuide(view, p)));
+      setAbove(arch.above_mm);
+      setBelow(arch.below_mm);
+      setStep(arch.step_mm);
+      setThickness(arch.thickness_mm || 8);
+      setMode(arch.mode);
+    });
+  const cardsKey = draft.cards.map((c) => c.finding.finding_id).join();
+  const build = () =>
+    run("파노라마 만드는 중", async () => {
+      if (!guide) return;
+      const curve: ArchSpec = {
+        control_points: points.map(([row, col]) => guideToLps(guide, row, col)),
+        above_mm: above,
+        below_mm: below,
+        step_mm: step,
+        thickness_mm: mode === "single" ? 0 : thickness,
+        mode,
+      };
+      const made = await send<PanoramaResult>("dental-panorama/reconstruct", {
+        curve,
+        findings: draft.cards.map((c) => c.finding),
+      });
+      clicks.current++;
+      setResult(made);
+      setBuiltFrom(cardsKey);
+      setPlace(null);
+      setSection("");
+      onArch({
+        control_points: made.spec.control_points,
+        above_mm: made.spec.above_mm,
+        below_mm: made.spec.below_mm,
+        step_mm: made.spec.step_mm,
+        thickness_mm: made.spec.thickness_mm,
+        mode: made.spec.mode,
+      });
+    });
+  const locate = (row: number, col: number) => {
+    if (!result) return;
+    const click = ++clicks.current;
+    void run("위치 확인 중", async () => {
+      const found = await send<LocateResult>("dental-panorama/locate", {
+        artifact_id: result.artifact_id,
+        row,
+        col,
+      });
+      // A later click or a rebuilt panorama makes this answer stale.
+      if (click !== clicks.current || found.sampling_id !== result.sampling_id) return;
+      setPlace(found);
+      setSection("");
+      onMove(found.point_lps);
+      const image = await crossSection(found.cross_section);
+      if (click === clicks.current) setSection(image.png_b64);
+    });
+  };
+  const toPixel = (e: PointerEvent<SVGSVGElement>, width: number, height: number): Pixel => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const col = ((e.clientX - box.left) / Math.max(1, box.width)) * width - 0.5;
+    const row = ((e.clientY - box.top) / Math.max(1, box.height)) * height - 0.5;
+    return [
+      Math.max(0, Math.min(height - 1, row)),
+      Math.max(0, Math.min(width - 1, col)),
+    ];
+  };
+  return (
+    <>
+      <h3>파노라마 (CPR)</h3>
+      <div className="dental-row">
+        <button type="button" disabled={busy} onClick={() => void loadGuide(guide?.index ?? null)}>
+          축상 영상 열기
+        </button>
+        {draft.arch && (
+          <button type="button" disabled={busy} onClick={() => void restore()}>
+            저장된 곡선 열기
+          </button>
+        )}
+      </div>
+      {guide && (
+        <>
+          <div className="dental-row">
+            <label>
+              단면 {guide.index + 1}/{guide.slice_count}
+              <input
+                key={guide.index}
+                aria-label="축상 단면"
+                type="number"
+                min={1}
+                max={guide.slice_count}
+                defaultValue={guide.index + 1}
+                disabled={busy}
+                onBlur={(e) => {
+                  const index = Math.round(Number(e.target.value)) - 1;
+                  if (Number.isFinite(index) && index !== guide.index) {
+                    setPoints([]);
+                    void loadGuide(index);
+                  }
+                }}
+              />
+            </label>
+            <label>
+              투영 두께 mm
+              <input
+                aria-label="축상 투영 두께"
+                type="number"
+                min={0}
+                max={30}
+                value={slab}
+                onChange={(e) => setSlab(Number(e.target.value))}
+                onBlur={() => void loadGuide(guide.index)}
+              />
+            </label>
+          </div>
+          <p className="hint">
+            치열을 따라 점을 3개 이상 찍으세요. 점은 끌어서 옮길 수 있고, 단면을 바꾸면 점이 지워집니다.
+          </p>
+          <div className="dental-image">
+            <img src={"data:image/png;base64," + guide.png_b64} alt="치열 곡선을 그릴 축상 투영 영상" />
+            <svg
+              aria-label="치열 곡선"
+              viewBox={`-0.5 -0.5 ${guide.width} ${guide.height}`}
+              preserveAspectRatio="none"
+              onPointerDown={(e) => {
+                if (busy || e.button !== 0) return;
+                const at = toPixel(e, guide.width, guide.height);
+                const reach = guide.width / 40;
+                const near = points.findIndex(
+                  ([r, c]) => Math.hypot(r - at[0], c - at[1]) <= reach,
+                );
+                drag.current = near >= 0 ? near : points.length;
+                if (near < 0) setPoints((old) => [...old, at]);
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const n = drag.current;
+                if (n === null) return;
+                const at = toPixel(e, guide.width, guide.height);
+                setPoints((old) => old.map((p, j) => (j === n ? at : p)));
+              }}
+              onPointerUp={() => (drag.current = null)}
+              onPointerCancel={() => (drag.current = null)}
+            >
+              <polyline
+                points={points.map(([r, c]) => `${c},${r}`).join(" ")}
+                fill="none"
+                stroke="#22d3ee"
+                vectorEffect="non-scaling-stroke"
+              />
+              {points.map(([r, c], n) => (
+                <circle key={n} cx={c} cy={r} r={guide.width / 80} fill="#fde047" />
+              ))}
+            </svg>
+          </div>
+          <div className="dental-row">
+            <button
+              type="button"
+              disabled={busy || !points.length}
+              onClick={() => setPoints((old) => old.slice(0, -1))}
+            >
+              마지막 점 취소
+            </button>
+            <button type="button" disabled={busy || !points.length} onClick={() => setPoints([])}>
+              점 모두 지우기
+            </button>
+          </div>
+          <div className="dental-row">
+            {(
+              [
+                ["위 mm", above, setAbove],
+                ["아래 mm", below, setBelow],
+                ["간격 mm", step, setStep],
+                ["두께 mm", thickness, setThickness],
+              ] as const
+            ).map(([label, value, change]) => (
+              <label key={label}>
+                {label}
+                <input
+                  aria-label={label}
+                  type="number"
+                  step="any"
+                  value={value}
+                  disabled={label === "두께 mm" && mode === "single"}
+                  onChange={(e) => change(Number(e.target.value))}
+                />
+              </label>
+            ))}
+            <label>
+              투영
+              <select
+                aria-label="파노라마 투영"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as ArchSpec["mode"])}
+              >
+                <option value="mean">평균</option>
+                <option value="max">최대</option>
+                <option value="single">단일 면</option>
+              </select>
+            </label>
+          </div>
+          <button
+            type="button"
+            disabled={busy || points.length < 3}
+            onClick={() => void build()}
+          >
+            파노라마 만들기
+          </button>
+        </>
+      )}
+      {result && (
+        <>
+          <p className="hint">
+            왼쪽이 환자의 오른쪽입니다. 두께 {result.sampled_thickness_mm.toFixed(1)} mm · 유효 영역{" "}
+            {(result.valid_fraction * 100).toFixed(0)}%
+          </p>
+          {builtFrom !== cardsKey && (
+            <p className="warning" role="status">
+              계측 결과가 바뀌었습니다. 표시를 맞추려면 파노라마를 다시 만드세요.
+            </p>
+          )}
+          <div className="dental-image">
+            <img src={"data:image/png;base64," + result.png_b64} alt="재구성한 파노라마" />
+            <svg
+              aria-label="파노라마 위치 선택"
+              viewBox={`-0.5 -0.5 ${result.width} ${result.height}`}
+              preserveAspectRatio="none"
+              onPointerDown={(e) => {
+                if (e.button === 0) locate(...toPixel(e, result.width, result.height));
+              }}
+            >
+              {builtFrom === cardsKey &&
+                result.overlay.map((mark) =>
+                  mark.visible ? (
+                    <rect
+                      key={mark.finding_id}
+                      data-finding={mark.finding_id}
+                      x={mark.bounds[1]}
+                      y={mark.bounds[0]}
+                      width={mark.bounds[3] - mark.bounds[1]}
+                      height={mark.bounds[2] - mark.bounds[0]}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeDasharray={mark.in_slab ? undefined : "4 3"}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ) : null,
+                )}
+              {place && <circle cx={place.col} cy={place.row} r={result.width / 120} fill="#f43f5e" />}
+            </svg>
+          </div>
+          {result.overlay.some((m) => !m.visible) && (
+            <p className="hint">
+              파노라마에 표시할 수 없는 결과 {result.overlay.filter((m) => !m.visible).length}개가 있습니다.
+            </p>
+          )}
+          {place && (
+            <p role="status">
+              LPS {place.point_lps.map((v) => v.toFixed(1)).join(", ")} mm · 깊이 {depthText(place)}
+              {place.in_slab ? "" : " · 투영 두께 밖"}
+            </p>
+          )}
+          {section && (
+            <img
+              className="dental-section"
+              src={"data:image/png;base64," + section}
+              alt="선택한 위치의 치열 단면"
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}

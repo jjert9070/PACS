@@ -1,0 +1,51 @@
+{
+  "scope": "complete cases of a partial download",
+  "patients_in_dataset": 85,
+  "patients_checked": 68,
+  "counts": {
+    "case_loaded": 68,
+    "label_round_trip_one_box": 91,
+    "no_frame_of_reference_uid": 54,
+    "no_rescale_values": 54,
+    "other_patient_rejected": 87,
+    "over_64M_voxels": 68,
+    "right_handed": 114,
+    "roi_inside": 91,
+    "roi_inside_original": 91,
+    "roi_json_read": 114,
+    "vendor_Kavo": 14,
+    "vendor_Meyer": 54
+  },
+  "largest_error": {
+    "axes_error": 0.0,
+    "half_voxel_origin_mm": 2.22e-16,
+    "lps_vs_ras_copy_mm": 0.0,
+    "measured_vs_json_mm": 0.0,
+    "reader_vs_matrix_mm": 0.0
+  },
+  "roi_edge_mm_min_median_max": [
+    3.032,
+    9.259,
+    19.046
+  ],
+  "roi_tilt_deg_min_median_max": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "label_round_trip_iou_min_median_max": [
+    0.933,
+    0.974,
+    0.999
+  ],
+  "label_round_trip_size_error_mm_min_median_max": [
+    0.0,
+    0.0,
+    0.457
+  ],
+  "not_checked": [
+    "anatomical correctness",
+    "whether every gap is labelled",
+    "parent transforms"
+  ]
+}

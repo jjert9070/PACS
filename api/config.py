@@ -26,6 +26,9 @@ class ApiSettings:
     orthanc_password: str = ""
     admin_uids: tuple[str, ...] = ("owner", "admin")
     admin_emails: tuple[str, ...] = ()
+    plugins: tuple[str, ...] = ()
+    dental_ai_mode: str = "off"
+    dental_prediction_dir: Path | None = None
 
 
 def load_settings() -> ApiSettings:
@@ -63,6 +66,8 @@ def load_settings() -> ApiSettings:
         if raw_admin_emails
         else ()
     )
+    plugins = tuple(item.strip() for item in os.environ.get("PACS_PLUGINS", "").split(",") if item.strip())
+    raw_predictions = os.environ.get("PACS_DENTAL_PREDICTION_DIR", "").strip()
     return ApiSettings(
         firebase_project_id=project_id,
         firebase_api_key=api_key,
@@ -73,4 +78,7 @@ def load_settings() -> ApiSettings:
         orthanc_password=orthanc_pass,
         admin_uids=admin_uids,
         admin_emails=admin_emails,
+        plugins=plugins,
+        dental_ai_mode=os.environ.get("PACS_DENTAL_AI_MODE", "").strip() or "off",
+        dental_prediction_dir=Path(raw_predictions).resolve() if raw_predictions else None,
     )

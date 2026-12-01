@@ -159,17 +159,72 @@ export function obliqueNormalFromDegrees(
   return [Math.sin(rad), 0, Math.cos(rad)];
 }
 
-export function crosshairRatios(
-  bounds: [number, number][],
-  indices: number[],
-): [number, number, number] {
-  return [0, 1, 2].map((axis) => {
-    const [lo, hi] = bounds[axis] ?? [0, 1];
-    const span = hi - lo;
-    if (!Number.isFinite(span) || span <= 0) return 0.5;
-    const raw = (indices[axis] - lo) / span;
-    return Math.max(0.02, Math.min(0.98, raw));
-  }) as [number, number, number];
+type Axis3 = readonly [number, number, number];
+/**
+ * Sagittal, coronal and axial MPR cameras in LPS. `from` is the side the camera stands on and
+ * `edges` are the letters drawn at the top, bottom, left and right of the pane.
+ * Screen right is viewing direction x up, so coronal is seen from the front and axial from the feet
+ * to keep the patient's right on the left of the screen.
+ */
+export const MPR_VIEWS: readonly {
+  from: Axis3;
+  up: Axis3;
+  edges: readonly [string, string, string, string];
+  /** LPS axes of the two crosshair lines, vertical first. Each lies in both crossing slices. */
+  lines: readonly [0 | 1 | 2, 0 | 1 | 2];
+}[] = [
+  { from: [1, 0, 0], up: [0, 0, 1], edges: ["S", "I", "A", "P"], lines: [2, 1] },
+  { from: [0, -1, 0], up: [0, 0, 1], edges: ["S", "I", "R", "L"], lines: [2, 0] },
+  { from: [0, 0, -1], up: [0, -1, 0], edges: ["A", "P", "R", "L"], lines: [1, 0] },
+];
+
+const cross = (a: Axis3, b: Axis3): Axis3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const dot = (a: Axis3, b: Axis3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (a: Axis3): Axis3 => {
+  const n = Math.hypot(...a) || 1;
+  return [a[0] / n, a[1] / n, a[2] / n];
+};
+
+/** View-up of a pane whose image is turned clockwise on screen, the same way in all three panes. */
+export function mprViewUp(pane: number, degrees: number): Axis3 {
+  const { from, up } = MPR_VIEWS[pane];
+  const right = cross([-from[0], -from[1], -from[2]], up);
+  const c = Math.cos((degrees * Math.PI) / 180),
+    s = Math.sin((degrees * Math.PI) / 180);
+  return [0, 1, 2].map((n) => c * up[n] - s * right[n]) as unknown as Axis3;
+}
+
+export type MprCross = { x: number; y: number; vertical: number; horizontal: number };
+/**
+ * Where a parallel camera really shows an LPS point (pixels from the pane's top left) and how many
+ * degrees clockwise each crosshair line is turned. Zoom, pan, pane shape and rotation all count.
+ */
+export function mprCross(
+  pane: number,
+  camera: { focalPoint: Axis3; direction: Axis3; viewUp: Axis3; parallelScale: number },
+  size: { width: number; height: number },
+  point: Axis3,
+): MprCross | null {
+  if (!(size.width > 0 && size.height > 0 && camera.parallelScale > 0)) return null;
+  const direction = unit(camera.direction);
+  const right = unit(cross(direction, camera.viewUp)),
+    up = cross(right, direction);
+  const pixelsPerMm = size.height / (2 * camera.parallelScale);
+  const offset: Axis3 = [0, 1, 2].map((n) => point[n] - camera.focalPoint[n]) as unknown as Axis3;
+  const [v, h] = MPR_VIEWS[pane].lines;
+  // A line has no head or tail, so each angle is kept within a quarter turn of its rest position.
+  const quarter = (degrees: number) => degrees - 180 * Math.round(degrees / 180) + 0;
+  const result = {
+    x: size.width / 2 + dot(offset, right) * pixelsPerMm,
+    y: size.height / 2 - dot(offset, up) * pixelsPerMm,
+    vertical: quarter((Math.atan2(right[v], up[v]) * 180) / Math.PI),
+    horizontal: quarter((Math.atan2(-up[h], right[h]) * 180) / Math.PI),
+  };
+  return Object.values(result).every(Number.isFinite) ? result : null;
 }
 
 // Exact match with Python vtk_handoff.vtk_index_to_world:

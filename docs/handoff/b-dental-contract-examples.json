@@ -1,0 +1,238 @@
+{
+  "note": "SYNTHETIC. No patient data; the AI item is a mock for integration tests, not a model output.",
+  "accepted": [
+    {
+      "finding": {
+        "finding_id": "syn-manual",
+        "series_uid": "2.25.8101",
+        "frame_of_reference_uid": "2.25.8102",
+        "source_snapshot_id": "sha256:13e4232204917ce94a9cd79858f30a22f9d365b7ed2abbf1dd33990de1f4e48d",
+        "center_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "size_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "axes_lps": [
+          [
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "source": "manual",
+        "region": "R04",
+        "model_version": null,
+        "detector_score": null,
+        "schema_version": 1,
+        "coordinate_system": "DICOM_LPS_MM"
+      },
+      "measurement": {
+        "finding_id": "syn-manual",
+        "source": "manual",
+        "axis_lengths_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "volume_mm3": 480.0,
+        "method_version": "box_measure_v1",
+        "error_mm": null,
+        "calibration_version": null,
+        "calibration_samples": null,
+        "reliability": "not_computed"
+      }
+    },
+    {
+      "finding": {
+        "finding_id": "syn-expert",
+        "series_uid": "2.25.8101",
+        "frame_of_reference_uid": "2.25.8102",
+        "source_snapshot_id": "sha256:13e4232204917ce94a9cd79858f30a22f9d365b7ed2abbf1dd33990de1f4e48d",
+        "center_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "size_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "axes_lps": [
+          [
+            0.9130000879626035,
+            0.35223304631497526,
+            -0.205822060197518
+          ],
+          [
+            -0.32546384261116096,
+            0.9330769907404642,
+            0.15310328704341084
+          ],
+          [
+            0.24597586575323946,
+            -0.0727956759319679,
+            0.9665384953702321
+          ]
+        ],
+        "source": "expert_label",
+        "region": "R04",
+        "model_version": null,
+        "detector_score": null,
+        "schema_version": 1,
+        "coordinate_system": "DICOM_LPS_MM"
+      },
+      "measurement": {
+        "finding_id": "syn-expert",
+        "source": "expert_label",
+        "axis_lengths_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "volume_mm3": 480.0,
+        "method_version": "box_measure_v1",
+        "error_mm": null,
+        "calibration_version": null,
+        "calibration_samples": null,
+        "reliability": "not_computed"
+      }
+    },
+    {
+      "finding": {
+        "finding_id": "syn-ai-mock",
+        "series_uid": "2.25.8101",
+        "frame_of_reference_uid": "2.25.8102",
+        "source_snapshot_id": "sha256:13e4232204917ce94a9cd79858f30a22f9d365b7ed2abbf1dd33990de1f4e48d",
+        "center_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "size_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "axes_lps": [
+          [
+            0.9130000879626035,
+            0.35223304631497526,
+            -0.205822060197518
+          ],
+          [
+            -0.32546384261116096,
+            0.9330769907404642,
+            0.15310328704341084
+          ],
+          [
+            0.24597586575323946,
+            -0.0727956759319679,
+            0.9665384953702321
+          ]
+        ],
+        "source": "ai_prediction",
+        "region": null,
+        "model_version": "MOCK-not-a-model",
+        "detector_score": 0.5,
+        "schema_version": 1,
+        "coordinate_system": "DICOM_LPS_MM"
+      },
+      "measurement": {
+        "finding_id": "syn-ai-mock",
+        "source": "ai_prediction",
+        "axis_lengths_mm": [
+          8.0,
+          6.0,
+          10.0
+        ],
+        "volume_mm3": 480.0,
+        "method_version": "box_measure_v1",
+        "error_mm": null,
+        "calibration_version": null,
+        "calibration_samples": null,
+        "reliability": "not_computed"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "changes": {
+        "size_mm": [
+          8,
+          6,
+          0
+        ]
+      },
+      "code": "invalid_value",
+      "message": "size_mm는 모두 양수여야 합니다."
+    },
+    {
+      "changes": {
+        "axes_lps": [
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ]
+      },
+      "code": "invalid_axes",
+      "message": "axes_lps는 서로 직교하는 단위 벡터여야 합니다."
+    },
+    {
+      "changes": {
+        "coordinate_system": "RAS"
+      },
+      "code": "unsupported_coordinates",
+      "message": "좌표계는 DICOM_LPS_MM만 지원합니다."
+    },
+    {
+      "changes": {
+        "source": "expert_label",
+        "detector_score": 0.9
+      },
+      "code": "invalid_source",
+      "message": "AI 예측이 아니면 model_version과 detector_score는 비워야 합니다."
+    },
+    {
+      "changes": {
+        "source": "ai_prediction"
+      },
+      "code": "invalid_value",
+      "message": "model_version은(는) 1~128자 문자열이어야 합니다."
+    },
+    {
+      "changes": {
+        "schema_version": 2
+      },
+      "code": "unsupported_schema",
+      "message": "지원하는 schema_version은 1입니다."
+    }
+  ]
+}

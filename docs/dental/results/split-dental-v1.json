@@ -1,0 +1,641 @@
+{
+ "schema": "dental_split_v1",
+ "seed": "dental-v1",
+ "identical_image_groups": [
+  [
+   "M38",
+   "M61"
+  ]
+ ],
+ "persons": {
+  "train": 50,
+  "validation": 13,
+  "calibration": 9,
+  "test": 12
+ },
+ "by_vendor": {
+  "train": {
+   "Kavo": 8,
+   "Meyer": 37,
+   "Newtom": 5
+  },
+  "validation": {
+   "Kavo": 2,
+   "Meyer": 9,
+   "Newtom": 2
+  },
+  "calibration": {
+   "Kavo": 2,
+   "Meyer": 6,
+   "Newtom": 1
+  },
+  "test": {
+   "Kavo": 2,
+   "Meyer": 9,
+   "Newtom": 1
+  }
+ },
+ "expert_boxes": {
+  "train": 69,
+  "validation": 16,
+  "calibration": 13,
+  "test": 15
+ },
+ "cases": {
+  "K01": {
+   "person": "K01",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 4
+  },
+  "K02": {
+   "person": "K02",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 4
+  },
+  "K03": {
+   "person": "K03",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 3
+  },
+  "K04": {
+   "person": "K04",
+   "vendor": "Kavo",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 3
+  },
+  "K05": {
+   "person": "K05",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K06": {
+   "person": "K06",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 4
+  },
+  "K07": {
+   "person": "K07",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K08": {
+   "person": "K08",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K09": {
+   "person": "K09",
+   "vendor": "Kavo",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K10": {
+   "person": "K10",
+   "vendor": "Kavo",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K11": {
+   "person": "K11",
+   "vendor": "Kavo",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 4
+  },
+  "K12": {
+   "person": "K12",
+   "vendor": "Kavo",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K13": {
+   "person": "K13",
+   "vendor": "Kavo",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "K14": {
+   "person": "K14",
+   "vendor": "Kavo",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 3
+  },
+  "M01": {
+   "person": "M01",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M02": {
+   "person": "M02",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M03": {
+   "person": "M03",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M04": {
+   "person": "M04",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M05": {
+   "person": "M05",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M06": {
+   "person": "M06",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M07": {
+   "person": "M07",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M08": {
+   "person": "M08",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M09": {
+   "person": "M09",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M10": {
+   "person": "M10",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M11": {
+   "person": "M11",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M12": {
+   "person": "M12",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M13": {
+   "person": "M13",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M14": {
+   "person": "M14",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M15": {
+   "person": "M15",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M16": {
+   "person": "M16",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M17": {
+   "person": "M17",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M18": {
+   "person": "M18",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M19": {
+   "person": "M19",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M20": {
+   "person": "M20",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M21": {
+   "person": "M21",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M22": {
+   "person": "M22",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M23": {
+   "person": "M23",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M24": {
+   "person": "M24",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M25": {
+   "person": "M25",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M26": {
+   "person": "M26",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M27": {
+   "person": "M27",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M28": {
+   "person": "M28",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M29": {
+   "person": "M29",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M30": {
+   "person": "M30",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M31": {
+   "person": "M31",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M32": {
+   "person": "M32",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M33": {
+   "person": "M33",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M34": {
+   "person": "M34",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M35": {
+   "person": "M35",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M36": {
+   "person": "M36",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M37": {
+   "person": "M37",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M38": {
+   "person": "M38",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M39": {
+   "person": "M39",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M40": {
+   "person": "M40",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M41": {
+   "person": "M41",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M42": {
+   "person": "M42",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M43": {
+   "person": "M43",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M44": {
+   "person": "M44",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M45": {
+   "person": "M45",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M46": {
+   "person": "M46",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M47": {
+   "person": "M47",
+   "vendor": "Meyer",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M48": {
+   "person": "M48",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M49": {
+   "person": "M49",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M50": {
+   "person": "M50",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M51": {
+   "person": "M51",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M52": {
+   "person": "M52",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M53": {
+   "person": "M53",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M54": {
+   "person": "M54",
+   "vendor": "Meyer",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M55": {
+   "person": "M55",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M56": {
+   "person": "M56",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "M57": {
+   "person": "M57",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M58": {
+   "person": "M58",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M59": {
+   "person": "M59",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 3
+  },
+  "M60": {
+   "person": "M60",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "M61": {
+   "person": "M38",
+   "vendor": "Meyer",
+   "split": "calibration",
+   "used": false,
+   "expert_boxes": 1
+  },
+  "M62": {
+   "person": "M62",
+   "vendor": "Meyer",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N01": {
+   "person": "N01",
+   "vendor": "Newtom",
+   "split": "calibration",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N02": {
+   "person": "N02",
+   "vendor": "Newtom",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N03": {
+   "person": "N03",
+   "vendor": "Newtom",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "N04": {
+   "person": "N04",
+   "vendor": "Newtom",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N05": {
+   "person": "N05",
+   "vendor": "Newtom",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 2
+  },
+  "N06": {
+   "person": "N06",
+   "vendor": "Newtom",
+   "split": "validation",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N07": {
+   "person": "N07",
+   "vendor": "Newtom",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N08": {
+   "person": "N08",
+   "vendor": "Newtom",
+   "split": "train",
+   "used": true,
+   "expert_boxes": 1
+  },
+  "N09": {
+   "person": "N09",
+   "vendor": "Newtom",
+   "split": "test",
+   "used": true,
+   "expert_boxes": 1
+  }
+ }
+}

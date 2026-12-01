@@ -112,6 +112,9 @@ import {
 } from "./Viewport";
 import { useViewerOverlays } from "./features/overlays/useViewerOverlays";
 import { Worklist } from "./features/worklist/Worklist";
+import { DentalPanel } from "./features/dental/DentalPanel";
+import { useDental } from "./features/dental/useDental";
+import { clearDentalDrafts } from "./features/dental/draftStore";
 const VolumeView = lazy(() =>
   import("./VolumeView").then((m) => ({ default: m.VolumeView })),
 );
@@ -269,6 +272,12 @@ export default function App() {
     frame = pane?.frames[pane.frame],
     dirty = panes.some(paneDirty),
     count = layout === "2x2" ? 4 : layout === "1x2" ? 2 : 1;
+  const dental = useDental(
+    api,
+    session?.uid ?? null,
+    pane?.source ?? null,
+    mode === "volume",
+  );
   function fail(error: unknown) {
     if (
       (error as Error).name === "AbortError" ||
@@ -561,9 +570,10 @@ export default function App() {
   }
   function logout() {
     const owner = state.current.session;
-    const hadDrafts = state.current.panes.some(paneDirty);
+    const hadDrafts = state.current.panes.some(paneDirty) || dental.hasDrafts();
+    const dentalSaved = !dental.storageFailed;
     api.setSession(null);
-    const draftsSaved = clearWorkspace();
+    const draftsSaved = clearWorkspace() && dentalSaved;
     state.current.session = null;
     setSession(null);
     setDialog("");
@@ -1786,6 +1796,7 @@ export default function App() {
               className="danger"
               onClick={() => {
                 store.current.clearOwner(__PACS_PROJECT_ID__, logoutDraft.uid);
+                clearDentalDrafts(logoutDraft.uid);
                 setLogoutDraft(null);
               }}
             >
@@ -2761,6 +2772,10 @@ export default function App() {
                     resetNonce={volumeResetNonce}
                     onBackTo2D={() => setMode("stack")}
                     onError={fail}
+                    boxes={dental.boxes}
+                    boxLabel={dental.boxLabel}
+                    target={dental.target}
+                    onPosition={dental.onPosition}
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -3017,8 +3032,9 @@ export default function App() {
                 role="tablist"
                 aria-label="판독 기능"
                 onKeyDown={(e) => {
-                  const order = ["measure", "report", "audit", "processing"] as const;
-                  const idx = order.indexOf(rightTab as (typeof order)[number]);
+                  const order = ["measure", "report", "audit", "processing"];
+                  if (dental.available) order.push("dental");
+                  const idx = order.indexOf(rightTab);
                   if (idx < 0) return;
                   let nextIdx = -1;
                   if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
@@ -3073,8 +3089,37 @@ export default function App() {
                 >
                   검토 / 처리
                 </button>
+                {dental.available && (
+                  <button
+                    role="tab"
+                    tabIndex={rightTab === "dental" ? 0 : -1}
+                    aria-selected={rightTab === "dental"}
+                    className={rightTab === "dental" ? "selected" : ""}
+                    onClick={() => setRightTab("dental")}
+                  >
+                    치과
+                  </button>
+                )}
               </div>
-              {!frame ? (
+              {rightTab === "dental" && dental.available && pane ? (
+                <DentalPanel
+                  key={dental.seriesKey}
+                  source={pane.source}
+                  api={api}
+                  measurement={dental.measurement}
+                  panorama={dental.panorama}
+                  aiMode={dental.aiMode}
+                  draft={dental.draft}
+                  position={dental.position}
+                  onDraft={dental.setDraft}
+                  onMove={dental.moveTo}
+                  savedDraft={dental.savedDraft}
+                  onForget={dental.forgetDraft}
+                  storageFailed={dental.storageFailed}
+                />
+              ) : rightTab === "dental" ? (
+                <p className="empty">MPR/3D 화면에서 사용할 수 있습니다.</p>
+              ) : !frame ? (
                 <p className="empty">영상을 열어 주세요.</p>
               ) : rightTab === "processing" ? (
                 <ProcessingPanel

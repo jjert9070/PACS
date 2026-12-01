@@ -1,0 +1,13 @@
+[project]
+name = "pacs-dental-training"
+version = "0.1.0"
+description = "Separate training environment for #81. The PACS server never installs or imports this."
+requires-python = "==3.12.*"
+dependencies = [
+    "numpy==2.2.6",
+    "torch>=2.6",
+    "torchvision>=0.21",
+]
+
+[tool.uv]
+package = false
