@@ -1,8 +1,8 @@
 # B 실제 자료 검증과 AI 실험 기록 (#81)
 
 교육·연구용이다. 원본 DICOM·ROI·모델 가중치는 Git 밖(`D:/PACS-data`)에 두었고 좌표, UID, 픽셀을 문서에 넣지 않았다.
-자료는 ScienceDB `10.57760/sciencedb.26465` V2(CC BY 4.0)이며 **다운로드 중인 파일에서 온전히 받은 증례만** 썼다.
-각 파일은 ZIP 중앙 디렉터리의 CRC로 확인했다. 전체 ZIP의 MD5는 아직 확인하지 못했다.
+자료는 ScienceDB `10.57760/sciencedb.26465` V2(CC BY 4.0)이다. 학습과 평가에는 공식 사이트에서 **받던 중인 ZIP에서 온전한 증례만** 썼고,
+각 파일은 ZIP 중앙 디렉터리의 CRC로 확인했다. 그 뒤 따로 받은 전체 ZIP의 MD5는 공식 값과 같다. 두 파일의 증례 영상은 1명만 직접 대조했다(같음).
 
 ## 실제 전문가 ROI
 
@@ -39,8 +39,12 @@
 ```bash
 uv run --locked python -m ml_training.split LISTING LABELS docs/dental/results/split-dental-v1.json
 uv run --locked python -m ml_training.export_slices ARCHIVE LISTING LABELS SPLIT PREPARED train validation
-uv run --project ml_training python ml_training/train.py PREPARED OUT --epochs 40
-uv run --locked python -m ml_training.evaluate ARCHIVE LISTING LABELS OUT/detections.json RESULT.json
+uv run --project ml_training python ml_training/train.py PREPARED OUT --epochs 30 --minutes 400 --seed 0
+uv run --locked python -m ml_training.evaluate ARCHIVE LISTING LABELS OUT/detections.json VALIDATION.json --scores 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9
+# 문턱을 정한 뒤 시험 환자는 한 번만
+uv run --locked python -m ml_training.export_slices ARCHIVE LISTING LABELS SPLIT PREPARED test
+uv run --project ml_training python ml_training/detect.py PREPARED OUT TEST.json test
+uv run --locked python -m ml_training.evaluate ARCHIVE LISTING LABELS TEST.json TEST-RESULT.json --scores 0.3
 ```
 
 ## 모델 입출력 명세 (B·C 합의)
@@ -48,6 +52,43 @@ uv run --locked python -m ml_training.evaluate ARCHIVE LISTING LABELS OUT/detect
 - 입력: 2배 블록 평균한 볼륨의 축상 3장(k-1, k, k+1), 1~99.9 백분위 uint8, `axial_mean2_p1_p99.9_u8_v1`.
 - 출력: `[k, row0, col0, row1, col1, score]`. `ml_training/predictions.py`가 LPS로 병합하고 PACS가 연 원본에 묶어 `dental_predictions_v1`로 쓴다.
 - 모델 버전은 가중치 SHA-256 앞 12자를 포함한다. `mock-` 버전은 쓸 수 없다.
+
+## 최종 학습과 평가
+
+[절차](b-ai-protocol.md)를 09:12에 커밋(`588dd0a`)한 뒤 09:36에 학습을 시작했다. 결과 파일은 [ai-baseline-2026-12-01.json](results/ai-baseline-2026-12-01.json).
+
+| 항목 | 값 |
+| --- | --- |
+| 모델 버전 | `frcnn-r18fpn-scratch-9bbbca1ce379` (가중치 SHA-256 앞 12자) |
+| 구조 | torchvision Faster R-CNN, ResNet-18(layer3까지)+FPN 64, GroupNorm, 사전학습 없음 |
+| 설정 | 학습 50명, 라벨 단면 1,297장, 30에폭 12,150스텝, batch 4, 192 crop, AdamW one-cycle 최대 6e-4, seed 0 |
+| 환경 | Python 3.12.14, torch 2.15.0+cpu, torchvision 0.29.2+cpu, 4스레드, 227분(배터리 부족으로 최대 절전에 들어간 약 1시간 포함) |
+| 3D 병합 | 최소 IoU 0.3, 최대 2장 건너뜀, 최소 3장. 결과는 LPS mm 상자 |
+| 문턱 | 검증 F1이 가장 높은 0.3 |
+
+시험 환자는 이 문턱으로 한 번만 평가했다. 검출 기준은 3D IoU 0.25 이상이다.
+
+| 문턱 0.3 | 검증 13명 | 시험 12명 |
+| --- | ---: | ---: |
+| 전문가 상자 중 찾은 수 | 9/16 | 8/15 |
+| 재현율(환자 부트스트랩 95%) | 0.56 (0.35~0.79) | 0.53 (0.25~0.92) |
+| 라벨에 없는 표시 | 21 | 25 |
+| 정밀도 하한 | 0.30 | 0.24 |
+| F1 | 0.39 | 0.33 |
+| 평균 3D IoU(맞은 상자) | 0.40 | 0.40 |
+| 축별 크기 MAE(맞은 상자) | 2.2mm | 2.7mm |
+| 환자당 예측 | 2.3 | 2.8 |
+| Meyer / Kavo / Newtom 찾은 수 | 6/9, 1/4, 2/3 | 7/9, **0/5**, 1/1 |
+
+### 한계
+
+- 시험 환자 12명, 상자 15개라 범위가 매우 넓다. 검증 값은 문턱을 고르는 데 쓴 점수라 좋게 나올 수 있다.
+- **Kavo 시험 상자 5개를 하나도 찾지 못했다.** 장비별 수가 적어 원인은 판단하지 않는다.
+- 라벨이 완전하지 않아 라벨에 없는 표시가 모두 오검출이라고 할 수 없다. 정밀도는 하한이다.
+- 크기 오차는 맞은 상자만의 값이다. 축상 사각형을 쌓아 만든 상자라 기울어진 상자는 표현하지 못한다.
+- 음성 단면은 스캔 양 끝에서만 골랐다. 검출 점수는 보정하지 않았으며 확률이나 계측 오차로 읽지 않는다.
+- 계측 오차 범위(신뢰도)는 **미산출**이다. 보정 환자 9명, 상자 13개로는 근거가 부족하다.
+- 공개 자료 한 종류, seed 하나, 2배 축소 볼륨이다. 다른 자료에서의 성능과 임상 성능은 확인하지 않았다.
 
 ## 화면 확인
 

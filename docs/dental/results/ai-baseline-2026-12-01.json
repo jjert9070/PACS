@@ -1,0 +1,307 @@
+{
+ "protocol": "docs/dental/b-ai-protocol.md at 588dd0a, before training",
+ "model": {
+  "model_version": "frcnn-r18fpn-scratch-9bbbca1ce379",
+  "weights_sha256": "9bbbca1ce37913715b51ff0e489ecae24bf972ec1e08bf6f0945101de3e92962",
+  "architecture": "torchvision FasterRCNN, resnet18 to layer3, FPN 64, GroupNorm",
+  "pretrained": false,
+  "torch": "2.15.0+cpu",
+  "torchvision": "0.29.2+cpu",
+  "python": "3.12.14",
+  "device": "cpu",
+  "threads": 4,
+  "seed": 0,
+  "crop": 192,
+  "batch": 4,
+  "optimizer": "AdamW 3e-4 one-cycle max 6e-4",
+  "epochs_done": 30,
+  "epochs_planned": 30,
+  "stopped_by": "epochs",
+  "steps": 12150,
+  "minutes": 227.0,
+  "loss_per_epoch": [
+   0.3461,
+   0.4651,
+   0.5458,
+   0.5333,
+   0.4886,
+   0.4399,
+   0.4276,
+   0.4239,
+   0.4114,
+   0.395,
+   0.3519,
+   0.3232,
+   0.2973,
+   0.2792,
+   0.2792,
+   0.2647,
+   0.2306,
+   0.2232,
+   0.1937,
+   0.1824,
+   0.1699,
+   0.161,
+   0.1497,
+   0.1429,
+   0.1338,
+   0.1245,
+   0.1179,
+   0.1094,
+   0.1088,
+   0.1103
+  ],
+  "labelled_slices": 1297,
+  "negatives": "scan ends only",
+  "preprocessing": "axial_mean2_p1_p99.9_u8_v1",
+  "detected_splits": [
+   "validation"
+  ],
+  "train_patient_count": 50,
+  "minutes_note": "wall clock, includes about one hour of hibernation on battery"
+ },
+ "min_iou": 0.25,
+ "threshold_chosen_on_validation": 0.3,
+ "precision_is_lower_bound": true,
+ "reliability": "not_computed",
+ "validation": {
+  "patients": 13,
+  "expert_boxes": 16,
+  "by_score": [
+   {
+    "min_score": 0.1,
+    "patients": 13,
+    "true_positive": 10,
+    "false_positive": 43,
+    "false_negative": 6,
+    "precision": 0.189,
+    "recall": 0.625,
+    "f1": 0.29,
+    "mean_iou": 0.433,
+    "size_mae_mm": 2.034,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.421,
+     0.857
+    ],
+    "predictions_per_patient": 4.08
+   },
+   {
+    "min_score": 0.2,
+    "patients": 13,
+    "true_positive": 10,
+    "false_positive": 31,
+    "false_negative": 6,
+    "precision": 0.244,
+    "recall": 0.625,
+    "f1": 0.351,
+    "mean_iou": 0.412,
+    "size_mae_mm": 2.192,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.421,
+     0.857
+    ],
+    "predictions_per_patient": 3.15
+   },
+   {
+    "min_score": 0.3,
+    "patients": 13,
+    "true_positive": 9,
+    "false_positive": 21,
+    "false_negative": 7,
+    "precision": 0.3,
+    "recall": 0.562,
+    "f1": 0.391,
+    "mean_iou": 0.403,
+    "size_mae_mm": 2.168,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.353,
+     0.786
+    ],
+    "predictions_per_patient": 2.31
+   },
+   {
+    "min_score": 0.4,
+    "patients": 13,
+    "true_positive": 8,
+    "false_positive": 20,
+    "false_negative": 8,
+    "precision": 0.286,
+    "recall": 0.5,
+    "f1": 0.364,
+    "mean_iou": 0.42,
+    "size_mae_mm": 2.132,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.294,
+     0.733
+    ],
+    "predictions_per_patient": 2.15
+   },
+   {
+    "min_score": 0.5,
+    "patients": 13,
+    "true_positive": 7,
+    "false_positive": 18,
+    "false_negative": 9,
+    "precision": 0.28,
+    "recall": 0.438,
+    "f1": 0.341,
+    "mean_iou": 0.416,
+    "size_mae_mm": 2.309,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.231,
+     0.647
+    ],
+    "predictions_per_patient": 1.92
+   },
+   {
+    "min_score": 0.6,
+    "patients": 13,
+    "true_positive": 6,
+    "false_positive": 17,
+    "false_negative": 10,
+    "precision": 0.261,
+    "recall": 0.375,
+    "f1": 0.308,
+    "mean_iou": 0.443,
+    "size_mae_mm": 2.141,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.176,
+     0.571
+    ],
+    "predictions_per_patient": 1.77
+   },
+   {
+    "min_score": 0.7,
+    "patients": 13,
+    "true_positive": 6,
+    "false_positive": 14,
+    "false_negative": 10,
+    "precision": 0.3,
+    "recall": 0.375,
+    "f1": 0.333,
+    "mean_iou": 0.432,
+    "size_mae_mm": 2.188,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.176,
+     0.571
+    ],
+    "predictions_per_patient": 1.54
+   },
+   {
+    "min_score": 0.8,
+    "patients": 13,
+    "true_positive": 6,
+    "false_positive": 13,
+    "false_negative": 10,
+    "precision": 0.316,
+    "recall": 0.375,
+    "f1": 0.343,
+    "mean_iou": 0.426,
+    "size_mae_mm": 2.05,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.176,
+     0.571
+    ],
+    "predictions_per_patient": 1.46
+   },
+   {
+    "min_score": 0.9,
+    "patients": 13,
+    "true_positive": 5,
+    "false_positive": 12,
+    "false_negative": 11,
+    "precision": 0.294,
+    "recall": 0.312,
+    "f1": 0.303,
+    "mean_iou": 0.434,
+    "size_mae_mm": 2.042,
+    "axes_not_comparable": 0,
+    "reliability": "not_computed",
+    "recall_95_patient_bootstrap": [
+     0.105,
+     0.571
+    ],
+    "predictions_per_patient": 1.31
+   }
+  ],
+  "by_vendor_at_0.3": {
+   "Kavo": {
+    "patients": 2,
+    "expert_boxes": 4,
+    "found": 1,
+    "false_positive": 1
+   },
+   "Meyer": {
+    "patients": 9,
+    "expert_boxes": 9,
+    "found": 6,
+    "false_positive": 17
+   },
+   "Newtom": {
+    "patients": 2,
+    "expert_boxes": 3,
+    "found": 2,
+    "false_positive": 3
+   }
+  }
+ },
+ "test_evaluated_once": {
+  "patients": 12,
+  "expert_boxes": 15,
+  "at_0.3": {
+   "min_score": 0.3,
+   "patients": 12,
+   "true_positive": 8,
+   "false_positive": 25,
+   "false_negative": 7,
+   "precision": 0.242,
+   "recall": 0.533,
+   "f1": 0.333,
+   "mean_iou": 0.403,
+   "size_mae_mm": 2.665,
+   "axes_not_comparable": 0,
+   "reliability": "not_computed",
+   "recall_95_patient_bootstrap": [
+    0.25,
+    0.917
+   ],
+   "predictions_per_patient": 2.75
+  },
+  "by_vendor_at_0.3": {
+   "Kavo": {
+    "patients": 2,
+    "expert_boxes": 5,
+    "found": 0,
+    "false_positive": 4
+   },
+   "Meyer": {
+    "patients": 9,
+    "expert_boxes": 9,
+    "found": 7,
+    "false_positive": 21
+   },
+   "Newtom": {
+    "patients": 1,
+    "expert_boxes": 1,
+    "found": 1,
+    "false_positive": 0
+   }
+  }
+ }
+}
