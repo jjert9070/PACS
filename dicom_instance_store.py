@@ -12,7 +12,7 @@ from patient_study_identity import PatientIdentity, StudyIdentity, validate_stud
 from patient_study_store import _collection_for, _create, _key, get_study
 from series_store import Series, get_series
 from storage_query import query_page
-from viewer import MAX_FILE_BYTES
+from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 
 
 class DicomInputError(ValueError):

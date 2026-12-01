@@ -16,6 +16,7 @@ import numpy as np
 from mpr_volume import Volume
 from plugins.contracts import ContractError, Vector3
 from plugins.dental_panorama.cpr import ArchSpec, _catmull_rom, _crosses_itself
+from plugins.dental_panorama.guide import guide
 
 METHOD_VERSION = "mip_polar_v1"
 MIN_NUM_POINTS = 5
@@ -296,6 +297,4 @@ def extract_arch_from_guide(guide_data: dict[str, Any], num_points: int = 9) -> 
 
 def extract_arch_curve(volume: Volume, index: Any, slab_mm: Any, num_points: int = 9) -> AutoArchCandidate:
     """Convenience entry point: compute axial slab MIP guide and extract candidate arch curve."""
-    from plugins.dental_panorama.plugin import guide
-
     return extract_arch_from_guide(guide(volume, index, slab_mm), num_points=num_points)

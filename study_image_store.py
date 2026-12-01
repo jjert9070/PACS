@@ -1,55 +1,32 @@
 """Immutable references between a study and development-only local originals."""
 
-from dataclasses import dataclass
 from pathlib import Path
-import re
 
+from case_client import _request
 from firebase_client import FirebaseRequestError, Session
-from storage_query import query_page
 from local_storage import open_original, save_original
 from patient_study_identity import _identifier
-from patient_study_store import _collection_for, _create, _key, get_study
+from patient_study_store import _create, _key, get_study
 from series_store import get_series
-from case_client import _request
-from viewer import ViewerSource
-
-
-class StudyImageConflict(ValueError):
-    """An image ID already refers to another study or original."""
-
-
-class OriginalSavedLinkError(Exception):
-    """The local original exists but the study association was not confirmed."""
-
-    def __init__(self, original_key: str, retry_recorded: bool = False):
-        super().__init__("원본 파일은 저장됐지만 검사 연결을 완료하지 못했습니다.")
-        self.original_key = original_key
-        self.retry_recorded = retry_recorded
-
-
-@dataclass(frozen=True)
-class StudyImage:
-    study_id: str
-    series_id: str
-    image_id: str
-    original_key: str
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "study_id", _identifier(self.study_id, "검사 ID"))
-        object.__setattr__(self, "series_id", _identifier(self.series_id, "시리즈 ID"))
-        object.__setattr__(self, "image_id", _identifier(self.image_id, "영상 ID"))
-        if not isinstance(self.original_key, str) or not re.fullmatch(
-            r"[0-9a-f]{64}\.(png|jpg)", self.original_key
-        ):
-            raise ValueError("원본 파일 식별자가 올바르지 않습니다.")
+from src.pacs.shared.study_image_base import (
+    OriginalSavedLinkError,
+    StudyImage,
+    StudyImageConflict,
+)
+from src.pacs.shared.viewer_core import ViewerSource
+from storage_query import _collection_for, query_page
+from study_link_recovery import register_linker, remember_link, retry_pending_link
 
 
 def _decode(document: dict, collection: str, uid: str) -> StudyImage:
     try:
         fields = document["fields"]
-        image = StudyImage(fields["study_id"]["stringValue"], fields["series_id"]["stringValue"],
-                           fields["image_id"]["stringValue"],
-                           fields["original_key"]["stringValue"])
+        image = StudyImage(
+            fields["study_id"]["stringValue"],
+            fields["series_id"]["stringValue"],
+            fields["image_id"]["stringValue"],
+            fields["original_key"]["stringValue"],
+        )
         if (fields["owner_uid"] != {"stringValue": uid}
                 or fields["study_id"] != {"stringValue": image.study_id}
                 or fields["series_id"] != {"stringValue": image.series_id}
@@ -80,10 +57,15 @@ def link_original(project_id: str, session: Session, root: Path, image: StudyIma
         raise StudyImageConflict("선택한 검사와 시리즈 연결이 일치하지 않습니다.")
     open_original(root, session.uid, image.original_key)
     collection = _collection_for(project_id, session, "study_images")
-    values = {"owner_uid": session.uid, "study_id": image.study_id,
-              "study_key": _key(image.study_id), "series_id": image.series_id,
-              "series_key": _key(image.series_id), "image_id": image.image_id,
-              "original_key": image.original_key}
+    values = {
+        "owner_uid": session.uid,
+        "study_id": image.study_id,
+        "study_key": _key(image.study_id),
+        "series_id": image.series_id,
+        "series_key": _key(image.series_id),
+        "image_id": image.image_id,
+        "original_key": image.original_key,
+    }
     try:
         _create(collection, session, _key(image.image_id), values)
     except FirebaseRequestError as error:
@@ -97,6 +79,9 @@ def link_original(project_id: str, session: Session, root: Path, image: StudyIma
             raise
         if existing != image:
             raise StudyImageConflict("이미 다른 검사 또는 원본에 연결된 영상 ID입니다.") from None
+
+
+register_linker(link_original)
 
 
 def save_and_link_original(
@@ -113,8 +98,6 @@ def save_and_link_original(
     image = StudyImage(study_id, series_id, image_id, original_key)
     retry_recorded = False
     try:
-        from study_link_recovery import remember_link, retry_pending_link
-
         remember_link(root, project_id, session, image)
         retry_recorded = True
         retry_pending_link(root, project_id, session, image_id)

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from viewer import MAX_FILE_BYTES, ViewerSource, load_image
+from src.pacs.shared.viewer_core import MAX_FILE_BYTES, ViewerSource, load_image
 
 
 logger = logging.getLogger(__name__)

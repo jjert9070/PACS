@@ -73,7 +73,7 @@ from review_sources import ReviewSourceError, open_review_context
 from review_store import load_review, save_review
 from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
 from series_store import Series, list_study_series, save_series
-from viewer import MAX_FILE_BYTES
+from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 from vtk_handoff import (
     load_series_volume_with_meta,
     load_series_vtk_bundle,

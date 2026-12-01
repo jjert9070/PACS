@@ -8,7 +8,7 @@ import re
 import tempfile
 
 from local_storage import LocalStorageError, _cleanup_temporary, _sync_original_location, _user_dir
-from viewer import MAX_FILE_BYTES
+from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 
 
 def _file(root: Path, uid: str, key: str) -> Path:

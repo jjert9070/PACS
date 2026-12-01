@@ -30,7 +30,7 @@ from dicom_input import (
     storage_metadata_multiframe,
     to_viewer_source,
 )
-from viewer import ViewerSource
+from src.pacs.shared.viewer_core import ViewerSource
 
 # status values
 REGISTERED = "registered"            # new original saved and linked

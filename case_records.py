@@ -13,7 +13,7 @@ from PIL import Image
 from case_client import _collection, _request, validate_draft
 from firebase_client import FirebaseRequestError, Session
 from local_storage import open_original, save_original
-from viewer import ViewerSource, load_image
+from src.pacs.shared.viewer_core import ViewerSource, load_image
 
 
 logger = logging.getLogger(__name__)

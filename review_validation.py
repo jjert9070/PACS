@@ -6,14 +6,14 @@ import math
 from pathlib import Path
 import re
 
-from case_processing import freeze_processing
+from src.pacs.shared.processing_contract import freeze_processing
 from case_records import _processing_json
 from firebase_client import Session
 from review_sources import open_review_context
 from review_annotations import validate_annotations
 from review_storage import _metadata_copy
 from roi import compare_roi, validate_roi
-from viewer import ViewerSource
+from src.pacs.shared.viewer_core import ViewerSource
 
 
 _FIELDS = {

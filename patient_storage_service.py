@@ -10,7 +10,7 @@ from patient_study_store import get_study, save_patient, save_study
 from series_store import Series, SeriesConflict, get_series, save_series
 from study_image_store import (OriginalSavedLinkError, StudyImage, StudyImageConflict,
                                get_image, save_and_link_original)
-from viewer import ViewerSource
+from src.pacs.shared.viewer_core import ViewerSource, load_image
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,6 @@ def register_sample_original(
         if not isinstance(patient, PatientIdentity) or not isinstance(series, Series):
             raise ValueError("확인된 환자와 검사, 시리즈 정보가 필요합니다.")
         # Validate the file before persisting patient or study records.
-        from viewer import load_image
         from patient_study_identity import _identifier
 
         image_id = _identifier(image_id, "영상 ID")

@@ -18,7 +18,7 @@ from patient_study_identity import PatientIdentity, StudyIdentity, StudyPatientC
 from patient_study_store import _collection_for
 from roi import COORDINATE_SYSTEM
 from study_image_store import StudyImageConflict
-from viewer import ViewerSource
+from src.pacs.shared.viewer_core import ViewerSource
 
 
 class ReviewSourceError(ValueError):
