@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from roi import compare_roi, validate_roi
+from src.pacs.domains.imaging.roi import compare_roi, validate_roi
 from viewer import ViewerSource
 
 PREFIX = "viewer_roi_"

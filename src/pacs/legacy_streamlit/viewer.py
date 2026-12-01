@@ -35,7 +35,7 @@ def load_viewer_source(name: str, data: bytes) -> ViewerSource:
     if Path(name).suffix.lower() != ".dcm":
         return load_image(name, data)
     try:
-        from dicom_input import load_dicom_source
+        from src.pacs.domains.dicom.dicom_input import load_dicom_source
     except ModuleNotFoundError as error:
         if error.name not in {"dicom_input", "pydicom"}:
             raise
@@ -237,7 +237,7 @@ def render_viewer(
         original, processed = st.columns(2)
     active_bounds = roi_bounds if roi_controls is not None else (record.roi if record else None)
     if active_bounds is not None:
-        from roi import validate_roi
+        from src.pacs.domains.imaging.roi import validate_roi
         try:
             active_bounds = validate_roi(active_bounds, source.image.size)
         except (TypeError, ValueError) as error:

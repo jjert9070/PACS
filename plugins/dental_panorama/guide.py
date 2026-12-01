@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 from plugins.contracts import ContractError
 
 MIN_AXIAL_COSINE = 0.9

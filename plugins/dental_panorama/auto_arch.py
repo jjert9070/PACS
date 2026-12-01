@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from mpr_volume import Volume
+from src.pacs.domains.imaging.mpr_volume import Volume
 from plugins.contracts import ContractError, Vector3
 from plugins.dental_panorama.cpr import ArchSpec, _catmull_rom, _crosses_itself
 from plugins.dental_panorama.guide import guide

@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import LoginRequest
-from audit_log import get_user_role
-from firebase_client import Session, sign_in
+from src.pacs.domains.audit.audit_log import get_user_role
+from src.pacs.infra.firebase_client import Session, sign_in
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

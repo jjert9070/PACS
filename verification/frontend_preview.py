@@ -129,7 +129,7 @@ def main():
     # A study with no series, to verify the empty state separately from failures.
     fixture.client.post("/api/v1/studies", headers=fixture.auth, json={"study_id": "2.25.9999", "issuer": str(base.IssuerOfPatientID), "patient_id": str(base.PatientID)})
     try:
-        with patch("api.main.sign_in", side_effect=login), \
+        with patch("api.routers.auth.sign_in", side_effect=login), \
              patch("patient_study_store.request_json", side_effect=list_request), \
              patch("storage_query.request_json", side_effect=list_request), \
              patch("report_store.request_json", side_effect=list_request), \

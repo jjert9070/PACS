@@ -2,9 +2,9 @@
 
 import streamlit as st
 
-from comparison_state import accept_load, accept_save, dirty, freeze_request
-from firebase_client import FirebaseRequestError
-from local_storage import storage_root
+from src.pacs.domains.study.comparison_state import accept_load, accept_save, dirty, freeze_request
+from src.pacs.infra.firebase_client import FirebaseRequestError
+from src.pacs.infra.local_storage import storage_root
 
 MESSAGES = {
     "permission_denied": "접근 권한이 거절됐습니다. 프로젝트와 C의 보안 규칙을 확인하세요.",
@@ -24,7 +24,7 @@ MESSAGES = {
 
 def get_review_api():
     try:
-        import review_store
+        import src.pacs.domains.review.review_store as review_store
         return review_store
     except ModuleNotFoundError as error:
         if error.name != "review_store":
@@ -179,7 +179,7 @@ def render_review_history(pane_id, pane, project_id, session):
         operation = st.text_input("재시작 전에 보관한 작업 ID", key=retry_key).strip()
         if st.button("디스크의 원래 작업 재시도", key="cmp_restart_retry", disabled=api is None or not operation):
             try:
-                from review_pending import get_pending_review
+                from src.pacs.domains.review.review_pending import get_pending_review
                 pending = get_pending_review(storage_root(), project_id, session, operation)
                 if pending.snapshot["source_ref"] != pane["ref"]:
                     raise ValueError("현재 선택 원본과 복구할 작업의 원본이 다릅니다.")

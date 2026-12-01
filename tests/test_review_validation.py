@@ -121,7 +121,7 @@ class ReviewDraftTests(unittest.TestCase):
         import sys
         from unittest.mock import patch
 
-        with patch.dict(sys.modules, {"measurement_tools": None}):
+        with patch.dict(sys.modules, {"measurement_tools": None, "src.pacs.domains.imaging.measurement_tools": None}):
             with self.assertRaisesRegex(ValueError, "B 측정"):
                 self.prepare(dict(self.draft, annotations=[{"annotation_id": "b" * 32}]))
 

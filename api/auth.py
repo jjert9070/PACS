@@ -12,7 +12,7 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request
 
-from firebase_client import FirebaseRequestError, Session, request_json
+from src.pacs.infra.firebase_client import FirebaseRequestError, Session, request_json
 
 
 def verify_firebase_id_token(api_key: str, id_token: str) -> Session:

@@ -6,12 +6,12 @@ from typing import TypedDict
 
 import streamlit as st
 
-from case_records import (
+from src.pacs.domains.study.case_records import (
     CaseConflict, CaseRecord, ProcessingRecord, get_case, list_cases, list_versions,
     reopen_case_processing, save_case,
 )
-from firebase_client import FirebaseRequestError, Session
-from local_storage import storage_root
+from src.pacs.infra.firebase_client import FirebaseRequestError, Session
+from src.pacs.infra.local_storage import storage_root
 from viewer import ViewerSource, reset_view
 from case_processing import freeze_processing, validate_processing
 

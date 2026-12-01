@@ -6,7 +6,7 @@ Extracted from `study_image_store.py` to break the `study_image_store <-> study_
 from dataclasses import dataclass
 import re
 
-from patient_study_identity import _identifier
+from src.pacs.shared.patient_study_identity import _identifier
 
 
 class StudyImageConflict(ValueError):

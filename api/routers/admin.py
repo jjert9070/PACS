@@ -10,11 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import HoldResolveRequest, HoldRetryRequest, RoleChangeRequest
-from audit_log import VALID_ROLES, change_user_role, get_user_role, list_role_assignments, query_audit_events
-from dicom_storage_flow import list_pending, retry_pending
-from firebase_client import Session
-from hold_resolution import list_hold_resolutions, resolve_held_dicom
-from patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.domains.audit.audit_log import VALID_ROLES, change_user_role, get_user_role, list_role_assignments, query_audit_events
+from src.pacs.domains.dicom.dicom_storage_flow import list_pending, retry_pending
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.report.hold_resolution import list_hold_resolutions, resolve_held_dicom
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

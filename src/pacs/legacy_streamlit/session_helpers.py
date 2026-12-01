@@ -9,7 +9,7 @@ from typing import Callable
 
 import streamlit as st
 
-from firebase_client import FirebaseRequestError
+from src.pacs.infra.firebase_client import FirebaseRequestError
 
 log = logging.getLogger(__name__)
 

@@ -1,30 +1,7 @@
-"""Loaded-study filters, keeping unknown metadata separate from failed queries."""
+"""Root compatibility shim for `study_filters`; canonical module is `src.pacs.domains.study.study_filters`."""
 
-from datetime import date
+import sys
 
+from src.pacs.domains.study import study_filters as _impl
 
-def valid_date(value):
-    if not value:
-        return ""
-    parsed = date.fromisoformat(value)
-    if parsed.isoformat() != value:
-        raise ValueError("날짜는 YYYY-MM-DD 형식으로 입력하세요.")
-    return value
-
-
-def matches(summary, start="", end="", modality="", include_unknown=True):
-    active = bool(start or end or modality or not include_unknown)
-    if not active:
-        return True
-    if summary is None or summary.get("error"):
-        return False
-    acquired = summary["acquired_on"]
-    if not acquired:
-        if not include_unknown:
-            return False
-    elif (start and acquired < start) or (end and acquired > end):
-        return False
-    query = modality.strip().casefold()
-    if query and not any(query in item.casefold() for item in summary["modalities"]):
-        return False
-    return True
+sys.modules[__name__] = _impl

@@ -17,16 +17,16 @@ from api.schemas import (
     RoiEvaluateRequest,
     VtkBundleRequest,
 )
-from dicom_input import read_dicom_frame
-from firebase_client import Session
-from line_profile import line_profile
-from measurement_tools import calibration_from_metadata, measure_annotation
-from mpr_volume import maximum_intensity_projection, oblique_slice, orthogonal_slice
-from patient_study_identity import PatientIdentity, StudyIdentity
-from processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
-from review_sources import open_review_context
-from roi import COORDINATE_SYSTEM, compare_roi, validate_roi
-from vtk_handoff import load_series_volume_with_meta, load_series_vtk_bundle, slice_to_2d_fallback
+from src.pacs.domains.dicom.dicom_input import read_dicom_frame
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.imaging.line_profile import line_profile
+from src.pacs.domains.imaging.measurement_tools import calibration_from_metadata, measure_annotation
+from src.pacs.domains.imaging.mpr_volume import maximum_intensity_projection, oblique_slice, orthogonal_slice
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.domains.imaging.processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
+from src.pacs.domains.review.review_sources import open_review_context
+from src.pacs.domains.imaging.roi import COORDINATE_SYSTEM, compare_roi, validate_roi
+from src.pacs.domains.imaging.vtk_handoff import load_series_volume_with_meta, load_series_vtk_bundle, slice_to_2d_fallback
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:

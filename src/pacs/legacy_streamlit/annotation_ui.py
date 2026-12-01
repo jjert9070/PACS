@@ -9,8 +9,8 @@ from PIL import ImageDraw
 import streamlit as st
 import streamlit.components.v1 as components
 
-from comparison_state import set_roi, transform
-from view_coordinates import gesture_geometry
+from src.pacs.domains.study.comparison_state import set_roi, transform
+from src.pacs.shared.view_coordinates import gesture_geometry
 from viewer import adjust_display_tone
 
 _canvas = components.declare_component("pacs_annotation_canvas", path=str(Path(__file__).parent / "annotation_component"))
@@ -18,7 +18,7 @@ _canvas = components.declare_component("pacs_annotation_canvas", path=str(Path(_
 
 def get_measurement_api():
     try:
-        import measurement_tools
+        import src.pacs.domains.imaging.measurement_tools as measurement_tools
         return measurement_tools
     except ModuleNotFoundError as error:
         if error.name != "measurement_tools":

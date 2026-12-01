@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import streamlit as st
 
-from case_client import MAX_NOTE, MAX_TITLE, list_drafts, save_draft, validate_draft
-from firebase_client import FirebaseRequestError, Session
+from src.pacs.infra.case_client import MAX_NOTE, MAX_TITLE, list_drafts, save_draft, validate_draft
+from src.pacs.infra.firebase_client import FirebaseRequestError, Session
 from src.pacs.legacy_streamlit.session_helpers import register_clear_hook
 
 

@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 
-from mpr_volume import Volume, _trilinear   # same checked trilinear sampling as oblique_slice
+from src.pacs.domains.imaging.mpr_volume import Volume, _trilinear   # same checked trilinear sampling as oblique_slice
 from plugins.contracts import ContractError, Vector3, vector3, volume_snapshot_id
 
 METHOD_VERSION = "cpr_v1"

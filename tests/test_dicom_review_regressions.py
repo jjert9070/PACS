@@ -29,7 +29,9 @@ class ReaderReviewRegressions(unittest.TestCase):
         # C owns these two value types; this B-only check supplies just that boundary.
         patient_type, metadata_type = Mock(), Mock()
         modules = {"patient_study_identity": SimpleNamespace(PatientIdentity=patient_type),
-                   "dicom_instance_store": SimpleNamespace(DicomMetadata=metadata_type)}
+                   "src.pacs.shared.patient_study_identity": SimpleNamespace(PatientIdentity=patient_type),
+                   "dicom_instance_store": SimpleNamespace(DicomMetadata=metadata_type),
+                   "src.pacs.domains.dicom.dicom_instance_store": SimpleNamespace(DicomMetadata=metadata_type)}
         data = sample("ct_phantom.dcm")
         expected = read_dicom("ct.dcm", data)
         with patch.dict("sys.modules", modules):

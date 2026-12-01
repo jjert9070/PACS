@@ -8,18 +8,18 @@ from typing import Callable
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 
-from anonymize_export import export_anonymized_dicom
+from src.pacs.domains.dicom.anonymize_export import export_anonymized_dicom
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import AnonymizeExportRequest
-from dicom_input import storage_metadata_multiframe
-from dicom_instance_store import list_series_instances, open_dicom_original
-from dicom_storage_flow import open_dicom_display, register_dicom_file
-from dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
-from firebase_client import Session
-from measurement_tools import calibration_from_metadata
-from patient_study_identity import PatientIdentity, StudyIdentity
-from roi import COORDINATE_SYSTEM
+from src.pacs.domains.dicom.dicom_input import storage_metadata_multiframe
+from src.pacs.domains.dicom.dicom_instance_store import list_series_instances, open_dicom_original
+from src.pacs.domains.dicom.dicom_storage_flow import open_dicom_display, register_dicom_file
+from src.pacs.domains.dicom.dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
+from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.imaging.measurement_tools import calibration_from_metadata
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.domains.imaging.roi import COORDINATE_SYSTEM
 from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 
 

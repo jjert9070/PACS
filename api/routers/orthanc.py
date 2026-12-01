@@ -9,11 +9,11 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 
 from api.config import ApiSettings
 from api.deps import http_from_error
-from dicom_input import read_dicom_frame
-from dicom_storage_flow import register_dicom_file
-from dicomweb_client import DicomWebClient
-from firebase_client import Session
-from patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.domains.dicom.dicom_input import read_dicom_frame
+from src.pacs.domains.dicom.dicom_storage_flow import register_dicom_file
+from src.pacs.infra.dicomweb_client import DicomWebClient
+from src.pacs.infra.firebase_client import Session
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
 from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 
 

@@ -2,7 +2,7 @@ import os
 
 import streamlit as st
 
-from firebase_client import FirebaseRequestError, check_firestore, sign_in
+from src.pacs.infra.firebase_client import FirebaseRequestError, check_firestore, sign_in
 from viewer import clear_viewer, render_viewer
 from case_ui import clear_cases, render_cases
 from local_storage_ui import render_local_storage
