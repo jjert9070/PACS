@@ -156,6 +156,17 @@ class ScoreTests(unittest.TestCase):
         empty = summarize([score_case([], [])])
         self.assertEqual([empty[k] for k in ("precision", "recall", "f1", "mean_iou", "size_mae_mm")], [None] * 5)
 
+    def test_threshold_choice_prefers_f1_then_the_higher_threshold(self):
+        from ml_training.evaluate import choose, interval
+
+        rows = [{"min_score": 0.1, "f1": 0.4}, {"min_score": 0.3, "f1": 0.5}, {"min_score": 0.5, "f1": 0.5},
+                {"min_score": 0.9, "f1": None}]
+        self.assertEqual(choose(rows), 0.5)
+        self.assertIsNone(choose(rows[3:]))
+        low, high = interval([(1, 2), (0, 1), (2, 2), (1, 1)])
+        self.assertTrue(0 <= low <= 4 / 6 <= high <= 1)
+        self.assertIsNone(interval([(1, 1)]))
+
     def test_tilted_match_counts_but_its_lengths_are_not_compared(self):
         cube = OrientedBox((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), fx.IDENTITY)
         turned = OrientedBox((0.0, 0.0, 0.0), (4.0, 4.0, 4.0), fx.rotation((0, 0, 1), 45))
