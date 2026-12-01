@@ -1,9 +1,9 @@
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ApiClient } from "../api";
-import { newFrame } from "../model";
-import type { Pane, SourceRef } from "../types";
-import { Viewport } from "../Viewport";
+import { ApiClient } from "../shared/api";
+import { newFrame } from "../entities/report";
+import type { Pane, SourceRef } from "../entities";
+import { Viewport } from "../features/viewer-2d/Viewport";
 
 const gpu = vi.hoisted(() => ({
   render: vi.fn(),

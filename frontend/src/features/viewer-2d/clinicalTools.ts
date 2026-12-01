@@ -1,7 +1,7 @@
-import { download } from "./download";
+import { download } from "../../shared/lib/download";
 import dicomParser from "dicom-parser";
-import type { Pane } from "./types";
-import { formatDrawingLabel, formatMeasurement } from "./model";
+import type { Pane } from "../../entities";
+import { formatDrawingLabel, formatMeasurement } from "../../entities/report";
 
 export type DicomTagEntry = {
   tag: string;

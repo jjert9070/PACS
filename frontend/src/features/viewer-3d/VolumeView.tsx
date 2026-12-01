@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, ApiError, collectPages, query, seriesPath } from "./api";
+import { ApiClient, collectPages, query, seriesPath } from "../../shared/api";
+import { boxLines, type Vec3 } from "../../shared/lib/geometry3d";
 import {
   MPR_VIEWS,
   mprCross,
@@ -12,13 +13,19 @@ import {
   volumePresetTransfer,
   type VolumePreset,
 } from "./volume";
-import { captureElementSnapshot } from "./snapshot";
 import {
+  CROSS_REACH,
+  loadVtk as vtk,
+  planeNames,
+  volumeErrorMessage,
+} from "./volumeHelpers";
+import {
+  captureElementSnapshot,
   COLOR_LUT_PRESETS,
   computeThickSlabImage,
   pointInPolygon2D,
   type SlabMode,
-} from "./pacsAdvanced";
+} from "../../entities/measurement";
 import type {
   ColorLut,
   DicomSource,
@@ -27,41 +34,7 @@ import type {
   Point,
   Tool,
   VtkBundle,
-} from "./types";
-import { boxLines, type Vec3 } from "./features/dental/dental";
-
-async function vtk() {
-  await Promise.all([
-    import("@kitware/vtk.js/Rendering/Profiles/Geometry"),
-    import("@kitware/vtk.js/Rendering/Profiles/Volume"),
-  ]);
-  const modules = await Promise.all([
-    import("@kitware/vtk.js/Rendering/Misc/GenericRenderWindow"),
-    import("@kitware/vtk.js/Common/DataModel/ImageData"),
-    import("@kitware/vtk.js/Common/Core/DataArray"),
-    import("@kitware/vtk.js/Rendering/Core/ImageMapper"),
-    import("@kitware/vtk.js/Rendering/Core/ImageSlice"),
-    import("@kitware/vtk.js/Rendering/Core/VolumeMapper"),
-    import("@kitware/vtk.js/Rendering/Core/Volume"),
-    import("@kitware/vtk.js/Rendering/Core/ColorTransferFunction"),
-    import("@kitware/vtk.js/Common/DataModel/PiecewiseFunction"),
-    import("@kitware/vtk.js/Common/DataModel/PolyData"),
-    import("@kitware/vtk.js/Common/DataModel/Plane"),
-    import("@kitware/vtk.js/Rendering/Core/Mapper"),
-    import("@kitware/vtk.js/Rendering/Core/Actor"),
-    import("@kitware/vtk.js/Rendering/Core/Renderer"),
-  ]);
-  return modules.map((m) => m.default) as any[];
-}
-/** Lines run this far past the pane (see .mpr-crosshair-v/h) so a turned line still crosses all of it. */
-const CROSS_REACH = 2000;
-const planeNames = ["Sagittal · LPS X", "Coronal · LPS Y", "Axial · LPS Z"];
-
-function volumeErrorMessage(error: Error) {
-  if (error instanceof ApiError && error.status === 422 && typeof error.payload === "string")
-    return error.payload;
-  return error.message;
-}
+} from "../../entities";
 export function VolumeView({
   source,
   api,

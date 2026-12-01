@@ -1,4 +1,4 @@
-import type { FrameDraft, Pane } from "./types";
+import type { FrameDraft, Pane } from "../../entities";
 
 /** Navigate a stack without treating unrelated source indexes as registered positions. */
 export function navigateFrames(

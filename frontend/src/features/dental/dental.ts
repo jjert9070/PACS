@@ -1,6 +1,6 @@
 import { ApiError } from "../../shared/api";
-
-export type Vec3 = [number, number, number];
+import type { Vec3 } from "../../shared/lib/geometry3d";
+export { BOX_EDGES, boxLines, type Vec3 } from "../../shared/lib/geometry3d";
 export type PluginStatus = {
   id: string;
   enabled: boolean;
@@ -182,23 +182,6 @@ export function errorText(error: unknown): string {
     if (typeof error.payload === "string") return error.payload;
   }
   return error instanceof Error ? error.message : "요청에 실패했습니다.";
-}
-
-/** Corners come in (±,±,±) binary order, so an edge joins two indices that differ in one bit. */
-export const BOX_EDGES: [number, number][] = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((a) =>
-  [1, 2, 4].filter((bit) => !(a & bit)).map((bit): [number, number] => [a, a | bit]),
-);
-
-export function boxLines(boxes: Vec3[][]): {
-  points: Float32Array;
-  lines: Uint32Array;
-} {
-  return {
-    points: new Float32Array(boxes.flat(2)),
-    lines: new Uint32Array(
-      boxes.flatMap((_, n) => BOX_EDGES.flatMap(([a, b]) => [2, n * 8 + a, n * 8 + b])),
-    ),
-  };
 }
 
 /** Box axes turned about the patient's head-foot axis. */

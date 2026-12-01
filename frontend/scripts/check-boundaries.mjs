@@ -1,11 +1,15 @@
 /**
- * Unidirectional TypeScript architectural boundary checker (PR 4).
+ * Unidirectional TypeScript architectural boundary checker (PR 4 + PR 5).
  *
- * Enforces:
- *   shared   -> shared only
- *   entities -> shared, entities
- *   features/<name> -> shared, entities, features/<name> only (no cross-feature or root imports)
- *   Zero circular dependencies across shared/, entities/, and features/.
+ * Enforces the full 6-layer FSD hierarchy:
+ *   shared          -> shared only
+ *   entities        -> shared, entities
+ *   features/<name> -> shared, entities, features/<name> only (no cross-feature)
+ *   widgets/<name>  -> shared, entities, features, widgets/<name> only (no cross-widget)
+ *   pages/<name>    -> shared, entities, features, widgets, pages/<name> only (no cross-page)
+ *   app             -> shared, entities, features, widgets, pages, app
+ *   root src/       -> only main.tsx allowed (no loose domain/UI files at root)
+ *   Zero circular dependencies across all layered modules.
  */
 
 import fs from "node:fs";
@@ -15,12 +19,26 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(__dirname, "..", "src");
 
-const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?[\s\S]*?\sfrom\s+["'](\.[^"']+)["']/g;
+const IMPORT_RE =
+  /(?:import|export)\s+(?:type\s+)?[\s\S]*?\sfrom\s+["'](\.[^"']+)["']/g;
+const DYNAMIC_IMPORT_RE = /import\(\s*["'](\.[^"']+)["']\s*\)/g;
+
+const LAYER_RANK = {
+  shared: 0,
+  entities: 1,
+  features: 2,
+  widgets: 3,
+  pages: 4,
+  app: 5,
+};
+
+const ALLOWED_ROOT_FILES = new Set(["main.tsx"]);
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (entry.name === "test") continue;
       walk(full, out);
     } else if (
       (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) &&
@@ -53,11 +71,9 @@ function resolveImport(fromFile, spec) {
 function classify(relPath) {
   const parts = relPath.split("/");
   if (parts.length === 1) return { layer: "root", slice: null };
-  if (parts[0] === "shared") return { layer: "shared", slice: parts[1] ?? null };
-  if (parts[0] === "entities") return { layer: "entities", slice: parts[1] ?? null };
-  if (parts[0] === "features") return { layer: "features", slice: parts[1] ?? null };
-  if (parts[0] === "pages") return { layer: "pages", slice: parts[1] ?? null };
-  if (parts[0] === "app") return { layer: "app", slice: null };
+  if (parts[0] in LAYER_RANK) {
+    return { layer: parts[0], slice: parts[1] ?? null };
+  }
   return { layer: "other", slice: null };
 }
 
@@ -68,39 +84,52 @@ const violations = [];
 for (const file of files) {
   const rel = path.relative(SRC_ROOT, file).split(path.sep).join("/");
   const srcInfo = classify(rel);
+
+  if (srcInfo.layer === "root" && !ALLOWED_ROOT_FILES.has(rel)) {
+    violations.push(`[loose root file] ${rel} (move into shared/entities/features/widgets/pages/app)`);
+  }
+
   const text = fs.readFileSync(file, "utf8");
   const edges = new Set();
+  const specs = [
+    ...[...text.matchAll(IMPORT_RE)].map((m) => m[1]),
+    ...[...text.matchAll(DYNAMIC_IMPORT_RE)].map((m) => m[1]),
+  ];
 
-  for (const match of text.matchAll(IMPORT_RE)) {
-    const target = resolveImport(file, match[1]);
+  for (const spec of specs) {
+    const target = resolveImport(file, spec);
     if (!target || target === rel) continue;
     edges.add(target);
     const dstInfo = classify(target);
 
-    if (srcInfo.layer === "shared" && dstInfo.layer !== "shared") {
-      violations.push(`[shared boundary] ${rel} -> ${target}`);
+    if (!(srcInfo.layer in LAYER_RANK)) continue;
+
+    if (!(dstInfo.layer in LAYER_RANK)) {
+      violations.push(`[${srcInfo.layer} -> ${dstInfo.layer}] ${rel} -> ${target}`);
+      continue;
+    }
+
+    const srcRank = LAYER_RANK[srcInfo.layer];
+    const dstRank = LAYER_RANK[dstInfo.layer];
+
+    if (dstRank > srcRank) {
+      violations.push(`[upward import] ${rel} (${srcInfo.layer}) -> ${target} (${dstInfo.layer})`);
     } else if (
-      srcInfo.layer === "entities" &&
-      dstInfo.layer !== "shared" &&
-      dstInfo.layer !== "entities"
+      dstRank === srcRank &&
+      (srcInfo.layer === "features" ||
+        srcInfo.layer === "widgets" ||
+        srcInfo.layer === "pages") &&
+      dstInfo.slice !== srcInfo.slice
     ) {
-      violations.push(`[entities boundary] ${rel} -> ${target}`);
-    } else if (srcInfo.layer === "features") {
-      if (dstInfo.layer === "root" || dstInfo.layer === "pages" || dstInfo.layer === "app") {
-        violations.push(`[feature upward/root import] ${rel} -> ${target}`);
-      } else if (dstInfo.layer === "features" && dstInfo.slice !== srcInfo.slice) {
-        violations.push(`[cross-feature import] ${rel} -> ${target}`);
-      }
+      violations.push(`[cross-${srcInfo.layer.slice(0, -1)} import] ${rel} -> ${target}`);
     }
   }
   graph.set(rel, edges);
 }
 
-// Cycle detection across layered modules (shared, entities, features)
-const layered = [...graph.keys()].filter((k) => {
-  const l = classify(k).layer;
-  return l === "shared" || l === "entities" || l === "features";
-});
+// Cycle detection across all layered modules
+const layered = [...graph.keys()].filter((k) => classify(k).layer in LAYER_RANK);
+const layeredSet = new Set(layered);
 const state = new Map();
 const cycles = [];
 
@@ -108,7 +137,7 @@ function dfs(node, stack) {
   state.set(node, 1);
   stack.push(node);
   for (const nxt of [...(graph.get(node) ?? [])].sort()) {
-    if (!layered.includes(nxt)) continue;
+    if (!layeredSet.has(nxt)) continue;
     const st = state.get(nxt) ?? 0;
     if (st === 1) {
       cycles.push([...stack.slice(stack.indexOf(nxt)), nxt]);
@@ -135,5 +164,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `Frontend architecture boundaries OK (${layered.length} layered modules checked, 0 violations, 0 cycles).`,
+  `Frontend architecture boundaries OK (${layered.length} layered modules checked across shared/entities/features/widgets/pages/app, 0 violations, 0 cycles).`,
 );

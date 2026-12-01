@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { drawSnapshotLabel } from "../snapshot";
+import { drawSnapshotLabel } from "../entities/measurement/snapshot";
 
 it("exports the DOM font, wrapped lines and exact text origin without a fixed-width clip", () => {
   const label = document.createElement("div");

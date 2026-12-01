@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { geometryFor } from "./model";
-import type { Geometry, SourceRef } from "./types";
+import { geometryFor } from "../../entities/report";
+import type { Geometry, SourceRef } from "../../entities";
 
 export function GeometryEntry({
   source,

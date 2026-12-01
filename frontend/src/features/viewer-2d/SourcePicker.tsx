@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, collectPages, query, segment, seriesPath } from "./api";
-import type { DicomSource, Instance, Series, Study } from "./types";
+import { ApiClient, collectPages, query, segment, seriesPath } from "../../shared/api";
+import type { DicomSource, Instance, Series, Study } from "../../entities";
 
 export function PaneSourcePicker({
   api,
