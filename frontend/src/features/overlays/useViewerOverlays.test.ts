@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ApiClient, ApiError } from "../../api";
-import { newFrame, refKey } from "../../model";
-import type { DrawingOverlay, FrameDraft, SourceRef } from "../../types";
+import { ApiClient, ApiError } from "../../shared/api";
+import { newFrame, refKey } from "../../entities/report";
+import type { DrawingOverlay, FrameDraft, SourceRef } from "../../entities";
 import { useViewerOverlays } from "./useViewerOverlays";
 
 it("retries an unsuccessful overlay load when the same frame is reopened", async () => {

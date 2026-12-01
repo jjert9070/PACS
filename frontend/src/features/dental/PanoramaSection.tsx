@@ -1,5 +1,4 @@
 import { useRef, useState, type PointerEvent } from "react";
-import type { Send } from "./DentalPanel";
 import {
   depthText,
   guideIndexOf,
@@ -11,6 +10,7 @@ import {
   type Guide,
   type LocateResult,
   type PanoramaResult,
+  type Send,
   type Vec3,
 } from "./dental";
 

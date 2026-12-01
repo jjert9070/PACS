@@ -1,6 +1,6 @@
 import dicomParser from "dicom-parser";
-import { sha256Hex } from "../../cryptoCompat";
-import type { DicomSource, Instance, Series, Study } from "../../types";
+import { sha256Hex } from "../../shared/lib/cryptoCompat";
+import type { DicomSource, Instance, Series, Study } from "../study/types";
 
 export async function readSource(
   blob: Blob,

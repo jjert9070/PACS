@@ -2,7 +2,7 @@ import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { ApiClient } from "../../api";
+import { ApiClient } from "../../shared/api";
 import {
   acceptReview,
   assertFrameContext,
@@ -10,7 +10,7 @@ import {
   reportRequest,
   reviewDirty,
   reviewRequest,
-} from "../../model";
+} from "../../entities/report";
 import { ProcessingPanel } from "./ProcessingPanel";
 import type {
   FrameContext,
@@ -19,7 +19,7 @@ import type {
   ReviewSnapshot,
   RoiEvaluation,
   SourceRef,
-} from "../../types";
+} from "../../entities";
 
 const ref: SourceRef = {
   schema: "pacs_source_ref_v1",

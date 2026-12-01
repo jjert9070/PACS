@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, type ApiClient } from "../../api";
-import { safeRandomHex32 } from "../../cryptoCompat";
-import { refKey } from "../../model";
+import { ApiError, type ApiClient } from "../../shared/api";
+import { safeRandomHex32 } from "../../shared/lib/cryptoCompat";
+import { refKey } from "../../entities/report";
 import type {
   DrawingOverlay,
   FrameDraft,
   Session,
   SourceRef,
-} from "../../types";
+} from "../../entities";
 
 type OverlayResponse = {
   exists?: boolean;

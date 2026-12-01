@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 import { Archive, DicomwebStatus } from "./Archive";
 import { PendingQueue } from "../worklist/Worklist";
-import { ApiClient } from "../../api";
-import { readSource } from "../dicom/dicom";
-vi.mock("../dicom/dicom", () => ({
+import { ApiClient } from "../../shared/api";
+import { readSource } from "../../entities/dicom";
+vi.mock("../../entities/dicom", () => ({
   readSource: vi.fn(async (blob, study, series, instance) => ({
     blob,
     study,

@@ -1,4 +1,4 @@
-import { ApiError } from "../../api";
+import { ApiError } from "../../shared/api";
 
 export type Vec3 = [number, number, number];
 export type PluginStatus = {
@@ -18,6 +18,10 @@ export type DentalSource = {
   center_lps: Vec3;
   z_spacing_verified?: boolean;
 };
+export type Send = <T extends { source?: DentalSource; request_id?: string; series_uid?: string }>(
+  path: string,
+  body?: object,
+) => Promise<T>;
 export type SpatialFinding = {
   finding_id: string;
   series_uid: string;

@@ -10,7 +10,7 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import App from "../App";
 import type { ReportSnapshot } from "../types";
 
-vi.mock("../features/dicom/dicom", () => ({
+vi.mock("../entities/dicom", () => ({
   readSource: async (_blob: Blob, study: any, series: any, instance: any) => ({
     blob: new Blob(["DICOM"]),
     hash: "a".repeat(64),

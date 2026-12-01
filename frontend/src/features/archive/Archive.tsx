@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, ApiError, assertUpload, query, segment } from "../../api";
-import { Dialog } from "../../Dialog";
-import type { DicomSource } from "../../types";
-import { readSource } from "../dicom/dicom";
+import { ApiClient, ApiError, assertUpload, query, segment } from "../../shared/api";
+import { Dialog } from "../../shared/ui";
+import type { DicomSource } from "../../entities";
+import { readSource } from "../../entities/dicom";
 
 const tag = (row: any, key: string) => {
   // FastAPI returns normalized rows, not Orthanc's raw DICOM JSON tags.
