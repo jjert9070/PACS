@@ -11,7 +11,7 @@ A는 독립 데이터 조사·검수·문서화, B는 AI와 공간 알고리즘,
 | 데이터셋 | Adults’ dental cone beam computed tomography images dataset for detecting and classifying missing teeth |
 | 공식 출처 | [ScienceDB DOI](https://doi.org/10.57760/sciencedb.26465), [상세 페이지](https://www.scidb.cn/en/detail?dataSetId=7524d88b52574de28477eb341eb33ee4) |
 | 버전 | V2, 2026-08-07 수정. ZIP64 문제를 고친 `Dataset_repaired.zip` |
-| 전체 ZIP | 공식 크기 및 HTTP Range 전체 길이 23,534,221,851 bytes. 게시 MD5 `e7dd6e6372aa6b966730bea8a01c2c99`는 전체 ZIP 미다운로드로 미검증 |
+| 전체 ZIP | 공식 크기 및 다운로드한 전체 파일 길이 23,534,221,851 bytes. 로컬에서 계산한 MD5 `e7dd6e6372aa6b966730bea8a01c2c99`는 공식 게시값 및 팀 전달값과 일치 |
 | 사용 조건 | 데이터 레코드의 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). 저자·제목·DOI·버전·라이선스와 수정 여부 기록 |
 | 논문 | [Scientific Data](https://doi.org/10.1038/s41597-026-07156-9). 논문과 데이터 라이선스 구분 |
 
@@ -36,7 +36,7 @@ Science Data Bank, 2026. DOI: 10.57760/sciencedb.26465.
 기존 로컬 보유본 탐색 후, 공식 배포처에서 HTTP Range로 ZIP 디렉터리와 검수에
 필요한 3건만 확보했다. 제조사별 한 건씩 고른 편의 표본이며 전체 자료나 성능의
 대표 표본이라고 주장하지 않는다. 1,273 DICOM과 ROI 3개를 각각 ZIP 멤버 CRC로
-검증하고 SHA-256을 로컬 대응표에 기록했다. 전체 ZIP MD5와 나머지 증례는 미검증이다.
+검증하고 SHA-256을 로컬 대응표에 기록했다. 나머지 증례는 개별 검수 범위에서 제외했다.
 원본 DICOM/ROI와 대응표는 저장소 밖 로컬 데이터 폴더에 보관했다.
 
 사용자가 추가로 제공한 Google Drive의 `Dental_CBCT_Missing_Teeth_ScienceDB`에는
@@ -59,11 +59,10 @@ Drive 세부정보의 수정 ZIP은 **11.15GB**로 표시되어 공식 ZIP 길�
 | --- | ---: | --- | --- |
 | `Code.zip` | 424,748 | `22d87fce32f3d7b703cb71d46004f4b1` | 일치, ZIP 전체 멤버 CRC 통과 |
 | `Visualization cases.zip` | 61,110,579 | `9324a00840a7abb529430325348b1d49` | 일치, ZIP 전체 멤버 CRC 통과 |
-| `Dataset_repaired.zip` | 23,534,221,851 | `e7dd6e6372aa6b966730bea8a01c2c99` | 다운로드 중, 아직 미검증 |
+| `Dataset_repaired.zip` | 23,534,221,851 | `e7dd6e6372aa6b966730bea8a01c2c99` | 일치 (2026-12-01) |
 
-대용량 ZIP은 HTTP Range의 전체 길이와 요청 구간/응답 길이를 확인하며
-이어받는다. 내려받을 공간을 미리 확보한 `.part` 파일의 크기는 완료 근거가
-아니다. 모든 구간을 받은 뒤 전체 MD5가 일치해야 정식 `.zip`으로 확정한다.
+대용량 ZIP은 HTTP Range 응답의 전체 길이와 반환 구간을 확인하며 이어받았다.
+모든 구간을 기록한 뒤 전체 파일의 MD5 일치를 확인하고 `.zip`으로 확정했다.
 소형 ZIP은 코드/노트북과 시각화 PNG를 포함하며 배포 코드는 실행하지 않았다.
 Drive 보유본은 별도이며, 공식본의 MD5 일치를 Drive 파일의 일치로 간주하지 않는다.
 
