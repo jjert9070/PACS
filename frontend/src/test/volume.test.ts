@@ -8,9 +8,9 @@ import {
   projectFrameOverlaysTo3D,
   volumePresetTransfer,
   vtkIndexToWorld,
-} from "../volume";
-import { computeAngleDegrees, newFrame } from "../model";
-import type { SourceRef, VtkImagePayload } from "../types";
+} from "../features/viewer-3d/volume";
+import { computeAngleDegrees, newFrame } from "../entities/report";
+import type { SourceRef, VtkImagePayload } from "../entities";
 const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
 function payload(): VtkImagePayload {
   const buffer = new ArrayBuffer(32),
@@ -117,8 +117,8 @@ it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coo
   expect(projectFrameOverlaysTo3D(p, { 1: f }).overlayCount).toBe(0);
 });
 
-import { computeCobbDegrees, computeCtrRatio } from "../model";
-import { hangingProtocolFor } from "../clinicalTools";
+import { computeCobbDegrees, computeCtrRatio } from "../entities/report";
+import { hangingProtocolFor } from "../features/viewer-2d/clinicalTools";
 
 it("computes Cobb angle, cardiothoracic ratio (CTR), and Hanging Protocol rules", () => {
   expect(computeCobbDegrees([0, 0], [10, 0], [0, 0], [0, 10])).toBe(90);
@@ -135,7 +135,7 @@ it("computes Cobb angle, cardiothoracic ratio (CTR), and Hanging Protocol rules"
   expect(hpCr.presetIndex).toBe(1);
 });
 
-import { safeRandomHex32, sha256PureJsHex } from "../cryptoCompat";
+import { safeRandomHex32, sha256PureJsHex } from "../shared/lib/cryptoCompat";
 
 it("computes exact FIPS 180-4 SHA-256 and 32-hex IDs without crypto.subtle", () => {
   const enc = new TextEncoder();

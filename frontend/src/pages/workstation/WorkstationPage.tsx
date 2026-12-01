@@ -1,8 +1,10 @@
-import { GeometryEntry } from "./GeometryEntry";
-import { ProcessingPanel } from "./features/processing/ProcessingPanel";
-import { LoginParticles } from "./LoginParticles";
-import { assertFrameContext } from "./model";
-import type { FrameContext } from "./types";
+import { GeometryEntry } from "../../features/viewer-2d/GeometryEntry";
+import { ProcessingPanel } from "../../features/processing/ProcessingPanel";
+import { Login } from "../../widgets/login";
+import { Help, Profile } from "../../widgets/workstation-dialogs";
+import { presets, type Guard, type SeriesData } from "./workstationTypes";
+import { assertFrameContext } from "../../entities/report";
+import type { FrameContext } from "../../entities";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -42,17 +44,17 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
-import { captureElementSnapshot } from "./snapshot";
-import { download } from "./download";
-import { navigateFrames } from "./frameNavigation";
+import { captureElementSnapshot } from "../../entities/measurement/snapshot";
+import { download } from "../../shared/lib/download";
+import { navigateFrames } from "../../features/viewer-2d/frameNavigation";
 import {
   exportMeasurementsCsv,
   exportStructuredReportJson,
   hangingProtocolFor,
   parseDicomTags,
   type DicomTagEntry,
-} from "./clinicalTools";
-import { COLOR_LUT_PRESETS } from "./pacsAdvanced";
+} from "../../features/viewer-2d/clinicalTools";
+import { COLOR_LUT_PRESETS } from "../../entities/measurement";
 import {
   ApiClient,
   ApiError,
@@ -60,10 +62,10 @@ import {
   query,
   segment,
   seriesPath,
-} from "./api";
-import { Dialog } from "./Dialog";
-import { ErrorBoundary } from "./ErrorBoundary";
-import { readSource } from "./entities/dicom";
+} from "../../shared/api";
+import { Dialog } from "../../shared/ui";
+import { ErrorBoundary } from "../../shared/ui";
+import { readSource } from "../../entities/dicom";
 import {
   acceptReport,
   annotationSignature,
@@ -82,12 +84,12 @@ import {
   reportSignature,
   samePatient,
   splitNote,
-} from "./model";
-import { ReportPanel, ReportTemplatePreview } from "./features/reports/ReportPanel";
-import { PaneSourcePicker, SourceThumbnail } from "./SourcePicker";
-import { Administration } from "./Administration";
-import { Archive } from "./features/archive/Archive";
-import { Register } from "./features/archive/Register";
+} from "../../entities/report";
+import { ReportPanel, ReportTemplatePreview } from "../../features/reports/ReportPanel";
+import { PaneSourcePicker, SourceThumbnail } from "../../features/viewer-2d/SourcePicker";
+import { Administration } from "../../features/admin/Administration";
+import { Archive } from "../../features/archive/Archive";
+import { Register } from "../../features/archive/Register";
 import type {
   Annotation,
   DicomSource,
@@ -104,43 +106,22 @@ import type {
   Study,
   Tool,
   View,
-} from "./types";
+} from "../../entities";
 import {
   ViewportGroup as Viewport,
   clearViewerMemory,
   type MouseProfile,
-} from "./Viewport";
-import { useViewerOverlays } from "./features/overlays/useViewerOverlays";
-import { Worklist } from "./features/worklist/Worklist";
-import { DentalPanel } from "./features/dental/DentalPanel";
-import { useDental } from "./features/dental/useDental";
-import { clearDentalDrafts } from "./features/dental/draftStore";
+} from "../../features/viewer-2d";
+import { useViewerOverlays } from "../../features/overlays/useViewerOverlays";
+import { Worklist } from "../../features/worklist/Worklist";
+import { DentalPanel } from "../../features/dental/DentalPanel";
+import { useDental } from "../../features/dental/useDental";
+import { clearDentalDrafts } from "../../features/dental/draftStore";
 const VolumeView = lazy(() =>
-  import("./VolumeView").then((m) => ({ default: m.VolumeView })),
+  import("../../features/viewer-3d/VolumeView").then((m) => ({ default: m.VolumeView })),
 );
-const presets = [
-  ["Brain", 40, 80],
-  ["Bone", 400, 1800],
-  ["Lung", -600, 1500],
-  ["Soft", 40, 400],
-] as const;
-type Guard = {
-  title: string;
-  message: string;
-  run: () => void;
-  discard?: boolean;
-  confirmLabel?: string;
-  cancelLabel?: string;
-};
-type SeriesData = {
-  series: Series;
-  instances: Instance[];
-  next: string;
-  error: string;
-  busy: boolean;
-};
 
-export default function App() {
+export default function WorkstationPage() {
   const [session, setSession] = useState<Session | null>(null),
     [logoutDraft, setLogoutDraft] = useState<{ uid: string; saved: boolean } | null>(null),
     [notice, setNotice] = useState(""),
@@ -3696,226 +3677,5 @@ export default function App() {
         </Dialog>
       )}
     </div>
-  );
-}
-
-function Login({
-  api,
-  notice,
-  health,
-  onLogin,
-}: {
-  api: ApiClient;
-  notice: string;
-  health: string;
-  onLogin: (session: Session) => void;
-}) {
-  const remembered = () => {
-    try {
-      return localStorage.getItem("pacs.rememberedEmail") || "";
-    } catch {
-      return "";
-    }
-  };
-  const [email, setEmail] = useState(remembered),
-    [password, setPassword] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [remember, setRemember] = useState(() => !!remembered()),
-    [paused, setPaused] = useState(false);
-  return (
-    <main className="login-page">
-      <a href="#login" className="skip-link">
-        로그인 양식으로 건너뛰기
-      </a>
-      <img
-        className="login-background"
-        src="/login-mri.jpg"
-        alt="MRI 검사 장비"
-      />
-      <div className="login-shade" />
-      <LoginParticles paused={paused} />
-      <a className="login-brand brand" href="#login">
-        <ScanLine /> PACS <span>CLINICAL WORKSTATION</span>
-      </a>
-      <section className="login-intro">
-        <h1>의료영상 조회 시스템</h1>
-        <p>
-          환자 정보, 검사 내역, 원본 영상과 판독 기록을 한곳에서 조회하고 관리할 수
-          있습니다.
-        </p>
-        <div className="status-strip">
-          <span className={health === "200 정상" ? "good" : "warning"}>
-            FastAPI · {health}
-          </span>
-          <span>Orthanc · 로그인 후 확인</span>
-        </div>
-        <p className="login-disclaimer">
-          교육용 PACS · 임상 진단용으로 검증되지 않았습니다.
-        </p>
-      </section>
-      <section className="login-card" id="login" tabIndex={-1}>
-        <h2>로그인</h2>
-        <p>팀 Firebase 계정으로 로그인하세요.</p>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError("");
-            try {
-              const result = await api.post<Session>(
-                "/auth/login",
-                { email, password },
-                false,
-              );
-              setPassword("");
-              try {
-                if (remember)
-                  localStorage.setItem("pacs.rememberedEmail", email);
-                else localStorage.removeItem("pacs.rememberedEmail");
-              } catch {
-                /* Login is usable when preferences cannot be saved. */
-              }
-              onLogin(result);
-            } catch (error) {
-              setError((error as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <label>
-            이메일
-            <input
-              required
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@example.com"
-            />
-          </label>
-          <label className="check-label">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => {
-                setRemember(e.target.checked);
-                if (!e.target.checked)
-                  try {
-                    localStorage.removeItem("pacs.rememberedEmail");
-                  } catch {
-                    /* Preference unavailable. */
-                  }
-              }}
-            />
-            이메일만 기억하기 (공용 PC에서는 해제)
-          </label>
-          <label>
-            비밀번호
-            <input
-              required
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {(error || notice) && (
-            <p className="error" role="alert">
-              {error || notice}
-            </p>
-          )}
-          <button className="primary full" disabled={busy}>
-            {busy ? "로그인 확인 중…" : "로그인 →"}
-          </button>
-        </form>
-        <button
-          className="motion-toggle"
-          onClick={() => setPaused((n) => !n)}
-          aria-pressed={paused}
-        >
-          {paused ? "배경 움직임 켜기" : "배경 움직임 끄기"}
-        </button>
-        <p className="hint">
-          프로젝트 {__PACS_PROJECT_ID__}
-          <br />
-          토큰은 메모리에만 보관하며 로그아웃 시 즉시 삭제합니다. 보고서 초안은
-          현재 기기에 계정·원본별로 보관됩니다.
-        </p>
-      </section>
-      <footer className="login-footer">
-        PACS / React · Cornerstone3D · VTK.js{" "}
-        <a href="/third-party-notices.txt" target="_blank" rel="noreferrer">
-          프로젝트 및 라이선스
-        </a>
-      </footer>
-    </main>
-  );
-}
-function Help({ onClose }: { onClose: () => void }) {
-  return (
-    <Dialog title="조작 안내와 연결 상태" onClose={onClose}>
-      <h3>뷰어 단축키 및 마우스 조작</h3>
-      <p>
-        Q/V/Esc 선택 모드 (취소 및 선택 해제), W 밝기 및 대비(W/L), Z 확대, P 이동,
-        O 회전, L 선 길이, R 사각형 ROI, A 각도기, C Cobb 각도, K 심흉비,
-        H 선 프로파일, G 화살표, F 펜, T 메모, X 지우개, I 명암 반전, 0 보기 초기화,
-        Delete 선택 객체 삭제, Ctrl+Z 실행 취소, Space Cine, 1~4 CT 프리셋
-      </p>
-      <p>
-        마우스: 짧은 우클릭 빠른 도구 메뉴, 우클릭 드래그 W/L 조절,
-        가운데 버튼 또는 Shift+좌클릭 드래그 이동(Pan), 가운데 버튼 더블클릭 보기 초기화,
-        휠 슬라이스 이동 (단일 프레임 또는 Ctrl+휠 확대 및 축소). 입력 중에는 단축키가 실행되지 않습니다. Esc로 이 창을 닫습니다.
-      </p>
-      <h3>지원 범위</h3>
-      <p>
-        원본 DICOM, 멀티프레임, 보고서와 PDF, 서버 계측, MPR/3D, Orthanc 연결을
-        제공합니다. 검토 및 처리 탭에서 B 서버의 ROI 통계와 처리 결과를 저장하고
-        복원합니다. 보류 해결 이력과 역할 관리는 서버가 확인한 목록과 권한을
-        사용합니다.
-      </p>
-      <h3>교육용 고지</h3>
-      <p>
-        의료기기로 검증되지 않았습니다. 환자 정보와 좌표·원본 식별자를 확인하고,
-        미확인 물리 단위는 임의로 해석하지 마세요. Cornerstone3D와 VTK.js의
-        라이선스는 저장소 frontend/THIRD_PARTY_NOTICES.md에 기록합니다.
-      </p>
-    </Dialog>
-  );
-}
-function Profile({ data }: { data: any }) {
-  const values: number[] = data.values || [];
-  const low = Math.min(...values),
-    high = Math.max(...values),
-    range = high - low || 1;
-  return (
-    <section aria-label="B 선 프로파일">
-      <h3>선 프로파일 · {data.unit}</h3>
-      <p>
-        최소 {data.minimum} · 최대 {data.maximum} · 평균 {data.mean}
-      </p>
-      <svg
-        viewBox="0 0 240 100"
-        role="img"
-        aria-label={`${values.length}개 샘플의 원본 값 그래프`}
-      >
-        <polyline
-          fill="none"
-          stroke="#38bdf8"
-          strokeWidth="1"
-          points={values
-            .map(
-              (v, i) =>
-                `${(i / Math.max(1, values.length - 1)) * 238 + 1},${98 - ((v - low) / range) * 96}`,
-            )
-            .join(" ")}
-        />
-      </svg>
-      <details>
-        <summary>실제 샘플 값 / provenance</summary>
-        <pre>{JSON.stringify(data, null, 2)}</pre>
-      </details>
-    </section>
   );
 }

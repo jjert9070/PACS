@@ -6,7 +6,7 @@ import {
   collectPages,
   query,
   seriesPath,
-} from "../api";
+} from "../shared/api";
 const session = {
   uid: "owner",
   email: "qa@example.com",

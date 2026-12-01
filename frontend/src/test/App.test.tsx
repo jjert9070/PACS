@@ -7,8 +7,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import App from "../App";
-import type { ReportSnapshot } from "../types";
+import App from "../app/App";
+import type { ReportSnapshot } from "../entities";
 
 vi.mock("../entities/dicom", () => ({
   readSource: async (_blob: Blob, study: any, series: any, instance: any) => ({
@@ -24,7 +24,7 @@ vi.mock("../entities/dicom", () => ({
     metadata: { name: "SYNTHETIC", center: "40", width: "400", acquired: "" },
   }),
 }));
-vi.mock("../Viewport", () => ({
+vi.mock("../features/viewer-2d", () => ({
   clearViewerMemory: vi.fn(),
   ViewportGroup: ({ pane, onFrame, onView }: any) => (
     <section aria-label="시험 뷰포트">

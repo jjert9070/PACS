@@ -3,8 +3,8 @@ import {
   canonicalJson,
   encodeRequest,
   extractDisplayMapping,
-} from "../canonical-json";
-import { ApiClient } from "../api";
+} from "../shared/lib/canonical-json";
+import { ApiClient } from "../shared/api";
 
 const mapping =
   '{"pixel":{"rows":128,"columns":160,"rescale_slope":1.0,"rescale_intercept":-1024.0},"display_mapping":{"center":40.0,"width":400.0,"inverted":false},"note":"a } bracket and \\" quote"}';

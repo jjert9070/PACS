@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import App from "../App";
+import App from "../app/App";
 
 function relativeLuminance(hex: string): number {
   const clean = hex.replace("#", "");
@@ -34,7 +34,7 @@ vi.mock("../entities/dicom", () => ({
   }),
 }));
 
-vi.mock("../Viewport", () => ({
+vi.mock("../features/viewer-2d", () => ({
   clearViewerMemory: vi.fn(),
   ViewportGroup: () => <section aria-label="시험 뷰포트" />,
 }));

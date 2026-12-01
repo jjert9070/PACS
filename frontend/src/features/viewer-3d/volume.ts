@@ -1,4 +1,4 @@
-import type { FrameDraft, VtkImagePayload } from "./types";
+import type { FrameDraft, VtkImagePayload } from "../../entities";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
 export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {

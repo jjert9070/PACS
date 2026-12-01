@@ -13,8 +13,8 @@ import {
   reportRequest,
   samePatient,
   splitNote,
-} from "../model";
-import type { DicomSource, ReportSnapshot, SourceRef } from "../types";
+} from "../entities/report";
+import type { DicomSource, ReportSnapshot, SourceRef } from "../entities";
 const source = {
   hash: "a".repeat(64),
   columns: 17,

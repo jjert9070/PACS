@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
-import { Administration } from "../Administration";
-import { ApiClient } from "../api";
+import { Administration } from "../features/admin/Administration";
+import { ApiClient } from "../shared/api";
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");

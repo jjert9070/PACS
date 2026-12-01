@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, query } from "./api";
-import { Dialog } from "./Dialog";
+import { ApiClient, query } from "../../shared/api";
+import { Dialog } from "../../shared/ui";
 
 type Pending = {
   sop_uid: string;

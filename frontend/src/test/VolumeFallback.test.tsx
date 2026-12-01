@@ -1,9 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { VolumeView } from "../VolumeView";
-import { ApiClient } from "../api";
-import type { DicomSource } from "../types";
+import { VolumeView } from "../features/viewer-3d/VolumeView";
+import { ApiClient } from "../shared/api";
+import type { DicomSource } from "../entities";
 const source = {
   blob: new Blob(["synthetic"]),
   hash: "a".repeat(64),

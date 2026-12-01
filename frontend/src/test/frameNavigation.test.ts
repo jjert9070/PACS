@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { navigateFrames } from "../frameNavigation";
-import { frameFor, makeRef, newFrame } from "../model";
-import type { DicomSource, Pane } from "../types";
+import { navigateFrames } from "../features/viewer-2d/frameNavigation";
+import { frameFor, makeRef, newFrame } from "../entities/report";
+import type { DicomSource, Pane } from "../entities";
 
 function pane(hash: string): Pane {
   const source = {

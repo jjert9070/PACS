@@ -1,9 +1,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { PaneSourcePicker } from "../SourcePicker";
-import { ApiClient } from "../api";
-import type { DicomSource } from "../types";
+import { PaneSourcePicker } from "../features/viewer-2d/SourcePicker";
+import { ApiClient } from "../shared/api";
+import type { DicomSource } from "../entities";
 const study = { study_id: "s1", issuer: "H1", patient_id: "synthetic" };
 const series = (id: string) => ({
   study_id: "s1",

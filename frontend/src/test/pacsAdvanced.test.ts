@@ -9,8 +9,8 @@ import {
   computeThickSlabImage,
   nextStampLabel,
   paintSegmentationBrush,
-} from "../pacsAdvanced";
-import type { DrawingOverlay } from "../types";
+} from "../entities/measurement";
+import type { DrawingOverlay } from "../entities";
 
 describe("pacsAdvanced clinical PACS algorithms (#1-#15)", () => {
   it("computes cursor-anchored zoom and box zoom", () => {
