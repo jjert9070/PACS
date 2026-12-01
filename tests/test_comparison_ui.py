@@ -124,7 +124,11 @@ class ComparisonScreenTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {"PACS_FIREBASE_API_KEY": "test", "PACS_FIREBASE_PROJECT_ID": "p"}))
         self.stack.enter_context(patch("firebase_client.urlopen", side_effect=AssertionError("unexpected external request")))
         # Explicit source-checker adapter so this A-only screen test is stable on a B+C checkout too.
-        self.stack.enter_context(patch.dict("sys.modules", {"review_sources": NS(open_review_context=self.open_context)}))
+        fake_sources = NS(open_review_context=self.open_context)
+        self.stack.enter_context(patch.dict("sys.modules", {
+            "review_sources": fake_sources,
+            "src.pacs.domains.review.review_sources": fake_sources,
+        }))
         self.stack.enter_context(patch("review_ui.get_review_api", return_value=None))
 
     def open_context(self, project, session, root, ref):

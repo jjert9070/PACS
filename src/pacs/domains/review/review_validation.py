@@ -79,7 +79,7 @@ def prepare_review_draft(
         try:
             from src.pacs.domains.imaging.measurement_tools import calibration_from_metadata, measure_annotation
         except ModuleNotFoundError as error:
-            if error.name != "measurement_tools":
+            if error.name not in {"measurement_tools", "src.pacs.domains.imaging.measurement_tools"}:
                 raise
             raise ValueError("주석 저장은 B 측정 모듈 연결 후 지원합니다.") from None
         checked["annotations"] = validate_annotations(
