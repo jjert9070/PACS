@@ -25,6 +25,7 @@
 | `POST /source` | 원본 식별값과 기하 |
 | `POST /dental-measurement/analyze` | `expert_label`, `manual`, `ai` |
 | `POST /dental-panorama/guide` | 곡선을 그릴 축상 투영 |
+| `POST /dental-panorama/auto-curve` | 축상 MIP 자동 치열 곡선 후보 추출 (실패 시 수동 fallback 반환) |
 | `POST /dental-panorama/reconstruct` | 파노라마와 결손 표시 |
 | `POST /dental-panorama/locate` | 클릭 위치 → LPS, 사용한 깊이, 단면 |
 | `POST /findings/load`, `/findings/save` | 결과 복원, 버전 저장 |
@@ -60,11 +61,20 @@ Firestore `users/{uid}/dental_findings/{key}`이며 2D 주석(`viewer_overlays`)
 ## 확인 방법
 
 ```bash
-uv run --locked python -m unittest tests.test_plugins_api tests.test_dental_training_data
+uv run --locked python -m unittest tests.test_plugins_api tests.test_dental_training_data tests.test_dental_auto_arch
+uv run --locked python verification/dental/evaluate_auto_arch.py
 cd frontend && npm test && npm run build && cd ..
 PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python -m verification.dental.dental_browser_smoke
 PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python -m verification.frontend.mpr_orientation_smoke
 ```
+
+## 자동 치열 곡선 추출 평가
+
+`plugins/dental_panorama/auto_arch.py`(`mip_polar_v1`)는 축상 슬랩 MIP에서 극좌표 구간화와 공간 응집 필터로 치열 곡선 후보를 추출한다. 추출에 실패하면 `status: "unavailable"`과 `fallback: {use: "manual"}`을 반환해 화면에서 바로 수동 입력 및 수정으로 이어갈 수 있으며, 성공한 경우에도 제어점을 끌어 수동 보정할 수 있다.
+
+- 평가 스크립트: `verification/dental/evaluate_auto_arch.py`, 결과: [auto-arch-eval-2026-12-02.json](results/auto-arch-eval-2026-12-02.json)
+- 합성 CBCT 기준 8개 양성 시나리오(표준, 좁은 아치, 넓은 아치, 단일 및 이중 결손 공백, 가우시안 잡음, 금속 아티팩트, 12도 기울어진 축상 면)에서 추출 성공률 100%(8/8), 음성 및 비축상 4개 시나리오에서 수동 fallback 전환율 100%(4/4)를 기록했다.
+- 좌표 투영 오차는 전체 평균 깊이 오차 0.0793 mm, 최대 깊이 오차 0.4588 mm, 2D에서 3D 및 2D 왕복 최대 오차 0.0 mm였다. 이는 결정론적 합성 자료 기준이며 실제 임상 CBCT 성능으로 해석하지 않는다.
 
 ## 한계
 

@@ -1,0 +1,147 @@
+{
+  "date": "2026-12-02",
+  "method": "mip_polar_v1",
+  "dataset_note": "Deterministic synthetic CBCT benchmark (not clinical CBCT performance).",
+  "summary": {
+    "positive_cases": 8,
+    "positive_succeeded": 8,
+    "extraction_success_rate": 1.0,
+    "negative_cases": 4,
+    "negative_fallback_rate": 1.0,
+    "overall_mean_depth_error_mm": 0.0793,
+    "overall_max_depth_error_mm": 0.4588,
+    "overall_max_roundtrip_error_mm": 0.0
+  },
+  "positive_results": [
+    {
+      "case": "standard_r22",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0687,
+      "p95_depth_error_mm": 0.0847,
+      "max_depth_error_mm": 0.1394,
+      "mean_curve_distance_mm": 0.4188,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 50.57,
+      "bin_coverage": 1.0
+    },
+    {
+      "case": "narrow_r17",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0815,
+      "p95_depth_error_mm": 0.0997,
+      "max_depth_error_mm": 0.1026,
+      "mean_curve_distance_mm": 0.4174,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 38.38,
+      "bin_coverage": 1.0
+    },
+    {
+      "case": "wide_r26",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.064,
+      "p95_depth_error_mm": 0.1136,
+      "max_depth_error_mm": 0.184,
+      "mean_curve_distance_mm": 0.4151,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 61.31,
+      "bin_coverage": 1.0
+    },
+    {
+      "case": "single_missing_tooth_gap",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0606,
+      "p95_depth_error_mm": 0.0846,
+      "max_depth_error_mm": 0.1702,
+      "mean_curve_distance_mm": 0.4144,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 51.17,
+      "bin_coverage": 0.96
+    },
+    {
+      "case": "double_missing_tooth_gaps",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0473,
+      "p95_depth_error_mm": 0.0697,
+      "max_depth_error_mm": 0.1112,
+      "mean_curve_distance_mm": 0.406,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 51.03,
+      "bin_coverage": 0.96
+    },
+    {
+      "case": "gaussian_noise_sigma65",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0587,
+      "p95_depth_error_mm": 0.087,
+      "max_depth_error_mm": 0.149,
+      "mean_curve_distance_mm": 0.4078,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 50.38,
+      "bin_coverage": 1.0
+    },
+    {
+      "case": "noise_and_metal_artifact",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.1847,
+      "p95_depth_error_mm": 0.4434,
+      "max_depth_error_mm": 0.4588,
+      "mean_curve_distance_mm": 0.4684,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 72.83,
+      "bin_coverage": 0.88
+    },
+    {
+      "case": "tilted_axial_12deg",
+      "expected": "success",
+      "succeeded": true,
+      "projected_fraction": 1.0,
+      "mean_depth_error_mm": 0.0687,
+      "p95_depth_error_mm": 0.0847,
+      "max_depth_error_mm": 0.1394,
+      "mean_curve_distance_mm": 0.4188,
+      "max_roundtrip_error_mm": 0.0,
+      "arch_length_mm": 50.57,
+      "bin_coverage": 1.0
+    }
+  ],
+  "negative_results": [
+    {
+      "case": "empty_volume",
+      "expected": "fallback_manual",
+      "fallback_triggered": true,
+      "error_code": "empty_image"
+    },
+    {
+      "case": "pure_gaussian_noise",
+      "expected": "fallback_manual",
+      "fallback_triggered": true,
+      "error_code": "insufficient_arch"
+    },
+    {
+      "case": "tiny_isolated_spot",
+      "expected": "fallback_manual",
+      "fallback_triggered": true,
+      "error_code": "empty_image"
+    },
+    {
+      "case": "non_axial_coronal",
+      "expected": "fallback_manual",
+      "fallback_triggered": true,
+      "error_code": "unsupported_orientation"
+    }
+  ]
+}

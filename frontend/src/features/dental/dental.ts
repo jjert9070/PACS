@@ -66,6 +66,21 @@ export type Guide = {
   column_step_lps: Vec3;
   up: Vec3;
 };
+export type AutoCurveResult = {
+  source: DentalSource;
+  status: "ok" | "unavailable";
+  method: string;
+  index: number;
+  control_points: Vec3[];
+  pixel_points: [number, number][];
+  metrics: {
+    bin_coverage: number;
+    arch_length_mm: number;
+    angular_span_deg: number;
+    foreground_pixels: number;
+  } | null;
+  fallback: { code: string; message: string; use: "manual" } | null;
+};
 export type OverlayMark =
   | { finding_id: string; visible: false; reason: string }
   | {

@@ -7,6 +7,11 @@ import numpy as np
 
 from mpr_volume import Volume
 from plugins.contracts import ContractError, SpatialFinding, vector3
+from plugins.dental_panorama.auto_arch import (
+    AutoArchUnavailable,
+    METHOD_VERSION as AUTO_ARCH_METHOD,
+    extract_arch_from_guide,
+)
 from plugins.dental_panorama.cpr import ArchSpec, Panorama, build_panorama
 
 PLUGIN_ID = "dental-panorama"
@@ -65,6 +70,24 @@ def read_spec(volume: Volume, data: Any) -> ArchSpec:
 
 def reconstruct(volume: Volume, data: Any) -> Panorama:
     return build_panorama(volume, read_spec(volume, data))
+
+
+def auto_curve(volume: Volume, index: Any, slab_mm: Any, num_points: int = 9) -> dict:
+    """Extract a candidate arch curve from the axial slab MIP, or raise AutoArchUnavailable."""
+    view = guide(volume, index, slab_mm)
+    candidate = extract_arch_from_guide(view, num_points=num_points)
+    return {
+        "method": candidate.method,
+        "index": view["index"],
+        "control_points": [list(p) for p in candidate.control_points],
+        "pixel_points": [[float(r), float(c)] for r, c in candidate.pixel_points],
+        "metrics": {
+            "bin_coverage": round(candidate.bin_coverage, 4),
+            "arch_length_mm": round(candidate.arch_length_mm, 3),
+            "angular_span_deg": round(candidate.angular_span_deg, 2),
+            "foreground_pixels": candidate.foreground_pixels,
+        },
+    }
 
 
 def locate(panorama: Panorama, row: Any, col: Any, depth_mm: Any) -> dict:
