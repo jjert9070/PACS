@@ -51,7 +51,7 @@ jobs:
             echo 'Plugin package not yet implemented; plugin-specific gate not applicable.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          uvx --python 3.12 --from ruff==0.11.13 ruff check --output-format github plugins src/pacs/shared
+          uvx --python 3.12 --from ruff==0.11.13 ruff check --output-format github plugins src/pacs/shared api/main.py api/deps.py api/routers
           uvx --python 3.12 --from pyright==1.1.401 pyright --pythonpath "$PWD/.venv/bin/python" plugins
       - name: Python architecture boundary checks
         run: uv run --locked python -m unittest tests.test_architecture_boundaries -v

@@ -667,7 +667,7 @@ class ApiMainBranchTests(unittest.TestCase):
 
                 # Login success & error
                 with patch(
-                    "api.main.sign_in",
+                    "api.routers.auth.sign_in",
                     return_value=Session("owner", "owner@test", "id-tok", time.monotonic() + 3600),
                 ):
                     r_login = client.post(
@@ -678,7 +678,7 @@ class ApiMainBranchTests(unittest.TestCase):
                     self.assertEqual(r_login.status_code, 200)
                     self.assertEqual(r_login.json()["uid"], "owner")
 
-                with patch("api.main.sign_in", side_effect=FirebaseRequestError(401)):
+                with patch("api.routers.auth.sign_in", side_effect=FirebaseRequestError(401)):
                     r_bad = client.post(
                         "/api/v1/auth/login",
                         json={"email": "owner@test", "password": "wrong"},
@@ -767,73 +767,73 @@ class ApiMainBranchTests(unittest.TestCase):
         }
 
         # /api/v1/reports/list (ok & error)
-        with patch("api.main.list_reports", return_value={"status": "ok", "code": "ok", "reports": [], "next_page_token": ""}):
+        with patch("api.routers.reports.list_reports", return_value={"status": "ok", "code": "ok", "reports": [], "next_page_token": ""}):
             self.assertEqual(
                 client.post("/api/v1/reports/list", headers=auth, json={"source_ref": src_ref}).status_code, 200,
             )
-        with patch("api.main.list_reports", return_value={"status": "failed", "code": "permission_denied"}):
+        with patch("api.routers.reports.list_reports", return_value={"status": "failed", "code": "permission_denied"}):
             self.assertEqual(
                 client.post("/api/v1/reports/list", headers=auth, json={"source_ref": src_ref}).status_code, 403,
             )
 
         # /api/v1/reports/{id}/load (ok, not_found, error)
         fake_source = unittest.mock.MagicMock(source_id="src-1")
-        with patch("api.main.load_report", return_value={"status": "ok", "code": "ok", "snapshot": {"v": 1}, "source": fake_source}):
+        with patch("api.routers.reports.load_report", return_value={"status": "ok", "code": "ok", "snapshot": {"v": 1}, "source": fake_source}):
             r_load = client.post("/api/v1/reports/R-1/load", headers=auth, json={"source_ref": src_ref})
             self.assertEqual(r_load.status_code, 200)
             self.assertEqual(r_load.json()["source_id"], "src-1")
-        with patch("api.main.load_report", return_value={"status": "not_found", "code": "not_found"}):
+        with patch("api.routers.reports.load_report", return_value={"status": "not_found", "code": "not_found"}):
             self.assertEqual(
                 client.post("/api/v1/reports/R-1/load", headers=auth, json={"source_ref": src_ref}).status_code, 404,
             )
-        with patch("api.main.load_report", return_value={"status": "failed", "code": "session_expired"}):
+        with patch("api.routers.reports.load_report", return_value={"status": "failed", "code": "session_expired"}):
             self.assertEqual(
                 client.post("/api/v1/reports/R-1/load", headers=auth, json={"source_ref": src_ref}).status_code, 401,
             )
 
         # /api/v1/reports/{id}/pdf (not_found & error)
-        with patch("api.main.export_report_pdf", return_value={"status": "not_found", "code": "not_found"}):
+        with patch("api.routers.reports.export_report_pdf", return_value={"status": "not_found", "code": "not_found"}):
             self.assertEqual(
                 client.post("/api/v1/reports/R-1/pdf", headers=auth, json={"source_ref": src_ref}).status_code, 404,
             )
-        with patch("api.main.export_report_pdf", return_value={"status": "failed", "code": "source_mismatch"}):
+        with patch("api.routers.reports.export_report_pdf", return_value={"status": "failed", "code": "source_mismatch"}):
             self.assertEqual(
                 client.post("/api/v1/reports/R-1/pdf", headers=auth, json={"source_ref": src_ref}).status_code, 403,
             )
 
         # /api/v1/holds/pending & /api/v1/holds/retry (ok & error)
-        with patch("api.main.list_pending", return_value=[]):
+        with patch("api.routers.admin.list_pending", return_value=[]):
             self.assertEqual(client.get("/api/v1/holds/pending", headers=auth).status_code, 200)
-        with patch("api.main.list_pending", side_effect=LocalStorageError("io")):
+        with patch("api.routers.admin.list_pending", side_effect=LocalStorageError("io")):
             self.assertEqual(client.get("/api/v1/holds/pending", headers=auth).status_code, 404)
 
         fake_retry = unittest.mock.MagicMock(
             sop_uid="1.2.3.4", status="registered", stage="done", message="ok",
             error_code="", original_key="k1", completed=True,
         )
-        with patch("api.main.retry_pending", return_value=fake_retry):
+        with patch("api.routers.admin.retry_pending", return_value=fake_retry):
             r_ret = client.post("/api/v1/holds/retry", headers=auth, json={"sop_uid": "1.2.3.4"})
             self.assertEqual(r_ret.status_code, 200)
             self.assertTrue(r_ret.json()["completed"])
-        with patch("api.main.retry_pending", side_effect=ValueError("bad sop")):
+        with patch("api.routers.admin.retry_pending", side_effect=ValueError("bad sop")):
             self.assertEqual(
                 client.post("/api/v1/holds/retry", headers=auth, json={"sop_uid": "bad"}).status_code, 422,
             )
 
         # /api/v1/overlays/load & /api/v1/overlays/save (ok, PermissionError->403, ValueError->422)
-        with patch("api.main.load_viewer_overlays", return_value={"drawings": [], "key_image": False}):
+        with patch("api.routers.overlays.load_viewer_overlays", return_value={"drawings": [], "key_image": False}):
             self.assertEqual(
                 client.post("/api/v1/overlays/load", headers=auth, json={"source_ref": src_ref}).status_code, 200,
             )
-        with patch("api.main.load_viewer_overlays", side_effect=PermissionError("denied")):
+        with patch("api.routers.overlays.load_viewer_overlays", side_effect=PermissionError("denied")):
             self.assertEqual(
                 client.post("/api/v1/overlays/load", headers=auth, json={"source_ref": src_ref}).status_code, 403,
             )
-        with patch("api.main.load_viewer_overlays", side_effect=ValueError("bad")):
+        with patch("api.routers.overlays.load_viewer_overlays", side_effect=ValueError("bad")):
             self.assertEqual(
                 client.post("/api/v1/overlays/load", headers=auth, json={"source_ref": src_ref}).status_code, 422,
             )
-        with patch("api.main.save_viewer_overlays", return_value={"saved": True}):
+        with patch("api.routers.overlays.save_viewer_overlays", return_value={"saved": True}):
             self.assertEqual(
                 client.post(
                     "/api/v1/overlays/save",
@@ -842,7 +842,7 @@ class ApiMainBranchTests(unittest.TestCase):
                 ).status_code,
                 200,
             )
-        with patch("api.main.save_viewer_overlays", side_effect=PermissionError("denied")):
+        with patch("api.routers.overlays.save_viewer_overlays", side_effect=PermissionError("denied")):
             self.assertEqual(
                 client.post(
                     "/api/v1/overlays/save",
@@ -851,7 +851,7 @@ class ApiMainBranchTests(unittest.TestCase):
                 ).status_code,
                 403,
             )
-        with patch("api.main.save_viewer_overlays", side_effect=ValueError("bad")):
+        with patch("api.routers.overlays.save_viewer_overlays", side_effect=ValueError("bad")):
             self.assertEqual(
                 client.post(
                     "/api/v1/overlays/save",

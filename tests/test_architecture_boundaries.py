@@ -147,6 +147,22 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 f"viewer_core.py must not import {bad}",
             )
 
+    def test_api_routers_do_not_import_each_other_or_main(self):
+        routers_dir = ROOT / "api" / "routers"
+        violations: list[str] = []
+        for path in sorted(routers_dir.glob("*.py")):
+            mod = _module_name(path)
+            if mod == "api.routers":
+                continue
+            for imp in _raw_imports(path):
+                if imp == "api.main" or imp.startswith("api.main."):
+                    violations.append(f"{mod} -> {imp} (upward import to api.main)")
+                if imp.startswith("api.routers.") and imp != mod:
+                    violations.append(f"{mod} -> {imp} (cross-router import)")
+                if imp == "api.plugins_router":
+                    violations.append(f"{mod} -> {imp} (cross-router import)")
+        self.assertEqual(violations, [], f"API router boundary violations: {violations}")
+
 
 if __name__ == "__main__":
     unittest.main()
