@@ -28,6 +28,10 @@ MIN_BIN_COVERAGE = 0.55
 MIN_ARCH_LENGTH_MM = 20.0
 MIN_ARCH_WIDTH_MM = 12.0
 NUM_ANGULAR_BINS = 25
+CURVE_SUPPORT_RADIUS_MM = 3.0
+MAX_UNSUPPORTED_SPAN_MM = 12.0
+MIN_COUNTED_SPAN_MM = 4.0
+MAX_TOTAL_UNSUPPORTED_MM = 16.0
 
 
 class AutoArchUnavailable(ContractError):
@@ -146,6 +150,32 @@ def _smooth_polar_radii(thetas: np.ndarray, radii: np.ndarray, valid: np.ndarray
     padded = np.pad(interp, 2, mode="edge")
     local = np.convolve(padded, kernel, mode="valid")
     return np.where(valid, 0.65 * local + 0.35 * poly_r, poly_r)
+
+
+def _unsupported_spans_mm(
+    curve: np.ndarray, foreground: np.ndarray, origin: np.ndarray, row_step: np.ndarray, col_step: np.ndarray,
+) -> np.ndarray:
+    """Measure contiguous curve runs more than the support radius from cohesive foreground."""
+    row_mm, col_mm = float(np.linalg.norm(row_step)), float(np.linalg.norm(col_step))
+    relative = curve - origin
+    rows = relative @ row_step / row_mm**2
+    cols = relative @ col_step / col_mm**2
+    row_radius, col_radius = CURVE_SUPPORT_RADIUS_MM / row_mm, CURVE_SUPPORT_RADIUS_MM / col_mm
+    height, width = foreground.shape
+    supported = np.zeros(len(curve), dtype=bool)
+    for index, (row, col) in enumerate(zip(rows, cols)):
+        top, bottom = max(0, math.ceil(row - row_radius)), min(height, math.floor(row + row_radius) + 1)
+        left, right = max(0, math.ceil(col - col_radius)), min(width, math.floor(col + col_radius) + 1)
+        if top >= bottom or left >= right:
+            continue
+        dy = (np.arange(top, bottom) - row) * row_mm
+        dx = (np.arange(left, right) - col) * col_mm
+        nearby = dy[:, None] ** 2 + dx[None, :] ** 2 <= CURVE_SUPPORT_RADIUS_MM**2
+        supported[index] = np.any(foreground[top:bottom, left:right] & nearby)
+
+    distance = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+    transitions = np.flatnonzero(np.diff(np.r_[False, ~supported, False]))
+    return distance[transitions[1::2] - 1] - distance[transitions[::2]]
 
 
 def extract_arch_from_guide(guide_data: dict[str, Any], num_points: int = 9) -> AutoArchCandidate:
@@ -279,6 +309,15 @@ def extract_arch_from_guide(guide_data: dict[str, Any], num_points: int = 9) -> 
         dense = _catmull_rom(np.array(spec.control_points), 0.25)
         if _crosses_itself(dense, up):
             raise AutoArchUnavailable("invalid_candidate", "추출된 곡선이 교차합니다. 수동으로 점을 찍어 주세요.")
+        foreground = np.zeros(pixels.shape, dtype=bool)
+        foreground[rows.astype(int), cols.astype(int)] = True
+        unsupported = _unsupported_spans_mm(dense, foreground, origin, row_step, col_step)
+        if np.any(unsupported > MAX_UNSUPPORTED_SPAN_MM) or (
+            unsupported[unsupported >= MIN_COUNTED_SPAN_MM].sum() > MAX_TOTAL_UNSUPPORTED_MM
+        ):
+            raise AutoArchUnavailable(
+                "invalid_candidate", "밝은 구조와 떨어진 곡선 구간이 길어 자동 추출을 사용할 수 없습니다. 수동으로 점을 찍어 주세요.",
+            )
     except AutoArchUnavailable:
         raise
     except ContractError as err:

@@ -143,6 +143,28 @@ class AutoArchTests(unittest.TestCase):
         depths = [abs(pano.project(pt.tolist()).depth_mm) for pt in gt_lps[15:-15:5]]
         self.assertLess(float(np.mean(depths)), 1.5)
 
+    def test_falls_back_if_arch_crosses_a_distant_bright_structure(self):
+        vol, _ = make_arch_volume(artifact=(28, 23, 0, 4, 2000))
+        with self.assertRaises(AutoArchUnavailable) as ctx:
+            extract_arch_curve(vol, vol.voxels.shape[0] // 2, 8.0)
+        self.assertEqual(ctx.exception.code, "invalid_candidate")
+        self.assertIn("떨어진 곡선 구간", str(ctx.exception))
+
+    def test_tracks_selected_superior_and_inferior_jaw_planes(self):
+        lower, _ = make_arch_volume(radius_mm=17)
+        upper, _ = make_arch_volume(radius_mm=26)
+        gap = np.zeros_like(lower.voxels[:8])
+        voxels = np.concatenate((lower.voxels, gap, upper.voxels))
+        both = volume(voxels.shape, lower.spacing_mm, lower.origin_mm, IDENTITY, voxels)
+        indices = (lower.voxels.shape[0] // 2, len(lower.voxels) + len(gap) + len(upper.voxels) // 2)
+        candidates = [extract_arch_curve(both, index, 8.0) for index in indices]
+        for index, candidate in zip(indices, candidates):
+            expected_z = both.origin_mm[2] + index * both.spacing_mm[0]
+            points = np.asarray(candidate.control_points)
+            np.testing.assert_allclose(points[:, 2], expected_z, atol=1e-9)
+            self.assertLess(points[0, 0], points[-1, 0])
+        self.assertGreater(candidates[1].arch_length_mm, candidates[0].arch_length_mm)
+
     def test_failure_cases_raise_auto_arch_unavailable(self):
         # 1. Flat / empty volume
         empty = volume((16, 80, 80), (0.8, 0.5, 0.5), (-20.0, -20.0, -6.0), IDENTITY, np.zeros((16, 80, 80)))

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import {
   depthText,
   guideIndexOf,
@@ -13,18 +13,10 @@ import {
   type Send,
   type Vec3,
 } from "./dental";
+import { readToothNotes, writeToothNote } from "./panoramaToothNotes";
 
 type Pixel = [number, number];
-
-export function PanoramaSection({
-  draft,
-  busy,
-  run,
-  send,
-  onArch,
-  onMove,
-  crossSection,
-}: {
+type PanoramaSectionProps = {
   draft: DentalDraft;
   busy: boolean;
   run: (label: string, work: () => Promise<void>) => Promise<void>;
@@ -32,7 +24,24 @@ export function PanoramaSection({
   onArch: (arch: ArchSpec) => void;
   onMove: (point: Vec3) => void;
   crossSection: (plane: LocateResult["cross_section"]) => Promise<{ png_b64: string }>;
-}) {
+  toothNoteScope?: readonly string[];
+};
+
+export function PanoramaSection(props: PanoramaSectionProps) {
+  const key = JSON.stringify([props.toothNoteScope, props.draft.source.source_snapshot_id]);
+  return <PanoramaSource key={key} {...props} />;
+}
+
+function PanoramaSource({
+  draft,
+  busy,
+  run,
+  send,
+  onArch,
+  onMove,
+  crossSection,
+  toothNoteScope,
+}: PanoramaSectionProps) {
   const [guide, setGuide] = useState<Guide | null>(null),
     [slab, setSlab] = useState(10),
     [points, setPoints] = useState<Pixel[]>([]),
@@ -48,6 +57,24 @@ export function PanoramaSection({
     [autoNotice, setAutoNotice] = useState("");
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
+  const building = useRef(false);
+  const snapshot = draft.source.source_snapshot_id;
+  const noteScope = toothNoteScope && [...toothNoteScope, snapshot];
+  const [toothNotes, setToothNotes] = useState(() => noteScope ? readToothNotes(noteScope) : []);
+  const [toothNumber, setToothNumber] = useState("");
+  const [noteError, setNoteError] = useState("");
+  useLayoutEffect(() => () => { clicks.current++; }, []);
+
+  function changeToothNote(number: number, point: Vec3 | null) {
+    if (!noteScope) return;
+    if (!writeToothNote(noteScope, number, point)) {
+      setNoteError("이 기기에 치아 번호를 저장하지 못했습니다.");
+      return;
+    }
+    setToothNotes(readToothNotes(noteScope));
+    setNoteError("");
+    if (point) setToothNumber("");
+  }
 
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
@@ -89,10 +116,11 @@ export function PanoramaSection({
       setThickness(arch.thickness_mm || 8);
       setMode(arch.mode);
     });
-  const cardsKey = draft.cards.map((c) => c.finding.finding_id).join();
+  const findings = draft.cards.map((card) => card.finding);
+  const cardsKey = JSON.stringify(findings);
   const build = () =>
     run("파노라마 만드는 중", async () => {
-      if (!guide) return;
+      if (!guide || guide.source.source_snapshot_id !== snapshot || building.current) return;
       const curve: ArchSpec = {
         control_points: points.map(([row, col]) => guideToLps(guide, row, col)),
         above_mm: above,
@@ -101,40 +129,52 @@ export function PanoramaSection({
         thickness_mm: mode === "single" ? 0 : thickness,
         mode,
       };
-      const made = await send<PanoramaResult>("dental-panorama/reconstruct", {
-        curve,
-        findings: draft.cards.map((c) => c.finding),
-      });
-      clicks.current++;
-      setResult(made);
-      setBuiltFrom(cardsKey);
+      building.current = true;
+      const generation = ++clicks.current;
       setPlace(null);
       setSection("");
-      onArch({
-        control_points: made.spec.control_points,
-        above_mm: made.spec.above_mm,
-        below_mm: made.spec.below_mm,
-        step_mm: made.spec.step_mm,
-        thickness_mm: made.spec.thickness_mm,
-        mode: made.spec.mode,
-      });
+      try {
+        const made = await send<PanoramaResult>("dental-panorama/reconstruct", { curve, findings });
+        if (generation !== clicks.current || made.source.source_snapshot_id !== snapshot) return;
+        setResult(made);
+        setBuiltFrom(cardsKey);
+        onArch({
+          control_points: made.spec.control_points,
+          above_mm: made.spec.above_mm,
+          below_mm: made.spec.below_mm,
+          step_mm: made.spec.step_mm,
+          thickness_mm: made.spec.thickness_mm,
+          mode: made.spec.mode,
+        });
+      } finally {
+        building.current = false;
+      }
     });
   const locate = (row: number, col: number) => {
-    if (!result) return;
+    if (!result || building.current) return;
     const click = ++clicks.current;
+    setPlace(null);
+    setSection("");
     void run("위치 확인 중", async () => {
-      const found = await send<LocateResult>("dental-panorama/locate", {
-        artifact_id: result.artifact_id,
-        row,
-        col,
-      });
-      // A later click or a rebuilt panorama makes this answer stale.
-      if (click !== clicks.current || found.sampling_id !== result.sampling_id) return;
-      setPlace(found);
-      setSection("");
-      onMove(found.point_lps);
-      const image = await crossSection(found.cross_section);
-      if (click === clicks.current) setSection(image.png_b64);
+      try {
+        const found = await send<LocateResult>("dental-panorama/locate", {
+          artifact_id: result.artifact_id,
+          row,
+          col,
+        });
+        if (
+          click !== clicks.current ||
+          found.artifact_id !== result.artifact_id ||
+          found.sampling_id !== result.sampling_id ||
+          found.series_uid !== result.source.series_uid
+        ) return;
+        setPlace(found);
+        onMove(found.point_lps);
+        const image = await crossSection(found.cross_section);
+        if (click === clicks.current) setSection(image.png_b64);
+      } catch (error) {
+        if (click === clicks.current) throw error;
+      }
     });
   };
   const toPixel = (e: PointerEvent<SVGSVGElement>, width: number, height: number): Pixel => {
@@ -195,7 +235,8 @@ export function PanoramaSection({
             </label>
           </div>
           <p className="hint">
-            치열을 따라 점을 3개 이상 찍으세요. 점은 끌어서 옮길 수 있고, 단면을 바꾸면 점이 지워집니다.
+            확인할 턱의 축상 단면을 선택하세요. 자동 추출은 상악·하악을 판별하지 않습니다.
+            수동으로 그리려면 치열을 따라 점을 3개 이상 찍으세요. 점은 끌어서 옮길 수 있고, 단면을 바꾸면 점이 지워집니다.
           </p>
           <div className="dental-image">
             <img src={"data:image/png;base64," + guide.png_b64} alt="치열 곡선을 그릴 축상 투영 영상" />
@@ -351,6 +392,46 @@ export function PanoramaSection({
               src={"data:image/png;base64," + section}
               alt="선택한 위치의 치열 단면"
             />
+          )}
+        </>
+      )}
+      {noteScope && (
+        <>
+          <h4>치아 번호 기록</h4>
+          <p className="hint">파노라마에서 위치를 선택해 번호를 기록합니다. 이 기기의 같은 계정과 원본에서 다시 열 수 있습니다.</p>
+          <div className="dental-row">
+            <label>
+              치아 번호 (1~99)
+              <input
+                inputMode="numeric"
+                maxLength={2}
+                value={toothNumber}
+                onChange={(e) => setToothNumber(e.target.value)}
+              />
+            </label>
+            <button type="button" disabled={busy || !place || !/^[1-9]\d?$/.test(toothNumber)}
+              onClick={() => { if (place) changeToothNote(Number(toothNumber), place.point_lps); }}>
+              선택 위치에 번호 기록
+            </button>
+          </div>
+          {noteError && <p className="warning" role="alert">{noteError}</p>}
+          {toothNotes.length > 0 && (
+            <ul aria-label="기록한 치아 번호">
+              {toothNotes.map(({ number, point }) => (
+                <li key={number}>
+                  치아 {number}{" "}
+                  <button type="button" disabled={busy} onClick={() => {
+                    clicks.current++;
+                    setPlace(null);
+                    setSection("");
+                    onMove(point);
+                  }}>치아 {number} 위치로 이동</button>{" "}
+                  <button type="button" disabled={busy} onClick={() => changeToothNote(number, null)}>
+                    치아 {number} 기록 지우기
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}
