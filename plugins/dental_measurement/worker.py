@@ -45,11 +45,12 @@ class WorkerSettings:
 
 def _limit_memory(megabytes: int):
     def apply():
-        import resource     # POSIX only
+        if sys.platform != "win32":     # only called on POSIX; the check also tells type checkers so
+            import resource
 
-        size = megabytes * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (size, size))
-        os.setsid()         # own process group, so a timeout stops the torch child too
+            size = megabytes * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (size, size))
+            os.setsid()         # own process group, so a timeout stops the torch child too
     return apply
 
 
@@ -90,12 +91,13 @@ class ProcessWorker:
             process = subprocess.Popen(command, cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                        **extra)
             try:
-                _, error = process.communicate(timeout=s.timeout_s)
+                _, stderr = process.communicate(timeout=s.timeout_s)
             except subprocess.TimeoutExpired:
                 _stop(process)
                 raise WorkerTimeout("inference took too long") from None
             if process.returncode != 0:
-                raise RuntimeError("inference process failed: " + error.decode("utf-8", "replace")[-500:])
+                detail = stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else str(stderr or "")
+                raise RuntimeError("inference process failed: " + detail[-500:])
             return json.loads(out.read_text(encoding="utf-8"))
 
 
