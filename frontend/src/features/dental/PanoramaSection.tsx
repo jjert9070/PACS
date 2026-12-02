@@ -13,6 +13,7 @@ import {
   type Send,
   type Vec3,
 } from "./dental";
+import { readToothNotes, writeToothNote } from "./panoramaToothNotes";
 
 type Pixel = [number, number];
 type PanoramaSectionProps = {
@@ -23,10 +24,12 @@ type PanoramaSectionProps = {
   onArch: (arch: ArchSpec) => void;
   onMove: (point: Vec3) => void;
   crossSection: (plane: LocateResult["cross_section"]) => Promise<{ png_b64: string }>;
+  toothNoteScope?: readonly string[];
 };
 
 export function PanoramaSection(props: PanoramaSectionProps) {
-  return <PanoramaSource key={props.draft.source.source_snapshot_id} {...props} />;
+  const key = JSON.stringify([props.toothNoteScope, props.draft.source.source_snapshot_id]);
+  return <PanoramaSource key={key} {...props} />;
 }
 
 function PanoramaSource({
@@ -37,6 +40,7 @@ function PanoramaSource({
   onArch,
   onMove,
   crossSection,
+  toothNoteScope,
 }: PanoramaSectionProps) {
   const [guide, setGuide] = useState<Guide | null>(null),
     [slab, setSlab] = useState(10),
@@ -55,7 +59,22 @@ function PanoramaSource({
   const clicks = useRef(0);
   const building = useRef(false);
   const snapshot = draft.source.source_snapshot_id;
+  const noteScope = toothNoteScope && [...toothNoteScope, snapshot];
+  const [toothNotes, setToothNotes] = useState(() => noteScope ? readToothNotes(noteScope) : []);
+  const [toothNumber, setToothNumber] = useState("");
+  const [noteError, setNoteError] = useState("");
   useLayoutEffect(() => () => { clicks.current++; }, []);
+
+  function changeToothNote(number: number, point: Vec3 | null) {
+    if (!noteScope) return;
+    if (!writeToothNote(noteScope, number, point)) {
+      setNoteError("이 기기에 치아 번호를 저장하지 못했습니다.");
+      return;
+    }
+    setToothNotes(readToothNotes(noteScope));
+    setNoteError("");
+    if (point) setToothNumber("");
+  }
 
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
@@ -134,6 +153,8 @@ function PanoramaSource({
   const locate = (row: number, col: number) => {
     if (!result || building.current) return;
     const click = ++clicks.current;
+    setPlace(null);
+    setSection("");
     void run("위치 확인 중", async () => {
       try {
         const found = await send<LocateResult>("dental-panorama/locate", {
@@ -148,7 +169,6 @@ function PanoramaSource({
           found.series_uid !== result.source.series_uid
         ) return;
         setPlace(found);
-        setSection("");
         onMove(found.point_lps);
         const image = await crossSection(found.cross_section);
         if (click === clicks.current) setSection(image.png_b64);
@@ -372,6 +392,46 @@ function PanoramaSource({
               src={"data:image/png;base64," + section}
               alt="선택한 위치의 치열 단면"
             />
+          )}
+        </>
+      )}
+      {noteScope && (
+        <>
+          <h4>치아 번호 기록</h4>
+          <p className="hint">파노라마에서 위치를 선택해 번호를 기록합니다. 이 기기의 같은 계정과 원본에서 다시 열 수 있습니다.</p>
+          <div className="dental-row">
+            <label>
+              치아 번호 (1~99)
+              <input
+                inputMode="numeric"
+                maxLength={2}
+                value={toothNumber}
+                onChange={(e) => setToothNumber(e.target.value)}
+              />
+            </label>
+            <button type="button" disabled={busy || !place || !/^[1-9]\d?$/.test(toothNumber)}
+              onClick={() => { if (place) changeToothNote(Number(toothNumber), place.point_lps); }}>
+              선택 위치에 번호 기록
+            </button>
+          </div>
+          {noteError && <p className="warning" role="alert">{noteError}</p>}
+          {toothNotes.length > 0 && (
+            <ul aria-label="기록한 치아 번호">
+              {toothNotes.map(({ number, point }) => (
+                <li key={number}>
+                  치아 {number}{" "}
+                  <button type="button" disabled={busy} onClick={() => {
+                    clicks.current++;
+                    setPlace(null);
+                    setSection("");
+                    onMove(point);
+                  }}>치아 {number} 위치로 이동</button>{" "}
+                  <button type="button" disabled={busy} onClick={() => changeToothNote(number, null)}>
+                    치아 {number} 기록 지우기
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </>
       )}

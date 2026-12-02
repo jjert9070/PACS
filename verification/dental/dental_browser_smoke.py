@@ -212,6 +212,9 @@ def use_plugins(page, volume, shots):
     assert math.dist(point, gap) < 1.5, (point, gap)
     assert math.dist(mpr_position(page), point) < 0.2
     assert made["spec"]["control_points"][0][0] < 0 < made["spec"]["control_points"][-1][0]
+    page.get_by_label("치아 번호 (1~99)").fill("46")
+    page.get_by_role("button", name="선택 위치에 번호 기록").click()
+    expect(page.get_by_role("button", name="치아 46 위치로 이동")).to_be_visible()
     if shots:
         image.scroll_into_view_if_needed()
         page.screenshot(path=shots / "panorama.png")
@@ -239,7 +242,7 @@ def main(shots):
             context.close()
             return result
 
-        def reopened(page):
+        def reopened(page, device_note=False):
             page.get_by_role("tab", name="치과").click()
             page.get_by_role("button", name="이 시리즈로 시작").click()
             expect(page.get_by_text("저장 버전 1")).to_be_visible(timeout=30000)
@@ -247,13 +250,26 @@ def main(shots):
             expect(page.get_by_label("계측 카드 전문가 ROI")).to_be_visible()
             page.get_by_role("button", name="저장된 곡선 열기").click()
             expect(page.get_by_label("치열 곡선").locator("circle")).to_have_count(7, timeout=30000)
+            note = page.get_by_role("button", name="치아 46 위치로 이동")
+            expect(note).to_have_count(int(device_note))
+            if device_note:
+                note.click()
+                page.wait_for_timeout(300)
 
         def tabs(page):
             page.wait_for_timeout(1500)
             return page.get_by_role("tab", name="치과").count()
 
         with serve(dist, fixture, ("dental-measurement", "dental-panorama")) as url:
-            error_mm = visit(url, lambda page: use_plugins(page, volume, shots))
+            def use_and_reopen(page):
+                error = use_plugins(page, volume, shots)
+                target = mpr_position(page)
+                open_volume(page, url)
+                reopened(page, device_note=True)
+                assert math.dist(mpr_position(page), target) < 0.2
+                return error
+
+            error_mm = visit(url, use_and_reopen)
             visit(url, reopened)
         for plugins in ((), ("dental-measurement",), ("dental-panorama",)):
             with serve(dist, fixture, plugins) as url:
@@ -269,7 +285,8 @@ def main(shots):
                 visit(url, check)
         browser.close()
         assert not errors, errors
-    print(f"Dental smoke passed (radius {RADIUS} mm jaw): projected-centre round trip {error_mm:.3f} mm, saved, reopened, 4 ON/OFF.")
+    print(f"Dental smoke passed (radius {RADIUS} mm jaw): projected-centre round trip {error_mm:.3f} mm, "
+          "saved, reopened, tooth note restored in the same profile and absent in a new profile, 4 ON/OFF.")
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ export function DentalPanel({
   }, []);
 
   const seriesUid = source.series.series_id;
+  const noteOwner = api.getSession()?.uid;
   const send: Send = async (path, body = {}) => {
     const requestId = safeRandomHex32();
     const signal = alive.current.signal;
@@ -443,6 +444,8 @@ export function DentalPanel({
       {panorama && !kept && (
         <PanoramaSection
           draft={draft}
+          toothNoteScope={noteOwner ? [noteOwner, __PACS_PROJECT_ID__, source.study.issuer,
+            source.study.patient_id, source.study.study_id, seriesUid] : undefined}
           busy={!!busy}
           run={run}
           send={send}

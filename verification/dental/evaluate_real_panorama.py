@@ -89,6 +89,23 @@ def nearest_sampled_plane(panorama: Panorama, point: np.ndarray) -> tuple[float,
     return float(rows[column]), column, float(distance[column])
 
 
+def forward_marker_pixel(panorama: Panorama, center: np.ndarray) -> tuple[int, int, float]:
+    """Independently render a marker at the supplied LPS center into the sampled CPR slab."""
+    height, width = panorama.pixels.shape
+    vertical = (panorama.rows_above - np.arange(height)) * panorama.spec.step_mm
+    midpoints = panorama.curve[None, :, :] + vertical[:, None, None] * np.asarray(panorama.spec.up)
+    offsets = center - midpoints
+    outward = panorama.outward[None, :, :]
+    distances = np.sum(offsets * outward, axis=2)
+    depth = np.clip(distances, -panorama.half_thickness_mm, panorama.half_thickness_mm)
+    residual = np.linalg.norm(offsets - depth[..., None] * outward, axis=2)
+    residual[~panorama.mask] = np.inf
+    row, col = divmod(int(np.argmin(residual)), width)
+    if not np.isfinite(residual[row, col]):
+        raise ValueError("no_valid_marker_projection")
+    return row, col, float(residual[row, col])
+
+
 def evaluate_case(folder: Path, preview_dir: Path | None) -> dict:
     result = {"alias": folder.name, "status": "unavailable"}
     slab = None
@@ -117,6 +134,12 @@ def evaluate_case(folder: Path, preview_dir: Path | None) -> dict:
         known = panorama.locate(projected.row, projected.col, projected.depth_mm)
         result["roi_roundtrip_mm"] = round(float(np.linalg.norm(np.asarray(known.point_lps) - center)), 5)
         result["roi_center_in_slab"] = projected.in_slab
+        if projected.in_slab:
+            marker_row, marker_col, marker_distance = forward_marker_pixel(panorama, center)
+            result["roi_projection_vs_forward_marker_px"] = round(
+                float(np.hypot(projected.row - marker_row, projected.col - marker_col)), 4,
+            )
+            result["roi_forward_marker_sample_distance_mm"] = round(marker_distance, 4)
         representative = panorama.locate(projected.row, projected.col)
         result["roi_to_representative_mm"] = round(float(np.linalg.norm(np.asarray(representative.point_lps) - center)), 3)
         plane = panorama.cross_section(projected.row, projected.col)

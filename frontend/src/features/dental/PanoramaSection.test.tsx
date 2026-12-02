@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it, vi } from "vitest";
 import { PanoramaSection } from "./PanoramaSection";
 import type { DentalDraft, Guide, LocateResult, PanoramaResult, Send } from "./dental";
+import { clearDentalDrafts, hasDentalDrafts } from "./draftStore";
 
 const source: DentalDraft["source"] = {
   request_id: "request", series_uid: "2.25.1", frame_of_reference_uid: "2.25.2",
@@ -35,7 +36,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function openPanorama() {
+async function openPanorama(toothNoteScope?: readonly string[]) {
   let rebuild: Promise<PanoramaResult> | null = null;
   let locate = Promise.resolve(location);
   const request = vi.fn(async (path: string, _body?: object) => {
@@ -51,7 +52,7 @@ async function openPanorama() {
   const onMove = vi.fn();
   const crossSection = vi.fn(async () => ({ png_b64: "section" }));
   const props = {
-    draft, busy: false, send: request as Send, onMove, crossSection, onArch: vi.fn(),
+    draft, busy: false, send: request as Send, onMove, crossSection, onArch: vi.fn(), toothNoteScope,
     run: (_label: string, work: () => Promise<void>) => work(),
   };
   const view = render(<PanoramaSection {...props} />);
@@ -64,7 +65,7 @@ async function openPanorama() {
   vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 60, 40));
   const point = () => fireEvent.pointerDown(image, { button: 0, clientX: 37.5, clientY: 37.5 });
   return {
-    request, onMove, crossSection, point, build,
+    request, onMove, crossSection, point, build, props, unmount: view.unmount,
     deferLocation: (value: Promise<LocateResult>) => { locate = value; },
     deferRebuild: (value: Promise<PanoramaResult>) => { rebuild = value; },
     switchOriginal: () => view.rerender(<PanoramaSection {...props} draft={{ ...draft,
@@ -110,4 +111,41 @@ it("clears a prior guide, image, and pending movement when the originals change"
   expect(harness.onMove).not.toHaveBeenCalled();
   expect(screen.queryByLabelText("파노라마 위치 선택")).toBeNull();
   expect(screen.queryByLabelText("치열 곡선")).toBeNull();
+});
+
+it("keeps a manually numbered location for the same owner and originals after reopening", async () => {
+  const scope = ["owner", "project", "issuer", "patient", "study", "series"];
+  const harness = await openPanorama(scope);
+  const field = screen.getByRole("textbox", { name: /치아 번호/ });
+  const record = screen.getByRole("button", { name: "선택 위치에 번호 기록" });
+  fireEvent.change(field, { target: { value: "46" } });
+  expect(record).toBeDisabled();
+  await act(async () => { harness.point(); });
+  fireEvent.click(record);
+  expect(hasDentalDrafts("owner")).toBe(true);
+  harness.unmount();
+
+  const reopened = render(<PanoramaSection {...harness.props} />);
+  fireEvent.click(screen.getByRole("button", { name: "치아 46 위치로 이동" }));
+  expect(harness.onMove).toHaveBeenLastCalledWith(location.point_lps);
+  reopened.rerender(<PanoramaSection {...harness.props} toothNoteScope={["other", ...scope.slice(1)]} />);
+  expect(screen.queryByRole("button", { name: "치아 46 위치로 이동" })).toBeNull();
+  reopened.rerender(<PanoramaSection {...harness.props} draft={{ ...draft,
+    source: { ...source, source_snapshot_id: "different" },
+  }} />);
+  expect(screen.queryByRole("button", { name: "치아 46 위치로 이동" })).toBeNull();
+  clearDentalDrafts("owner");
+  reopened.rerender(<PanoramaSection {...harness.props} />);
+  expect(screen.queryByRole("button", { name: "치아 46 위치로 이동" })).toBeNull();
+});
+
+it("reports a failed write without clearing the entered tooth number", async () => {
+  const harness = await openPanorama(["owner", "project", "issuer", "patient", "study", "series"]);
+  await act(async () => { harness.point(); });
+  const field = screen.getByRole("textbox", { name: /치아 번호/ });
+  fireEvent.change(field, { target: { value: "46" } });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("storage disabled"); });
+  fireEvent.click(screen.getByRole("button", { name: "선택 위치에 번호 기록" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("저장하지 못했습니다");
+  expect(field).toHaveValue("46");
 });
