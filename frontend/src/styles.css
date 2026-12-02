@@ -2630,9 +2630,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .selected-object-hud .soh-badge,
-.selected-object-hud strong {
+.selected-object-hud strong,
+.soh-actions > span {
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@media (max-width: 1200px) {
+  .tool-flyout:last-of-type .flyout-panel {
+    left: auto;
+    right: 0;
+  }
 }
 
 .soh-actions .soh-colors .color-swatch,

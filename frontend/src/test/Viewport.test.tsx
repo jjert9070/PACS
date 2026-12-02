@@ -738,9 +738,12 @@ it("edits contour vertices without deleting fixed-shape control points or locked
   });
   (gpu as any).worldToCanvas = (p: number[]) => [p[0], p[1]];
   const onErase = vi.fn();
+  const onUpdateAnnotation = vi.fn();
   const onVisibilityChange = vi.fn();
+  const onToggleAnnotationsHidden = vi.fn();
   const bubbledDelete = vi.fn();
   let locked = false;
+  let allHidden = false;
   let isActive = true;
   const props = () => (
     <Viewport
@@ -749,16 +752,19 @@ it("edits contour vertices without deleting fixed-shape control points or locked
       active={isActive}
       tool="select"
       overlays
+      annotationsHidden={allHidden}
       annotationsLocked={locked}
       onActive={handler}
       onFrame={handler}
       onView={handler}
       onGeometry={handler}
+      onUpdateAnnotation={onUpdateAnnotation}
       onDrawing={onDrawing}
       onUpdateDrawing={onUpdateDrawing}
       onSelect={handler}
       onErase={onErase}
       onVisibilityChange={onVisibilityChange}
+      onToggleAnnotationsHidden={onToggleAnnotationsHidden}
       onError={handler}
     />
   );
@@ -976,6 +982,36 @@ it("edits contour vertices without deleting fixed-shape control points or locked
     expect(
       container.querySelector('[data-ruler-label="true"] text'),
     ).toHaveTextContent("20.5 mm");
+    // Dragging a line endpoint in Select mode commits updated geometry via onUpdateAnnotation.
+    fireEvent.pointerDown(area, {
+      button: 0,
+      clientX: 50,
+      clientY: 10,
+      pointerId: 5,
+    });
+    fireEvent.pointerMove(area, {
+      button: 0,
+      clientX: 70,
+      clientY: 10,
+      pointerId: 5,
+    });
+    fireEvent.pointerUp(area, {
+      button: 0,
+      clientX: 70,
+      clientY: 10,
+      pointerId: 5,
+    });
+    expect(onUpdateAnnotation).toHaveBeenCalledWith(
+      "qa-line",
+      expect.objectContaining({
+        kind: "line",
+        points: [
+          [10, 10],
+          [70, 10],
+        ],
+      }),
+    );
+    onUpdateAnnotation.mockClear();
     // Box-selecting control points must never delete the entire polygon.
     frame.annotations = [];
     frame.drawings = [
@@ -1171,6 +1207,17 @@ it("edits contour vertices without deleting fixed-shape control points or locked
     expect(
       container.querySelector('[data-overlay-id="ellipse"]'),
     ).not.toBeNull();
+    // Temporarily hiding all annotations also exposes them in the hidden-object list.
+    allHidden = true;
+    rerender(props());
+    expect(container.querySelector('[data-overlay-id="ellipse"]')).toBeNull();
+    expect(within(container).getByText("숨긴 도형 1개")).not.toBeNull();
+    fireEvent.click(
+      within(container).getByRole("button", { name: /^다시 표시:/ }),
+    );
+    expect(onToggleAnnotationsHidden).toHaveBeenCalledOnce();
+    allHidden = false;
+    rerender(props());
   } finally {
     window.removeEventListener("keydown", bubbledDelete);
     unmount();

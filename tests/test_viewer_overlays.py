@@ -94,20 +94,19 @@ class ViewerOverlayStoreTests(unittest.TestCase):
 
         def fake_request(resource, session, payload=None):
             if resource.endswith(":commit"):
-                fields = dict(payload["writes"][0]["update"]["fields"])
-                fields["updated_at"] = {"timestampValue": "2026-11-25T03:00:00Z"}
-                head = payload["writes"][0]["update"]["name"]
-                stored[head] = {
-                    "name": head,
-                    "updateTime": "2026-11-25T03:00:00Z",
-                    "fields": fields,
-                }
-                version = payload["writes"][1]["update"]["name"]
-                stored[version] = {
-                    "name": version,
-                    "updateTime": "2026-11-25T03:00:00Z",
-                    "fields": dict(payload["writes"][1]["update"]["fields"]),
-                }
+                for write in payload["writes"]:
+                    fields = dict(write["update"]["fields"])
+                    self.assertEqual(
+                        set(fields.keys()),
+                        {"owner_uid", "overlay_key", "source_ref_json", "drawings_json", "key_image"},
+                    )
+                    fields["updated_at"] = {"timestampValue": "2026-11-25T03:00:00Z"}
+                    doc_name = write["update"]["name"]
+                    stored[doc_name] = {
+                        "name": doc_name,
+                        "updateTime": "2026-11-25T03:00:00Z",
+                        "fields": fields,
+                    }
                 return {"writeResults": [{"updateTime": "2026-11-25T03:00:00Z"}]}
             if resource not in stored:
                 raise FirebaseRequestError(404)

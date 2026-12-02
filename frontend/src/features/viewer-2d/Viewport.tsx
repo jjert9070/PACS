@@ -80,6 +80,7 @@ export function Viewport({
   onFrame,
   onView,
   onGeometry,
+  onUpdateAnnotation,
   onDrawing,
   onUpdateDrawing,
   onVisibilityChange,
@@ -127,6 +128,7 @@ export function Viewport({
   onFrame: (frame: number) => void;
   onView: (view: View) => void;
   onGeometry: (geometry: Geometry, profile: boolean) => void;
+  onUpdateAnnotation?: (annotationId: string, geometry: Geometry) => void;
   onDrawing?: (drawing: DrawingOverlay) => void;
   onUpdateDrawing?: (drawing: DrawingOverlay) => void;
   onVisibilityChange?: (hiddenIds: string[]) => void;
@@ -164,6 +166,7 @@ export function Viewport({
     pane,
     tool,
     onGeometry,
+    onUpdateAnnotation,
     onDrawing,
     onUpdateDrawing,
     onView,
@@ -175,6 +178,7 @@ export function Viewport({
     pane,
     tool,
     onGeometry,
+    onUpdateAnnotation,
     onDrawing,
     onUpdateDrawing,
     onView,
@@ -248,6 +252,7 @@ export function Viewport({
     [lassoDraft, setLassoDraft] = useState<Point[] | null>(null),
     [multiSelected, setMultiSelected] = useState<string[]>([]),
     [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null),
+    [annotationPreview, setAnnotationPreview] = useState<Annotation | null>(null),
     [paint, setPaint] = useState(0);
   const lastMiddleClick = useRef(0);
   const [fallbackReason, setFallbackReason] = useState("");
@@ -275,10 +280,18 @@ export function Viewport({
     rightClickHitId?: string | null;
     selectMode?: "box" | "lasso";
     lassoPoints?: Point[];
+    lastErasePt?: Point;
     dragHandle?: {
       drawing: DrawingOverlay;
       handleIndex: number;
     };
+    dragAnnotationHandle?: {
+      annotation: Annotation;
+      handleIndex: number;
+    };
+    dragMove?:
+      | { hitId: string; kind: "drawing"; drawing: DrawingOverlay }
+      | { hitId: string; kind: "annotation"; annotation: Annotation };
   } | null>(null);
   const frame = pane.frames[pane.frame],
     view = frame.view;
@@ -299,13 +312,19 @@ export function Viewport({
   const lastValidFallbackUrl = useRef("");
   useEffect(() => setProcessedFailed(false), [processedUrl]);
   const hiddenIds = new Set(frame.hiddenObjectIds ?? []);
-  const hiddenObjects = [
+  const allFrameObjects = [
     ...frame.annotations.map((a) => ({ id: a.annotation_id, label: a.label })),
     ...(frame.drawings ?? []).map((d) => ({
       id: d.id,
       label: formatDrawingLabel(d),
     })),
-  ].filter((o) => hiddenIds.has(o.id));
+  ];
+  const visibleObjectCount = allFrameObjects.filter(
+    (o) => !hiddenIds.has(o.id),
+  ).length;
+  const hiddenObjects = annotationsHidden
+    ? allFrameObjects
+    : allFrameObjects.filter((o) => hiddenIds.has(o.id));
   const changeVisibility = (ids: string[], hide: boolean) => {
     const next = new Set(hiddenIds);
     ids.forEach((id) => (hide ? next.add(id) : next.delete(id)));
@@ -313,6 +332,28 @@ export function Viewport({
     setMultiSelected([]);
     setSelectedControl(null);
     onSelect("");
+  };
+  const restoreSingleHiddenObject = (targetId: string) => {
+    if (annotationsHidden) {
+      const remainingHidden = allFrameObjects
+        .filter((o) => o.id !== targetId)
+        .map((o) => o.id);
+      onVisibilityChange?.(remainingHidden);
+      onToggleAnnotationsHidden?.();
+      setMultiSelected([]);
+      setSelectedControl(null);
+      onSelect("");
+      return;
+    }
+    changeVisibility([targetId], false);
+  };
+  const restoreAllHiddenObjects = () => {
+    if (hiddenIds.size > 0) {
+      changeVisibility([...hiddenIds], false);
+    }
+    if (annotationsHidden) {
+      onToggleAnnotationsHidden?.();
+    }
   };
   const frameKey = refKey(frame.ref),
     fallbackKey = JSON.stringify([
@@ -864,6 +905,220 @@ export function Viewport({
     if (d.kind === "polyline" || d.kind === "polygon") return d.points;
     return [];
   };
+  const annotationControlPoints = (a: Annotation): Point[] => {
+    if (a.kind === "line") return [a.points[0], a.points[1]];
+    const b = a.bounds;
+    return [
+      [b[0], b[1]],
+      [b[2] - 1, b[1]],
+      [b[2] - 1, b[3] - 1],
+      [b[0], b[3] - 1],
+    ];
+  };
+  const applyAnnotationHandleMove = (
+    a: Annotation,
+    handleIndex: number,
+    nextPt: Point,
+  ): Annotation => {
+    if (a.kind === "line") {
+      const pts: [Point, Point] = [a.points[0], a.points[1]];
+      pts[handleIndex] = nextPt;
+      if (pts[0][0] === pts[1][0] && pts[0][1] === pts[1][1]) return a;
+      return { ...a, points: pts };
+    }
+    const b = a.bounds;
+    const corners: Point[] = [
+      [b[0], b[1]],
+      [b[2] - 1, b[1]],
+      [b[2] - 1, b[3] - 1],
+      [b[0], b[3] - 1],
+    ];
+    const anchor = corners[(handleIndex + 2) % 4];
+    const x0 = Math.min(anchor[0], nextPt[0]);
+    const y0 = Math.min(anchor[1], nextPt[1]);
+    const x1 = Math.max(anchor[0], nextPt[0]) + 1;
+    const y1 = Math.max(anchor[1], nextPt[1]) + 1;
+    if (x1 - x0 < 2 || y1 - y0 < 2) return a;
+    return { ...a, bounds: [x0, y0, x1, y1] };
+  };
+  const annotationToGeometry = (a: Annotation): Geometry => {
+    if (a.kind === "line") {
+      return geometryFor("line", a.points[0], a.points[1], frame.ref);
+    }
+    return geometryFor(
+      "rectangle",
+      [a.bounds[0], a.bounds[1]],
+      [a.bounds[2] - 1, a.bounds[3] - 1],
+      frame.ref,
+    );
+  };
+  const clampDeltaForPoints = (
+    pts: Point[],
+    rawDx: number,
+    rawDy: number,
+  ): [number, number] => {
+    if (pts.length === 0) return [0, 0];
+    let minDx = -Infinity,
+      maxDx = Infinity,
+      minDy = -Infinity,
+      maxDy = Infinity;
+    for (const [px, py] of pts) {
+      minDx = Math.max(minDx, -px);
+      maxDx = Math.min(maxDx, frame.ref.width - 1 - px);
+      minDy = Math.max(minDy, -py);
+      maxDy = Math.min(maxDy, frame.ref.height - 1 - py);
+    }
+    return [
+      Math.round(Math.max(minDx, Math.min(maxDx, rawDx))),
+      Math.round(Math.max(minDy, Math.min(maxDy, rawDy))),
+    ];
+  };
+  const translateAnnotation = (
+    a: Annotation,
+    rawDx: number,
+    rawDy: number,
+  ): Annotation => {
+    if (a.kind === "line") {
+      const [dx, dy] = clampDeltaForPoints(a.points, rawDx, rawDy);
+      return {
+        ...a,
+        points: [
+          [a.points[0][0] + dx, a.points[0][1] + dy],
+          [a.points[1][0] + dx, a.points[1][1] + dy],
+        ],
+      };
+    }
+    const [x0, y0, x1, y1] = a.bounds;
+    const [dx, dy] = clampDeltaForPoints(
+      [
+        [x0, y0],
+        [x1 - 1, y1 - 1],
+      ],
+      rawDx,
+      rawDy,
+    );
+    return { ...a, bounds: [x0 + dx, y0 + dy, x1 + dx, y1 + dy] };
+  };
+  const translateDrawing = (
+    d: DrawingOverlay,
+    rawDx: number,
+    rawDy: number,
+    recomputeStats = false,
+  ): DrawingOverlay => {
+    const shiftPts = (pts: Point[]): Point[] => {
+      const [dx, dy] = clampDeltaForPoints(pts, rawDx, rawDy);
+      return pts.map(([px, py]) => [px + dx, py + dy]);
+    };
+    if (d.kind === "ellipse") {
+      const [x0, y0, x1, y1] = d.bounds;
+      const [dx, dy] = clampDeltaForPoints(
+        [
+          [x0, y0],
+          [x1 - 1, y1 - 1],
+        ],
+        rawDx,
+        rawDy,
+      );
+      const bounds: [number, number, number, number] = [
+        x0 + dx,
+        y0 + dy,
+        x1 + dx,
+        y1 + dy,
+      ];
+      if (!recomputeStats) return { ...d, bounds };
+      const cx = (bounds[0] + bounds[2]) / 2,
+        cy = (bounds[1] + bounds[3]) / 2,
+        rx = Math.max(0.5, (bounds[2] - bounds[0]) / 2),
+        ry = Math.max(0.5, (bounds[3] - bounds[1]) / 2);
+      const stats = sampleRoiStats(
+        bounds,
+        (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1,
+      );
+      return { ...d, bounds, stats };
+    }
+    if (d.kind === "note" || d.kind === "stamp") {
+      const [pt] = shiftPts([d.point]);
+      return { ...d, point: pt };
+    }
+    if (d.kind === "probe") {
+      const [pt] = shiftPts([d.point]);
+      const val = samplePixelValue(pt);
+      const label =
+        val !== null
+          ? `${val} ${d.unit} (${pt[0]}, ${pt[1]})`
+          : `(${pt[0]}, ${pt[1]})`;
+      return { ...d, point: pt, value: val, label };
+    }
+    if (d.kind === "arrow" || d.kind === "ref_line") {
+      const pts = shiftPts(d.points) as [Point, Point];
+      return { ...d, points: pts };
+    }
+    if (d.kind === "circle3") {
+      const [dx, dy] = clampDeltaForPoints(d.points, rawDx, rawDy);
+      return {
+        ...d,
+        points: [
+          [d.points[0][0] + dx, d.points[0][1] + dy],
+          [d.points[1][0] + dx, d.points[1][1] + dy],
+          [d.points[2][0] + dx, d.points[2][1] + dy],
+        ],
+        center: [d.center[0] + dx, d.center[1] + dy],
+      };
+    }
+    if (d.kind === "bidirectional") {
+      const [dx, dy] = clampDeltaForPoints(
+        [...d.longAxis, ...d.shortAxis],
+        rawDx,
+        rawDy,
+      );
+      return {
+        ...d,
+        longAxis: [
+          [d.longAxis[0][0] + dx, d.longAxis[0][1] + dy],
+          [d.longAxis[1][0] + dx, d.longAxis[1][1] + dy],
+        ],
+        shortAxis: [
+          [d.shortAxis[0][0] + dx, d.shortAxis[0][1] + dy],
+          [d.shortAxis[1][0] + dx, d.shortAxis[1][1] + dy],
+        ],
+      };
+    }
+    if (d.kind === "angle") {
+      const pts = shiftPts(d.points) as [Point, Point, Point];
+      return { ...d, points: pts };
+    }
+    if (d.kind === "cobb" || d.kind === "ctr") {
+      const pts = shiftPts(d.points) as [Point, Point, Point, Point];
+      return { ...d, points: pts };
+    }
+    if (
+      d.kind === "polygon" ||
+      d.kind === "freehand_roi" ||
+      d.kind === "magic_wand"
+    ) {
+      const pts = shiftPts(d.points);
+      const nextSeed =
+        d.kind === "magic_wand" ? shiftPts([d.seed])[0] : undefined;
+      if (!recomputeStats) {
+        return d.kind === "magic_wand"
+          ? { ...d, points: pts, seed: nextSeed! }
+          : { ...d, points: pts };
+      }
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const bounds: [number, number, number, number] = [
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ];
+      const stats = sampleRoiStats(bounds, (x, y) => pointInPolygon([x, y], pts));
+      return d.kind === "magic_wand"
+        ? { ...d, points: pts, seed: nextSeed!, stats }
+        : { ...d, points: pts, stats };
+    }
+    return { ...d, points: shiftPts(d.points) };
+  };
   const updateContourPoints = (
     d: DrawingOverlay,
     pts: Point[],
@@ -1135,7 +1390,12 @@ export function Viewport({
       color: d.color,
     });
   };
-  const finishPolyDraft = (pts: Point[], modeKind: "polygon" | "polyline") => {
+  const finishPolyDraft = (rawPts: Point[], modeKind: "polygon" | "polyline") => {
+    const pts = rawPts.filter(
+      (p, idx) =>
+        idx === 0 ||
+        Math.hypot(p[0] - rawPts[idx - 1][0], p[1] - rawPts[idx - 1][1]) >= 1,
+    );
     const [colMm, rowMm] = getVerifiedSpacing();
     if (modeKind === "polygon" && pts.length >= 3) {
       const metrics = computePolygonMetrics(pts, colMm, rowMm);
@@ -1424,16 +1684,25 @@ export function Viewport({
   };
   const findHitId = (pt: Point): string | null => {
     if (annotationsHidden) return null;
+    const convert = gpuFrameReady ? canvasPoint : (p: Point) => p;
+    const ptScreen = convert(pt);
+    const screenThresh = gpuFrameReady ? 14 : toScreenPx(14);
+    const segHit = (a: Point, b: Point) =>
+      distToSegment(ptScreen, convert(a), convert(b)) < screenThresh;
     const hit = frame.annotations
       .filter((a) => !hiddenIds.has(a.annotation_id))
       .reverse()
       .find((a) =>
         a.kind === "rectangle"
-          ? pt[0] >= a.bounds[0] &&
-            pt[0] < a.bounds[2] &&
-            pt[1] >= a.bounds[1] &&
-            pt[1] < a.bounds[3]
-          : distToSegment(pt, a.points[0], a.points[1]) < 10,
+          ? (pt[0] >= a.bounds[0] &&
+              pt[0] < a.bounds[2] &&
+              pt[1] >= a.bounds[1] &&
+              pt[1] < a.bounds[3]) ||
+            segHit([a.bounds[0], a.bounds[1]], [a.bounds[2] - 1, a.bounds[1]]) ||
+            segHit([a.bounds[2] - 1, a.bounds[1]], [a.bounds[2] - 1, a.bounds[3] - 1]) ||
+            segHit([a.bounds[2] - 1, a.bounds[3] - 1], [a.bounds[0], a.bounds[3] - 1]) ||
+            segHit([a.bounds[0], a.bounds[3] - 1], [a.bounds[0], a.bounds[1]])
+          : segHit(a.points[0], a.points[1]),
       );
     if (hit) return hit.annotation_id;
     const drawingHit = (frame.drawings || [])
@@ -1441,32 +1710,52 @@ export function Viewport({
       .reverse()
       .find((d) => {
         if (d.kind === "ellipse") {
+          const [x0, y0, x1, y1] = d.bounds;
+          const cx = (x0 + x1) / 2;
+          const cy = (y0 + y1) / 2;
+          const rx = Math.max(3, (x1 - x0) / 2);
+          const ry = Math.max(3, (y1 - y0) / 2);
+          const norm = ((pt[0] - cx) / rx) ** 2 + ((pt[1] - cy) / ry) ** 2;
           return (
-            pt[0] >= d.bounds[0] &&
-            pt[0] < d.bounds[2] &&
-            pt[1] >= d.bounds[1] &&
-            pt[1] < d.bounds[3]
+            norm <= 1.25 ||
+            (pt[0] >= x0 - 4 && pt[0] <= x1 + 4 && pt[1] >= y0 - 4 && pt[1] <= y1 + 4)
           );
         }
         if (d.kind === "note" || d.kind === "probe" || d.kind === "stamp") {
-          return Math.hypot(d.point[0] - pt[0], d.point[1] - pt[1]) < 16;
+          const anchor = convert(d.point);
+          if (Math.hypot(anchor[0] - ptScreen[0], anchor[1] - ptScreen[1]) < screenThresh + 6)
+            return true;
+          const labelOffset = gpuFrameReady ? 1 : toScreenPx(1);
+          return (
+            ptScreen[0] >= anchor[0] - 8 * labelOffset &&
+            ptScreen[0] <= anchor[0] + 115 * labelOffset &&
+            Math.abs(ptScreen[1] - anchor[1]) <= 16 * labelOffset
+          );
         }
         if (d.kind === "arrow" || d.kind === "ref_line") {
-          return distToSegment(pt, d.points[0], d.points[1]) < 10;
+          return segHit(d.points[0], d.points[1]);
         }
         if (d.kind === "circle3") {
+          const cScreen = convert(d.center);
+          const edgeScreen = convert([d.center[0] + d.radiusPx, d.center[1]]);
+          const rScreen = Math.max(1, Math.hypot(edgeScreen[0] - cScreen[0], edgeScreen[1] - cScreen[1]));
           const distFromCenter = Math.hypot(
-            pt[0] - d.center[0],
-            pt[1] - d.center[1],
+            ptScreen[0] - cScreen[0],
+            ptScreen[1] - cScreen[1],
           );
           return (
-            Math.abs(distFromCenter - d.radiusPx) < 12 || distFromCenter < 12
+            Math.abs(distFromCenter - rScreen) < screenThresh ||
+            distFromCenter < screenThresh ||
+            d.points.some((p) => {
+              const ps = convert(p);
+              return Math.hypot(ps[0] - ptScreen[0], ps[1] - ptScreen[1]) < screenThresh;
+            })
           );
         }
         if (d.kind === "bidirectional") {
           return (
-            distToSegment(pt, d.longAxis[0], d.longAxis[1]) < 10 ||
-            distToSegment(pt, d.shortAxis[0], d.shortAxis[1]) < 10
+            segHit(d.longAxis[0], d.longAxis[1]) ||
+            segHit(d.shortAxis[0], d.shortAxis[1])
           );
         }
         if (
@@ -1476,35 +1765,28 @@ export function Viewport({
         ) {
           if (d.points.length >= 3 && pointInPolygon(pt, d.points)) return true;
           for (let i = 0; i < d.points.length; i++) {
-            if (
-              distToSegment(
-                pt,
-                d.points[i],
-                d.points[(i + 1) % d.points.length],
-              ) < 10
-            )
+            if (segHit(d.points[i], d.points[(i + 1) % d.points.length]))
               return true;
           }
           return false;
         }
         if (d.kind === "angle") {
           return (
-            distToSegment(pt, d.points[0], d.points[1]) < 10 ||
-            distToSegment(pt, d.points[1], d.points[2]) < 10
+            segHit(d.points[0], d.points[1]) || segHit(d.points[1], d.points[2])
           );
         }
         if (d.kind === "cobb" || d.kind === "ctr") {
           return (
-            distToSegment(pt, d.points[0], d.points[1]) < 10 ||
-            distToSegment(pt, d.points[2], d.points[3]) < 10
+            segHit(d.points[0], d.points[1]) || segHit(d.points[2], d.points[3])
           );
         }
         for (let i = 1; i < d.points.length; i++) {
-          if (distToSegment(pt, d.points[i - 1], d.points[i]) < 10) return true;
+          if (segHit(d.points[i - 1], d.points[i])) return true;
         }
-        return d.points.some(
-          (p) => Math.hypot(p[0] - pt[0], p[1] - pt[1]) < 10,
-        );
+        return d.points.some((p) => {
+          const ps = convert(p);
+          return Math.hypot(ps[0] - ptScreen[0], ps[1] - ptScreen[1]) < screenThresh;
+        });
       });
     return drawingHit ? drawingHit.id : null;
   };
@@ -1651,6 +1933,18 @@ export function Viewport({
       }
       const hitId = findHitId(point);
       if (hitId) current.current.onErase?.(hitId);
+      gesture.current = {
+        start: point,
+        lastErasePt: point,
+        client: [event.clientX, event.clientY],
+        view: structuredClone(view),
+        revision: pane.viewRevision,
+        ref: frameKey,
+        button: event.button,
+        tool: "eraser",
+        moved: false,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
@@ -1854,22 +2148,17 @@ export function Viewport({
     }
     if (
       effective === "select" &&
-      pane.selected &&
       event.button === 0 &&
+      !event.altKey &&
       multiSelected.length < 2 &&
       !annotationsHidden &&
-      !annotationsLocked &&
-      !hiddenIds.has(pane.selected)
+      !annotationsLocked
     ) {
-      const curSelectedDrawing = (frame.drawings || []).find(
-        (d) => d.id === pane.selected,
-      );
-      if (curSelectedDrawing) {
-        const ctrlPts = drawingControlPoints(curSelectedDrawing);
-        const convert = gpuFrameReady ? canvasPoint : (p: Point) => p;
-        const click = convert(point);
-        let hitHandleIdx = -1;
-        let nearest = toScreenPx(9);
+      const convert = gpuFrameReady ? canvasPoint : (p: Point) => p;
+      const click = convert(point);
+      const findNearestHandle = (ctrlPts: Point[]) => {
+        let idx = -1;
+        let nearest = toScreenPx(11);
         ctrlPts.forEach((cp, index) => {
           const location = convert(cp);
           const distance = Math.hypot(
@@ -1878,89 +2167,234 @@ export function Viewport({
           );
           if (distance < nearest) {
             nearest = distance;
-            hitHandleIdx = index;
+            idx = index;
           }
         });
-        if (hitHandleIdx >= 0) {
-          setSelectedControl({
-            id: curSelectedDrawing.id,
-            indices: [hitHandleIdx],
-          });
-          setMultiSelected([]);
-          if (event.ctrlKey) {
-            deleteControlPoint(curSelectedDrawing, [hitHandleIdx]);
+        return idx;
+      };
+      if (pane.selected && !hiddenIds.has(pane.selected)) {
+        const curSelectedDrawing = (frame.drawings || []).find(
+          (d) => d.id === pane.selected,
+        );
+        if (curSelectedDrawing) {
+          const hitHandleIdx = findNearestHandle(
+            drawingControlPoints(curSelectedDrawing),
+          );
+          if (hitHandleIdx >= 0) {
+            setSelectedControl({
+              id: curSelectedDrawing.id,
+              indices: [hitHandleIdx],
+            });
+            setMultiSelected([]);
+            if (event.ctrlKey) {
+              deleteControlPoint(curSelectedDrawing, [hitHandleIdx]);
+              event.preventDefault();
+              return;
+            }
+            gesture.current = {
+              start: point,
+              client: [event.clientX, event.clientY],
+              view: structuredClone(view),
+              revision: pane.viewRevision,
+              ref: frameKey,
+              button: event.button,
+              tool: "select",
+              moved: false,
+              dragHandle: {
+                drawing: curSelectedDrawing,
+                handleIndex: hitHandleIdx,
+              },
+            };
+            setHandlePreview(curSelectedDrawing);
+            event.currentTarget.setPointerCapture(event.pointerId);
             event.preventDefault();
             return;
           }
-          gesture.current = {
-            start: point,
-            client: [event.clientX, event.clientY],
-            view: structuredClone(view),
-            revision: pane.viewRevision,
-            ref: frameKey,
-            button: event.button,
-            tool: "select",
-            moved: false,
-            dragHandle: {
-              drawing: curSelectedDrawing,
-              handleIndex: hitHandleIdx,
-            },
-          };
-          setHandlePreview(curSelectedDrawing);
-          event.currentTarget.setPointerCapture(event.pointerId);
-          event.preventDefault();
-          return;
-        }
-        if (
-          event.ctrlKey &&
-          (curSelectedDrawing.kind === "polygon" ||
-            curSelectedDrawing.kind === "polyline")
-        ) {
-          const points = curSelectedDrawing.points;
-          const count =
-            curSelectedDrawing.kind === "polygon"
-              ? points.length
-              : points.length - 1;
-          let segment = -1;
-          let ratio = 0;
-          let distance = toScreenPx(9);
-          for (let i = 0; i < count; i++) {
-            const a = convert(points[i]),
-              b = convert(points[(i + 1) % points.length]);
-            const dx = b[0] - a[0],
-              dy = b[1] - a[1];
-            const lengthSquared = dx * dx + dy * dy;
-            if (!lengthSquared) continue;
-            const t = Math.max(
-              0,
-              Math.min(
-                1,
-                ((click[0] - a[0]) * dx + (click[1] - a[1]) * dy) /
-                  lengthSquared,
-              ),
-            );
-            const gap = Math.hypot(
-              click[0] - a[0] - t * dx,
-              click[1] - a[1] - t * dy,
-            );
-            if (gap < distance && t > 0 && t < 1) {
-              distance = gap;
-              ratio = t;
-              segment = i;
+          if (
+            event.ctrlKey &&
+            (curSelectedDrawing.kind === "polygon" ||
+              curSelectedDrawing.kind === "polyline")
+          ) {
+            const points = curSelectedDrawing.points;
+            const count =
+              curSelectedDrawing.kind === "polygon"
+                ? points.length
+                : points.length - 1;
+            let segment = -1;
+            let ratio = 0;
+            let distance = toScreenPx(11);
+            for (let i = 0; i < count; i++) {
+              const a = convert(points[i]),
+                b = convert(points[(i + 1) % points.length]);
+              const dx = b[0] - a[0],
+                dy = b[1] - a[1];
+              const lengthSquared = dx * dx + dy * dy;
+              if (!lengthSquared) continue;
+              const t = Math.max(
+                0,
+                Math.min(
+                  1,
+                  ((click[0] - a[0]) * dx + (click[1] - a[1]) * dy) /
+                    lengthSquared,
+                ),
+              );
+              const gap = Math.hypot(
+                click[0] - a[0] - t * dx,
+                click[1] - a[1] - t * dy,
+              );
+              if (gap < distance && t > 0 && t < 1) {
+                distance = gap;
+                ratio = t;
+                segment = i;
+              }
+            }
+            if (segment >= 0) {
+              const a = points[segment],
+                b = points[(segment + 1) % points.length];
+              const next = [...points];
+              next.splice(segment + 1, 0, [
+                a[0] + ratio * (b[0] - a[0]),
+                a[1] + ratio * (b[1] - a[1]),
+              ]);
+              current.current.onUpdateDrawing?.(
+                updateContourPoints(curSelectedDrawing, next),
+              );
+              setSelectedControl(null);
+              event.preventDefault();
+              return;
             }
           }
-          if (segment >= 0) {
-            const a = points[segment],
-              b = points[(segment + 1) % points.length];
-            const next = [...points];
-            next.splice(segment + 1, 0, [
-              a[0] + ratio * (b[0] - a[0]),
-              a[1] + ratio * (b[1] - a[1]),
-            ]);
-            current.current.onUpdateDrawing?.(
-              updateContourPoints(curSelectedDrawing, next),
+        }
+        const curSelectedAnnotation = frame.annotations.find(
+          (a) => a.annotation_id === pane.selected,
+        );
+        if (curSelectedAnnotation && !event.ctrlKey) {
+          const hitAnnHandleIdx = findNearestHandle(
+            annotationControlPoints(curSelectedAnnotation),
+          );
+          if (hitAnnHandleIdx >= 0) {
+            setSelectedControl({
+              id: curSelectedAnnotation.annotation_id,
+              indices: [hitAnnHandleIdx],
+            });
+            setMultiSelected([]);
+            gesture.current = {
+              start: point,
+              client: [event.clientX, event.clientY],
+              view: structuredClone(view),
+              revision: pane.viewRevision,
+              ref: frameKey,
+              button: event.button,
+              tool: "select",
+              moved: false,
+              dragAnnotationHandle: {
+                annotation: curSelectedAnnotation,
+                handleIndex: hitAnnHandleIdx,
+              },
+            };
+            setAnnotationPreview(curSelectedAnnotation);
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+          }
+        }
+      }
+      if (!pointSelectionMode && !event.ctrlKey && !event.altKey) {
+        const hitOnDown = findHitId(point);
+        if (hitOnDown) {
+          const hitDrawing = (frame.drawings || []).find(
+            (d) => d.id === hitOnDown,
+          );
+          if (hitDrawing) {
+            const handleIdx = findNearestHandle(drawingControlPoints(hitDrawing));
+            if (handleIdx >= 0) {
+              onSelect(hitDrawing.id);
+              setSelectedControl({ id: hitDrawing.id, indices: [handleIdx] });
+              setMultiSelected([]);
+              gesture.current = {
+                start: point,
+                client: [event.clientX, event.clientY],
+                view: structuredClone(view),
+                revision: pane.viewRevision,
+                ref: frameKey,
+                button: event.button,
+                tool: "select",
+                moved: false,
+                dragHandle: { drawing: hitDrawing, handleIndex: handleIdx },
+              };
+              setHandlePreview(hitDrawing);
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault();
+              return;
+            }
+            gesture.current = {
+              start: point,
+              client: [event.clientX, event.clientY],
+              view: structuredClone(view),
+              revision: pane.viewRevision,
+              ref: frameKey,
+              button: event.button,
+              tool: "select",
+              moved: false,
+              dragMove: {
+                hitId: hitDrawing.id,
+                kind: "drawing",
+                drawing: hitDrawing,
+              },
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+          }
+          const hitAnnotation = frame.annotations.find(
+            (a) => a.annotation_id === hitOnDown,
+          );
+          if (hitAnnotation) {
+            const handleIdx = findNearestHandle(
+              annotationControlPoints(hitAnnotation),
             );
-            setSelectedControl(null);
+            if (handleIdx >= 0) {
+              onSelect(hitAnnotation.annotation_id);
+              setSelectedControl({
+                id: hitAnnotation.annotation_id,
+                indices: [handleIdx],
+              });
+              setMultiSelected([]);
+              gesture.current = {
+                start: point,
+                client: [event.clientX, event.clientY],
+                view: structuredClone(view),
+                revision: pane.viewRevision,
+                ref: frameKey,
+                button: event.button,
+                tool: "select",
+                moved: false,
+                dragAnnotationHandle: {
+                  annotation: hitAnnotation,
+                  handleIndex: handleIdx,
+                },
+              };
+              setAnnotationPreview(hitAnnotation);
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault();
+              return;
+            }
+            gesture.current = {
+              start: point,
+              client: [event.clientX, event.clientY],
+              view: structuredClone(view),
+              revision: pane.viewRevision,
+              ref: frameKey,
+              button: event.button,
+              tool: "select",
+              moved: false,
+              dragMove: {
+                hitId: hitAnnotation.annotation_id,
+                kind: "annotation",
+                annotation: hitAnnotation,
+              },
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
             event.preventDefault();
             return;
           }
@@ -2130,6 +2564,27 @@ export function Viewport({
       }
       return;
     }
+    if (g.tool === "eraser") {
+      const pt = original(event, "clamp");
+      if (pt && !annotationsLocked) {
+        const from = g.lastErasePt ?? g.start;
+        const steps = 4;
+        const erasedInStep = new Set<string>();
+        for (let s = 1; s <= steps; s++) {
+          const sample: Point = [
+            Math.round(from[0] + ((pt[0] - from[0]) * s) / steps),
+            Math.round(from[1] + ((pt[1] - from[1]) * s) / steps),
+          ];
+          const hitId = findHitId(sample);
+          if (hitId && !erasedInStep.has(hitId)) {
+            erasedInStep.add(hitId);
+            current.current.onErase?.(hitId);
+          }
+        }
+        g.lastErasePt = pt;
+      }
+      return;
+    }
     if (g.dragHandle) {
       if (
         !g.moved &&
@@ -2142,6 +2597,49 @@ export function Viewport({
         setHandlePreview(
           applyHandleMove(g.dragHandle.drawing, g.dragHandle.handleIndex, pt),
         );
+      }
+      return;
+    }
+    if (g.dragAnnotationHandle) {
+      if (
+        !g.moved &&
+        Math.hypot(event.clientX - g.client[0], event.clientY - g.client[1]) < 3
+      )
+        return;
+      g.moved = true;
+      const pt = original(event, "clamp");
+      if (pt) {
+        setAnnotationPreview(
+          applyAnnotationHandleMove(
+            g.dragAnnotationHandle.annotation,
+            g.dragAnnotationHandle.handleIndex,
+            pt,
+          ),
+        );
+      }
+      return;
+    }
+    if (g.dragMove) {
+      if (
+        !g.moved &&
+        Math.hypot(event.clientX - g.client[0], event.clientY - g.client[1]) < 4
+      )
+        return;
+      if (!g.moved) {
+        g.moved = true;
+        setMultiSelected([]);
+        setSelectedControl(null);
+        onSelect(g.dragMove.hitId);
+      }
+      const pt = original(event, "unbounded");
+      if (pt) {
+        const dx = pt[0] - g.start[0];
+        const dy = pt[1] - g.start[1];
+        if (g.dragMove.kind === "drawing") {
+          setHandlePreview(translateDrawing(g.dragMove.drawing, dx, dy, false));
+        } else {
+          setAnnotationPreview(translateAnnotation(g.dragMove.annotation, dx, dy));
+        }
       }
       return;
     }
@@ -2241,6 +2739,78 @@ export function Viewport({
       if (updated) current.current.onUpdateDrawing?.(updated);
       return;
     }
+    if (g.dragAnnotationHandle) {
+      const previewSnap = annotationPreview;
+      setAnnotationPreview(null);
+      if (
+        !g.moved ||
+        annotationsLocked ||
+        g.revision !== pane.viewRevision ||
+        g.ref !== frameKey
+      )
+        return;
+      const pt = original(event, "clamp");
+      const updated = pt
+        ? applyAnnotationHandleMove(
+            g.dragAnnotationHandle.annotation,
+            g.dragAnnotationHandle.handleIndex,
+            pt,
+          )
+        : previewSnap;
+      if (updated) {
+        current.current.onUpdateAnnotation?.(
+          updated.annotation_id,
+          annotationToGeometry(updated),
+        );
+      }
+      return;
+    }
+    if (g.dragMove) {
+      const drawingSnap = handlePreview;
+      const annSnap = annotationPreview;
+      setHandlePreview(null);
+      setAnnotationPreview(null);
+      if (!g.moved) {
+        setMultiSelected([]);
+        setSelectedControl(null);
+        onSelect(g.dragMove.hitId);
+        return;
+      }
+      if (
+        annotationsLocked ||
+        g.revision !== pane.viewRevision ||
+        g.ref !== frameKey
+      )
+        return;
+      const pt = original(event, "unbounded");
+      if (g.dragMove.kind === "drawing") {
+        const updated = pt
+          ? translateDrawing(
+              g.dragMove.drawing,
+              pt[0] - g.start[0],
+              pt[1] - g.start[1],
+              true,
+            )
+          : drawingSnap;
+        if (updated) current.current.onUpdateDrawing?.(updated);
+      } else {
+        const updated = pt
+          ? translateAnnotation(
+              g.dragMove.annotation,
+              pt[0] - g.start[0],
+              pt[1] - g.start[1],
+            )
+          : annSnap;
+        if (updated) {
+          current.current.onUpdateAnnotation?.(
+            updated.annotation_id,
+            annotationToGeometry(updated),
+          );
+        }
+      }
+      return;
+    }
+    if (g.tool === "eraser") return;
     if (g.button === 2 && !g.moved) {
       if (
         polyDraft.length > 0 ||
@@ -2658,7 +3228,7 @@ export function Viewport({
     );
   };
   const renderAnnotation = (
-    annotation:
+    rawAnnotation:
       | Annotation
       | {
           kind: "line" | "rectangle";
@@ -2667,6 +3237,11 @@ export function Viewport({
         },
     key: string,
   ) => {
+    const isLivePreview =
+      "annotation_id" in rawAnnotation &&
+      annotationPreview !== null &&
+      annotationPreview.annotation_id === rawAnnotation.annotation_id;
+    const annotation = isLivePreview ? annotationPreview! : rawAnnotation;
     const selected =
       "annotation_id" in annotation && selectionState(annotation.annotation_id);
     const color = selected === "selected" ? "var(--cyan)" : "#f59e0b";
@@ -2682,11 +3257,17 @@ export function Viewport({
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     const [colMm, rowMm] = getVerifiedSpacing();
     const savedLabel =
-      "measurement" in annotation && annotation.measurement
+      !isLivePreview &&
+      "measurement" in annotation &&
+      annotation.measurement
         ? annotation.measurement.physical_value !== null &&
           annotation.measurement.physical_unit
           ? `${annotation.measurement.physical_value.toFixed(1)} ${annotation.measurement.physical_unit}`
-          : `${annotation.measurement.pixel_value.toFixed(1)} ${annotation.measurement.pixel_unit}`
+          : manualSpacingMm && manualSpacingMm > 0
+            ? annotation.kind === "line"
+              ? `${(annotation.measurement.pixel_value * manualSpacingMm).toFixed(1)} mm (수동)`
+              : `${(annotation.measurement.pixel_value * manualSpacingMm * manualSpacingMm).toFixed(1)} mm² (수동)`
+            : `${annotation.measurement.pixel_value.toFixed(1)} ${annotation.measurement.pixel_unit}`
         : null;
     const strokeW = toScreenPx(2);
     const textStrokeW = toScreenPx(3);
@@ -4128,6 +4709,7 @@ export function Viewport({
           setBoxDraft(null);
           setLassoDraft(null);
           setHandlePreview(null);
+          setAnnotationPreview(null);
           setHoveredObjectId(null);
           setLoupePos(null);
         }}
@@ -5201,16 +5783,15 @@ export function Viewport({
               ✕ 명령 취소 (선택 모드 / Esc)
             </button>
           )}
-          {(annotationsHidden ||
-            frame.annotations.length > 0 ||
-            (frame.drawings?.length ?? 0) > 0) &&
-            onToggleAnnotationsHidden && (
-              <button type="button" onClick={() => onToggleAnnotationsHidden()}>
-                {annotationsHidden
-                  ? `주석 숨김 중 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개 다시 표시)`
-                  : `주석 잠시 숨기기 (${frame.annotations.length + (frame.drawings?.length ?? 0)}개)`}
-              </button>
-            )}
+          {allFrameObjects.length > 0 && onToggleAnnotationsHidden && (
+            <button type="button" onClick={() => onToggleAnnotationsHidden()}>
+              {annotationsHidden
+                ? `주석 숨김 중 (${allFrameObjects.length}개 다시 표시)`
+                : visibleObjectCount > 0
+                  ? `주석 잠시 숨기기 (${visibleObjectCount}개)`
+                  : `주석 모두 숨김 (${allFrameObjects.length}개)`}
+            </button>
+          )}
           {annotationsLocked && (
             <button type="button" onClick={() => onToggleAnnotationsLocked?.()}>
               주석 잠금 (해제)
@@ -5238,15 +5819,12 @@ export function Viewport({
             <button
               key={o.id}
               type="button"
-              onClick={() => changeVisibility([o.id], false)}
+              onClick={() => restoreSingleHiddenObject(o.id)}
             >
               다시 표시: {o.label || o.id}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => changeVisibility([...hiddenIds], false)}
-          >
+          <button type="button" onClick={restoreAllHiddenObjects}>
             숨긴 도형 모두 표시
           </button>
         </details>
@@ -5282,13 +5860,19 @@ export function Viewport({
                   {selectedAnnotation.measurement.physical_value !== null &&
                   selectedAnnotation.measurement.physical_unit
                     ? `${selectedAnnotation.measurement.physical_value.toFixed(1)} ${selectedAnnotation.measurement.physical_unit}`
-                    : `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit}`}
+                    : manualSpacingMm && manualSpacingMm > 0
+                      ? selectedAnnotation.kind === "line"
+                        ? `${(selectedAnnotation.measurement.pixel_value * manualSpacingMm).toFixed(1)} mm (수동)`
+                        : `${(selectedAnnotation.measurement.pixel_value * manualSpacingMm * manualSpacingMm).toFixed(1)} mm² (수동)`
+                      : `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit}`}
                 </strong>
                 <span className="soh-meta">
                   {selectedAnnotation.measurement.physical_value !== null
                     ? `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit} (B 검증)`
-                    : selectedAnnotation.measurement.calibration_reason ||
-                      "픽셀 기준"}
+                    : manualSpacingMm && manualSpacingMm > 0
+                      ? `${selectedAnnotation.measurement.pixel_value.toFixed(1)} ${selectedAnnotation.measurement.pixel_unit} · 수동 ${manualSpacingMm}mm/px`
+                      : selectedAnnotation.measurement.calibration_reason ||
+                        "픽셀 기준"}
                 </span>
               </>
             ) : selectedDrawing ? (
