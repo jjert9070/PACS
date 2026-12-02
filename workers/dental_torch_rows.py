@@ -1,6 +1,6 @@
 """Run in the separate training environment (torch), never in PACS Core (#105 BT-08).
 
-python -I verification/dental/train_env_worker.py VOXELS.npz MODEL.pt OUT.json
+python -I workers/dental_torch_rows.py VOXELS.npz MODEL.pt OUT.json
 Reads uint8 axial voxels prepared by the service, runs C's model code unchanged, writes [k,row0,col0,row1,col1,score].
 """
 
@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ml_training"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ml_training"))
 from train import build_model, detect  # noqa: E402
 
 

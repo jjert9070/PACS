@@ -38,14 +38,32 @@ uv run --locked python -m unittest tests.test_dental_runtime tests.test_plugins_
 - `tests/test_dental_runtime.py` 12개: 정상 1건·여러 건·0건, 잘못된 답 18가지, 가중치 누락·변경, worker 실패 후 수동 계측 유지, 시간 초과·늦은 답·중복·동시 실행, 볼륨 한도.
 - 코드를 일부러 망가뜨린 7가지(전처리 검사 제거, 모델 버전 검사 제거, 중복 방지 제거, 시간 초과 제거, 가중치 검사 제거, 실패를 답으로 처리, 모의 버전 허용)를 시험이 모두 잡는 것을 확인했다.
 
-## PM 승인이 필요한 연결 (제안, 아직 구현하지 않음)
+## 추론 프로세스와 축 이름 (B 영역, PR #107)
 
-공유 파일이라 B 브랜치에서 바꾸지 않았다. 승인되면 별도 PR로 낸다.
+PM과 합의해 B 영역 부분만 이 브랜치에 넣고, 공유 파일 연결은 이 PR이 병합된 뒤 별도 PR로 낸다.
+
+| WBS | 이 브랜치에 들어간 것 | 시험 |
+| --- | --- | --- |
+| B1.4 (부품) | `worker.py`의 `ProcessWorker`·`build_runtime`: `workers/dental_inference.py`를 별도 프로세스로 실행해 C의 전처리·모델·3D 병합을 그대로 호출한다. 시간 초과 시 하위 프로세스까지 종료하고, Linux에서는 `RLIMIT_AS`로 메모리를 제한한다. `RuntimeDetector`는 같은 원본의 결과를 캐시해 다시 추론하지 않는다. | `tests/test_dental_wiring.py` |
+| B1.5 (부품) | 실패를 `inference_failed`, `inference_timeout`, `model_missing`, `model_mismatch`, `worker_missing`으로 나눈다. 정상 0건은 빈 목록이다. | `tests/test_dental_wiring.py` |
+| B2.2 | 화면에 저장·작성된 치열 곡선이 있으면 상자에 가장 가까운 곡선 구간의 방향(근원심)과 곡선의 `up`(높이)으로 축 이름을 붙인다. 모든 축이 20° 안일 때만이며 "(치열 곡선 기준)"을 붙인다. 파노라마 코드는 가져오지 않는다. | `DentalPanel.test.tsx` |
+| B3.1 (부품) | `describe`가 보정을 받아 카드에 오차 범위를 붙일 수 있다. 실제로 적용하는 것은 라우터 연결 뒤다. | `tests/test_dental_b2.py` |
+
+- `workers/`는 PACS가 별도 프로세스로만 실행하는 스크립트다. `api/`, `plugins/`, `src/`는 가져오지 않는다(`tests/test_architecture_boundaries.py` 통과).
+- 공유 파일은 바꾸지 않았다. 기본값 `PACS_PLUGINS` 꺼짐과 `off`·`mock`·`precomputed` 동작은 그대로이고, `runtime` 모드는 라우터 연결 전에는 켜지지 않는다.
+- 실제 Faster R-CNN 가중치로 새 경로(`build_runtime` → 프로세스 → C 후처리)를 시험 환자 2명에 돌려 학습 환경 결과와 같음을 확인했다.
+- 한계: Windows에는 메모리 상한이 없다(시간 상한과 프로세스 종료는 동작). JCloud 루트 디스크(6GiB)에는 torch 환경을 둘 공간이 부족할 수 있다.
+
+### 다음 PR (공유 파일, 승인 대기)
+
+`api/config.py`(runtime 설정), `api/plugins_router.py`(추론기 하나와 보정 연결), `deploy/jcloud/.env.example`, `frontend/src/features/dental/draftStore.ts`(보정 카드 임시 저장). 이것이 들어가면 B1.4, B1.5, BT-03, B3.1이 서비스에서 동작한다.
+
+### 처음 제안 (참고)
 
 1. `api/config.py`: `PACS_DENTAL_AI_MODE=runtime`과 모델 카드 위치(`run.json`, `SHA256SUMS`, 가중치 경로) 설정. 기본값은 계속 `off`.
 2. `plugins/dental_measurement/detector.py`의 `build_detector`에 `runtime` 추가. 라우터가 요청마다 새로 만들지 않도록 프로세스당 하나를 둔다(중복·동시 실행 한도가 공유되어야 함). 이 부분만 `api/plugins_router.py` 변경이 필요하다.
 3. worker 규격(C와 합의): 별도 Python 환경의 프로세스. 입력은 PACS가 연 볼륨의 임시 파일(npz)과 모델 카드, 출력은 `dental_predictions_v1` JSON. 사용자 입력을 쉘 명령에 넣지 않고 정해진 경로만 읽는다. 시간과 메모리 상한은 프로세스 쪽에서 강제한다(스레드는 강제 종료할 수 없음).
-4. 새 상태 코드(`inference_timeout` 등)를 화면 문구에 연결하는 것은 `dental.ts` 공유 파일 변경이다.
+4. 새 상태 코드(`inference_timeout` 등)를 화면 문구에 연결하는 것은 `dental.ts` 공유 파일 변경이다. → 서버가 원인 문구를 함께 보내므로 `dental.ts` 변경 없이 해결했다.
 
 ## B2 — 3D 계측 카드
 

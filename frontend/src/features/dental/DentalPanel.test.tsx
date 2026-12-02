@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../../shared/api";
 import type { DicomSource } from "../../entities";
-import { DentalPanel, errorRange, reviewFirst, zAngle } from "./DentalPanel";
+import { DentalPanel, axisNames, errorRange, reviewFirst, zAngle } from "./DentalPanel";
 import { useDental } from "./useDental";
 import {
   clearDentalDrafts,
@@ -699,4 +699,23 @@ it("sends one AI request per click while busy and works with the panorama plugin
   await click("검토 후 저장");
   await screen.findByText(/버전 1\(으\)로 저장했습니다/);
   expect(calls("findings/save")[0][1].arch).toBeNull();
+});
+
+it("names box axes from the arch curve only when every axis lines up (#105 B2.2)", () => {
+  const arch = {
+    control_points: [[-20, 0, 0], [0, 0, 0], [20, 20, 0]] as Vec3[],
+    above_mm: 9, below_mm: 9, step_mm: 0.3, thickness_mm: 0, mode: "single" as const, up: [0, 0, 1] as Vec3,
+  };
+  const at = (center: Vec3, degrees: number) => card("x", { center_mm: center, axes_lps: axesAboutZ(degrees) });
+  expect(axisNames(at([-10, 1, 0], 0), null)).toEqual({ names: ["축1", "축2", "축3"], anatomical: false });
+  expect(axisNames(at([-10, 1, 0], 0), arch)).toEqual({ names: ["근원심", "협설", "높이"], anatomical: true });
+  expect(axisNames(at([-10, 1, 0], 90), arch).names).toEqual(["협설", "근원심", "높이"]);
+  expect(axisNames(at([10, 10, 0], 45), arch).names).toEqual(["근원심", "협설", "높이"]); // on the 45° segment
+  expect(axisNames(at([10, 10, 0], 0), arch).anatomical).toBe(false); // 45° off that segment
+  expect(axisNames(at([-10, 1, 0], 15), arch).anatomical).toBe(true);
+  expect(axisNames(at([-10, 1, 0], 30), arch).anatomical).toBe(false);
+  const tilted = card("t", { center_mm: [-10, 1, 0], axes_lps: [[1, 0, 0], [0, 0.8, 0.6], [0, -0.6, 0.8]] });
+  expect(axisNames(tilted, arch).anatomical).toBe(false);
+  render(<Host start={draftOf([at([-10, 1, 0], 0)], { arch })} />);
+  expect(screen.getByText("근원심 8.0 mm · 협설 6.0 mm · 높이 10.0 mm (치열 곡선 기준)")).toBeInTheDocument();
 });

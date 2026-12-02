@@ -113,9 +113,12 @@ def read_predictions(data: Any, volume: Volume, model_version: str | None = None
         raise DetectorUnavailable("prediction_invalid", INVALID_MESSAGE) from None
 
 
-def build_detector(mode: str, directory: Path | None) -> DefectDetector:
+def build_detector(mode: str, directory: Path | None, runtime: DefectDetector | None = None) -> DefectDetector:
+    """`runtime` is the one RuntimeDetector the server keeps, so its limits and cache are shared by requests."""
     if mode == "mock":
         return MockDetector()
     if mode == "precomputed" and directory is not None:
         return PrecomputedDetector(directory)
+    if mode == "runtime" and runtime is not None:
+        return runtime
     raise DetectorUnavailable("detector_off", "AI 검출이 설정되지 않았습니다. 수동 또는 전문가 ROI를 사용하세요.")

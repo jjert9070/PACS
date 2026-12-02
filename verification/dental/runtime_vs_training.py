@@ -22,7 +22,7 @@ from plugins.contracts import volume_snapshot_id
 from plugins.dental_measurement.runtime import ModelCard, RuntimeDetector
 
 MIN_SCORE = 0.3          # the threshold fixed on validation patients (docs/dental/b-ai-protocol.md)
-WORKER = Path(__file__).resolve().with_name("train_env_worker.py")
+WORKER = Path(__file__).resolve().parents[2] / "workers" / "dental_torch_rows.py"
 
 
 class SubprocessWorker:

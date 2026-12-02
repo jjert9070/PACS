@@ -5,9 +5,13 @@ import unittest
 from tests.test_plugins_api import BOTH, PluginApiCase
 
 
+def setUpModule():
+    # PluginApiCase caches its registered originals in a folder removed when the module that made it ends.
+    # Forget the cache on both sides so no module reuses a folder another module already removed.
+    PluginApiCase.registered = None
+
+
 def tearDownModule():
-    # PluginApiCase caches its registered originals in a folder removed when this module ends.
-    # Forget the cache so the next module registers its own instead of reusing the removed folder.
     PluginApiCase.registered = None
 
 
