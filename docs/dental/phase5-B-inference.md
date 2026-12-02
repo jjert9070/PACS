@@ -92,9 +92,25 @@ PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python
 - 실제 모델 예측으로 같은 API를 거친 대조는 Phase 4의 시험 환자 12명 결과(12/12 일치)가 있다([ai-baseline-2026-12-01.json](results/ai-baseline-2026-12-01.json)).
 - 화면 캡처 파일은 저장소에 넣지 않았다. 필요하면 시연 스크립트로 다시 만든다.
 
+## BT-08 — 학습 환경과 서비스 경로의 같은 입력 비교
+
+Phase 4에서 학습한 기준 모델 `frcnn-r18fpn-scratch-9bbbca1ce379`(가중치 SHA-256 `9bbbca1c…2962`, 기록과 일치)로 했다. 이 가중치는 Git 밖(`D:/PACS-data/dental-runs/final`)에 있다.
+
+- 서비스 경로: PACS가 연 볼륨 → `RuntimeDetector`(가중치 해시 확인) → 별도 torch 환경의 하위 프로세스(`verification/dental/train_env_worker.py`, C의 `build_model`·`detect` 그대로) → C의 후처리(`findings_from_rows`, 문턱 0.3) → 엄격한 결과 검사.
+- 학습 경로: 12월 1일 `ml_training/detect.py`가 만든 시험 환자 출력.
+- 결과: 시험 환자 **12명 모두 같음**. 원시 행 638개의 최대 차이 0, 3D 상자 33개 = 33개, 중심·크기·점수 차이 0. 환자당 약 10~16초(CPU). 결과 [bt08-runtime-vs-training-2026-12-02.json](results/bt08-runtime-vs-training-2026-12-02.json).
+- 같은 CPU, 같은 스레드 수에서 잰 값이다. 다른 PC나 GPU에서는 부동소수 차이가 날 수 있어, 허용 오차는 C와 정해야 한다.
+- 원본은 MD5가 확인된 전체 ZIP(`D:/PACS/Dataset_repaired.zip`)에서 다시 열었고, 12명 모두 학습 때와 원본 식별값이 같았다.
+- 하위 프로세스 방식은 시험용이다. 실제 worker 규격(입출력 파일, 시간·메모리 상한)은 C·PM과 합의해야 한다.
+- C가 YOLO-World로 모델을 바꾸면 같은 비교를 그 모델로 다시 해야 한다. 어댑터는 결과 형식만 보므로 그대로 쓸 수 있다.
+
+```bash
+uv run --locked python -m verification.dental.runtime_vs_training ARCHIVE LISTING RUN_DIR DETECTIONS.json TRAIN_ENV_PYTHON OUT.json
+```
+
 ## 아직 안 된 것
 
 - B1.4: 프로세스 메모리 상한은 worker 규격이 정해져야 한다. 지금은 복셀 수 한도만 있다.
 - B1.5, BT-03: 상태 구분은 검출기에서 끝났지만, API와 화면에서 실패 원인을 보여 주는 것은 위 연결 승인 뒤에 한다.
-- 실제 가중치로의 추론과 학습 환경 출력 비교(BT-08)는 C의 모델 인계 뒤에 한다.
+- C가 새로 인계할 모델(YOLO-World 등)로의 비교는 인계 뒤에 한다.
 - 코드 작성과 시험에 Claude Code를 사용했다.
