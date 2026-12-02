@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../../shared/api";
 import type { DicomSource } from "../../entities";
-import { DentalPanel } from "./DentalPanel";
+import { DentalPanel, errorRange, reviewFirst } from "./DentalPanel";
 import { useDental } from "./useDental";
 import {
   clearDentalDrafts,
@@ -599,4 +599,31 @@ it("reports when the device could not keep the draft", async () => {
   act(() => hook.result.current.setDraft(draftOf([card("m"), card("n")])));
   expect(hook.result.current.storageFailed).toBe(true);
   broken.mockRestore();
+});
+
+it("shows an error range only with its calibration and puts low reliability first (#105)", () => {
+  const ai = { source: "ai_prediction" as const, model_version: "m1", detector_score: 0.8 };
+  const calibrated = (id: string, reliability: string, version = "cal-v1") => {
+    const item = card(id, ai);
+    item.measurement = {
+      ...item.measurement,
+      error_mm: [1.2, 1.1, 1.6],
+      reliability,
+      calibration_version: version,
+      calibration_samples: 41,
+    } as DentalCard["measurement"];
+    return item;
+  };
+  expect(errorRange(card("m"))).toBe("오차 범위 미산출");
+  expect(errorRange(calibrated("c", "calibrated"))).toBe("오차 범위 ±1.2 / ±1.1 / ±1.6 mm (보정 cal-v1, 표본 41명)");
+  expect(errorRange(calibrated("l", "low"))).toContain("낮은 신뢰도, 먼저 확인");
+  expect(errorRange(calibrated("k", "mock", "mock-calibration-v1"))).toBe("모의 보정 ±1.2 / ±1.1 / ±1.6 mm (실제 보정 아님)");
+  expect(errorRange(calibrated("u", "something-else"))).toBe("오차 범위 미산출");
+  const cards = [card("m"), calibrated("c", "calibrated"), calibrated("l", "low"), card("n"), calibrated("l2", "low")];
+  expect(reviewFirst(cards).map((c) => c.finding.finding_id)).toEqual(["l", "l2", "m", "c", "n"]);
+  render(<Host start={draftOf(cards)} />);
+  const shown = screen.getAllByRole("article").map((a) => a.textContent ?? "");
+  expect(shown[0]).toContain("낮은 신뢰도");
+  expect(shown.filter((t) => t.includes("오차 범위 미산출"))).toHaveLength(2);
+  expect(shown.join(" ")).toContain("검출 점수 0.80 (계측 오차 아님)");
 });

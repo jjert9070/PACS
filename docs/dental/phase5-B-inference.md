@@ -47,6 +47,21 @@ uv run --locked python -m unittest tests.test_dental_runtime tests.test_plugins_
 3. worker 규격(C와 합의): 별도 Python 환경의 프로세스. 입력은 PACS가 연 볼륨의 임시 파일(npz)과 모델 카드, 출력은 `dental_predictions_v1` JSON. 사용자 입력을 쉘 명령에 넣지 않고 정해진 경로만 읽는다. 시간과 메모리 상한은 프로세스 쪽에서 강제한다(스레드는 강제 종료할 수 없음).
 4. 새 상태 코드(`inference_timeout` 등)를 화면 문구에 연결하는 것은 `dental.ts` 공유 파일 변경이다.
 
+## B2 — 3D 계측 카드
+
+| WBS | 내용 | 근거 |
+| --- | --- | --- |
+| B2.1 | 기존 3D 상자 표시와 축별 길이·부피 계측을 재사용했다(새로 만들지 않음). 실제 예측 경로와 모의 상자 모두 카드와 3D 화면에 나온다. | `tests/test_dental_measurement.py`, `tests/test_plugins_api.py`, `verification/dental/dental_browser_smoke.py` |
+| B2.2 | `anatomy.axis_names`: 치열 접선과 높이 방향이 주어지고 모든 상자 축이 20° 안에 있을 때만 근원심·협설·높이라 부른다. 아니면 축1·축2·축3. | `plugins/dental_measurement/anatomy.py`, `tests/test_dental_b2.py` |
+| B2.3 | 카드는 검출 점수를 "계측 오차 아님"으로 따로 쓰고, 오차 범위는 보정이 있을 때만 쓴다. 신경관까지의 뼈 높이 기능은 없다. | `DentalPanel.tsx`, `DentalPanel.test.tsx` |
+| B2.4 | `calibration.py`: 보정 파일이 같은 모델·전처리·계측 방법이고, 점수 구간의 환자 수가 최소 이상일 때만 오차 범위를 붙인다. 그 밖에는 `not_computed`. 모의 보정 파일(`docs/handoff/b-mock-calibration.json`)은 `allow_mock`일 때만 읽히고 "모의 보정 (실제 보정 아님)"으로 표시된다. | `plugins/dental_measurement/calibration.py`, `tests/test_dental_b2.py`, `DentalPanel.test.tsx` |
+
+- 보정 파일 형식(`dental_calibration_v1`)은 **제안**이다. 계약 §3의 calibration.json에 맞춰 C와 확정해야 한다.
+- 화면에는 축 이름을 아직 바꾸지 않았다. 치열 접선은 A의 곡선에서 와야 하고, 카드에 새 필드를 더하는 것은 공유 계약 변경이다.
+- 실제 API는 아직 보정을 적용하지 않는다(라우터가 보정 파일을 모름). 그래서 지금 실서비스 카드는 모두 "오차 범위 미산출"이다.
+- 보정된 카드를 기기에 임시 저장하는 경로(`draftStore.ts`)는 오차 범위가 없는 카드만 받는다. 보정이 실제로 연결될 때 함께 바꿔야 한다.
+- 일부러 망가뜨린 8가지 중 7가지를 시험이 잡았다. 남은 하나(수동 상자에 보정 적용)는 수동 상자가 검출 점수를 가질 수 없어 앞에서 이미 걸러진다.
+
 ## 아직 안 된 것
 
 - B1.4: 프로세스 메모리 상한은 worker 규격이 정해져야 한다. 지금은 복셀 수 한도만 있다.

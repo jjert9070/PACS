@@ -393,7 +393,7 @@ export function DentalPanel({
             </button>
           </fieldset>
           {draft.cards.length === 0 && <p className="empty">계측 결과가 없습니다.</p>}
-          {draft.cards.map((card) => (
+          {reviewFirst(draft.cards).map((card) => (
             <article
               key={card.finding.finding_id}
               className="dental-card"
@@ -408,10 +408,7 @@ export function DentalPanel({
                   .join(" · ")}
               </p>
               <p className="hint">
-                오차 범위{" "}
-                {card.measurement.error_mm
-                  ? card.measurement.error_mm.map((v) => `±${v.toFixed(1)}`).join(" / ") + " mm"
-                  : "미산출"}
+                {errorRange(card)}
                 {card.finding.detector_score !== null &&
                   ` · 검출 점수 ${card.finding.detector_score.toFixed(2)} (계측 오차 아님)`}
                 {card.finding.model_version && ` · ${card.finding.model_version}`}
@@ -484,5 +481,29 @@ export function DentalPanel({
         검토 후 저장
       </button>
     </section>
+  );
+}
+
+type Calibrated = DentalCard["measurement"] & {
+  calibration_version?: string | null;
+  calibration_samples?: number | null;
+};
+
+/** Error range text. A range is shown only with its calibration; a mock calibration says so (#105 B2.4). */
+export function errorRange(card: DentalCard): string {
+  const m = card.measurement as Calibrated;
+  if (!m.error_mm) return "오차 범위 미산출";
+  const range = m.error_mm.map((v) => `±${v.toFixed(1)}`).join(" / ") + " mm";
+  if (m.reliability === "mock") return `모의 보정 ${range} (실제 보정 아님)`;
+  const basis = `보정 ${m.calibration_version ?? "?"}, 표본 ${m.calibration_samples ?? "?"}명`;
+  if (m.reliability === "low") return `오차 범위 ${range} · 낮은 신뢰도, 먼저 확인 (${basis})`;
+  if (m.reliability === "calibrated") return `오차 범위 ${range} (${basis})`;
+  return "오차 범위 미산출";
+}
+
+/** Cards with a calibrated low reliability first; an uncalibrated card is not "low" (#105 B3.1). */
+export function reviewFirst(cards: DentalCard[]): DentalCard[] {
+  return [...cards].sort(
+    (a, b) => Number(b.measurement.reliability === "low") - Number(a.measurement.reliability === "low"),
   );
 }
