@@ -33,6 +33,18 @@
 | **3. 안 4만 ON** | `dental-panorama` | `off` | 자동 치열 곡선 추출, CPR 재구성, MPR 이동, 치아 번호 기록만 활성화 |
 | **4. 둘 다 ON** | `dental-measurement,dental-panorama` | `mock` 또는 `precomputed` | 자동 파노라마 + 치열 곡선 기준 근원심/협설/높이 축 표시 + 결손 오버레이 연동 |
 
+### 실서버 4조합 ON/OFF 라이브 검증 결과 (2026-12-03, `s.jedutools.io`)
+비인증 요청 `GET /api/v1/plugins` -> `401 Unauthorized` 차단 확인 후, 인증 토큰으로 4조합 모두 실제 `pacs-api` 재시작 및 API 응답 검증을 완료했습니다.
+
+| 조합 | `GET /api/v1/health` | `GET /api/v1/plugins` 응답 요약 | 결과 |
+|---|---|---|---|
+| 1. 둘 다 OFF (`""`, `off`) | `200 ok` | `dental-measurement: false (not_configured)`, `dental-panorama: false (not_configured)`, `ai_mode: off` | PASS |
+| 2. 안 1만 ON (`dental-measurement`, `mock`) | `200 ok` | `dental-measurement: true (v1)`, `dental-panorama: false (not_configured)`, `ai_mode: mock` | PASS |
+| 3. 안 4만 ON (`dental-panorama`, `off`) | `200 ok` | `dental-measurement: false (not_configured)`, `dental-panorama: true (v1)`, `ai_mode: off` | PASS |
+| 4. 둘 다 ON (`dental-measurement,dental-panorama`, `mock`) | `200 ok` | `dental-measurement: true (v1)`, `dental-panorama: true (v1)`, `ai_mode: mock` | PASS |
+
+- 검증 직후 상태: 4개 서비스(`pacs-api`, `pacs`, `nginx`, `orthanc`) 모두 `active`, 루트 디스크 `69%` (1.5 GB 여유), 레거시 `app.py` import 및 `tests/test_architecture_boundaries.py` 5/5 통과 확인.
+
 ---
 
 ## 3. 배포 및 롤백 절차
