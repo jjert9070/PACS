@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../../shared/api";
 import type { DicomSource } from "../../entities";
-import { DentalPanel } from "./DentalPanel";
+import { DentalPanel, axisNames, errorRange, reviewFirst, zAngle } from "./DentalPanel";
 import { useDental } from "./useDental";
 import {
   clearDentalDrafts,
@@ -599,4 +599,123 @@ it("reports when the device could not keep the draft", async () => {
   act(() => hook.result.current.setDraft(draftOf([card("m"), card("n")])));
   expect(hook.result.current.storageFailed).toBe(true);
   broken.mockRestore();
+});
+
+it("shows an error range only with its calibration and puts low reliability first (#105)", () => {
+  const ai = { source: "ai_prediction" as const, model_version: "m1", detector_score: 0.8 };
+  const calibrated = (id: string, reliability: string, version = "cal-v1") => {
+    const item = card(id, ai);
+    item.measurement = {
+      ...item.measurement,
+      error_mm: [1.2, 1.1, 1.6],
+      reliability,
+      calibration_version: version,
+      calibration_samples: 41,
+    } as DentalCard["measurement"];
+    return item;
+  };
+  expect(errorRange(card("m"))).toBe("오차 범위 미산출");
+  expect(errorRange(calibrated("c", "calibrated"))).toBe("오차 범위 ±1.2 / ±1.1 / ±1.6 mm (보정 cal-v1, 표본 41명)");
+  expect(errorRange(calibrated("l", "low"))).toContain("낮은 신뢰도, 먼저 확인");
+  expect(errorRange(calibrated("k", "mock", "mock-calibration-v1"))).toBe("모의 보정 ±1.2 / ±1.1 / ±1.6 mm (실제 보정 아님)");
+  expect(errorRange(calibrated("u", "something-else"))).toBe("오차 범위 미산출");
+  const cards = [card("m"), calibrated("c", "calibrated"), calibrated("l", "low"), card("n"), calibrated("l2", "low")];
+  expect(reviewFirst(cards).map((c) => c.finding.finding_id)).toEqual(["l", "l2", "m", "c", "n"]);
+  render(<Host start={draftOf(cards)} />);
+  const shown = screen.getAllByRole("article").map((a) => a.textContent ?? "");
+  expect(shown[0]).toContain("낮은 신뢰도");
+  expect(shown.filter((t) => t.includes("오차 범위 미산출"))).toHaveLength(2);
+  expect(shown.join(" ")).toContain("검출 점수 0.80 (계측 오차 아님)");
+});
+
+it("edits an AI box into a separate manual box and saves both with a reason (#105 B3.2)", async () => {
+  const ai = card("a", { source: "ai_prediction", model_version: "m1", detector_score: 0.8, axes_lps: axesAboutZ(30) });
+  let analyzed: any = null,
+    saved: any = null;
+  handlers["dental-measurement/analyze"] = (body) => {
+    analyzed = body;
+    return { mode: "manual", status: "ok", fallback: null, cards: [card("m-edit", { size_mm: [7, 6, 10] })] };
+  };
+  handlers["findings/save"] = (body) => {
+    saved = body;
+    return { findings: body.findings, arch: null, cards: [], revision: 1, version_token: "v1", reason: body.reason };
+  };
+  render(<Host start={draftOf([ai])} />);
+  await click("고쳐서 수동으로 추가");
+  expect(screen.getByLabelText("중심 X")).toHaveValue("1.00");
+  expect(screen.getByLabelText("크기 축1")).toHaveValue("8.00");
+  expect(screen.getByLabelText("Z축 회전 각도")).toHaveValue("30.0");
+  await screen.findByText(/원본은 그대로 두고 수동 수정본이 추가됩니다/);
+  fireEvent.change(screen.getByLabelText("크기 축1"), { target: { value: "7" } });
+  await click("박스 추가");
+  await screen.findByLabelText("계측 카드 수동");
+  expect(analyzed.mode).toBe("manual");
+  expect(analyzed.boxes[0].size_mm).toEqual([7, 6, 10]);
+  expect(analyzed.boxes[0].axes_lps[0][0]).toBeCloseTo(Math.cos(Math.PI / 6), 5);
+  expect(screen.getByLabelText("계측 카드 AI 예측")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "검토 후 저장" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("수정 사유"), { target: { value: "축1을 1mm 줄임" } });
+  await click("검토 후 저장");
+  await screen.findByText(/버전 1\(으\)로 저장했습니다/);
+  expect(saved.reason).toBe("축1을 1mm 줄임");
+  expect(saved.findings.map((f: any) => [f.finding_id, f.source, f.model_version])).toEqual([
+    ["a", "ai_prediction", "m1"],
+    ["m-edit", "manual", null],
+  ]);
+});
+
+it("does not offer edits for manual boxes and refuses tilted ones", async () => {
+  expect(zAngle(axesAboutZ(-45))).toBeCloseTo(-45, 6);
+  expect(zAngle([[1, 0, 0], [0, 0.8, 0.6], [0, -0.6, 0.8]])).toBeNull();
+  expect(zAngle([[1, 0, 0], [0, -1, 0], [0, 0, -1]])).toBeNull();
+  const tilted = card("t", { source: "expert_label", axes_lps: [[1, 0, 0], [0, 0.8, 0.6], [0, -0.6, 0.8]] });
+  render(<Host start={draftOf([card("m"), tilted])} />);
+  expect(screen.getAllByRole("button", { name: "고쳐서 수동으로 추가" })).toHaveLength(1);
+  await click("고쳐서 수동으로 추가");
+  await screen.findByText(/기울어진 상자는/);
+  expect(screen.getByLabelText("크기 축1")).toHaveValue("8");
+});
+
+it("sends one AI request per click while busy and works with the panorama plugin off (#105 BT-07)", async () => {
+  let finish: (v: unknown) => void = () => {};
+  handlers["dental-measurement/analyze"] = () => new Promise((resolve) => (finish = resolve));
+  handlers["findings/save"] = (body) => ({
+    findings: body.findings, arch: null, cards: [], revision: 1, version_token: "v1", reason: body.reason,
+  });
+  render(<Host start={draftOf([])} panorama={false} aiMode="mock" />);
+  expect(screen.queryByText("파노라마 (CPR)")).not.toBeInTheDocument();
+  const button = screen.getByRole("button", { name: "모의 예측 불러오기" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(calls("dental-measurement/analyze")).toHaveLength(1);
+  expect(button).toBeDisabled();
+  await act(async () =>
+    finish({ status: "ok", fallback: null, cards: [card("s", { source: "ai_prediction", model_version: "mock-v1", detector_score: 0.5 }, true)] }),
+  );
+  await screen.findByLabelText("계측 카드 모의값 (모델 결과 아님)");
+  expect(screen.getAllByLabelText(/계측 카드/)).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText("수정 사유"), { target: { value: "모의 결과 확인" } });
+  await click("검토 후 저장");
+  await screen.findByText(/버전 1\(으\)로 저장했습니다/);
+  expect(calls("findings/save")[0][1].arch).toBeNull();
+});
+
+it("names box axes from the arch curve only when every axis lines up (#105 B2.2)", () => {
+  const arch = {
+    control_points: [[-20, 0, 0], [0, 0, 0], [20, 20, 0]] as Vec3[],
+    above_mm: 9, below_mm: 9, step_mm: 0.3, thickness_mm: 0, mode: "single" as const, up: [0, 0, 1] as Vec3,
+  };
+  const at = (center: Vec3, degrees: number) => card("x", { center_mm: center, axes_lps: axesAboutZ(degrees) });
+  expect(axisNames(at([-10, 1, 0], 0), null)).toEqual({ names: ["축1", "축2", "축3"], anatomical: false });
+  expect(axisNames(at([-10, 1, 0], 0), arch)).toEqual({ names: ["근원심", "협설", "높이"], anatomical: true });
+  expect(axisNames(at([-10, 1, 0], 90), arch).names).toEqual(["협설", "근원심", "높이"]);
+  expect(axisNames(at([10, 10, 0], 45), arch).names).toEqual(["근원심", "협설", "높이"]); // on the 45° segment
+  expect(axisNames(at([10, 10, 0], 0), arch).anatomical).toBe(false); // 45° off that segment
+  expect(axisNames(at([-10, 1, 0], 15), arch).anatomical).toBe(true);
+  expect(axisNames(at([-10, 1, 0], 30), arch).anatomical).toBe(false);
+  const tilted = card("t", { center_mm: [-10, 1, 0], axes_lps: [[1, 0, 0], [0, 0.8, 0.6], [0, -0.6, 0.8]] });
+  expect(axisNames(tilted, arch).anatomical).toBe(false);
+  render(<Host start={draftOf([at([-10, 1, 0], 0)], { arch })} />);
+  expect(screen.getByText("근원심 8.0 mm · 협설 6.0 mm · 높이 10.0 mm (치열 곡선 기준)")).toBeInTheDocument();
 });

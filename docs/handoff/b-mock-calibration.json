@@ -1,0 +1,13 @@
+{
+  "schema": "dental_calibration_v1",
+  "calibration_version": "mock-calibration-v1",
+  "model_version": "frcnn-r18fpn-scratch-0123456789ab",
+  "preprocessing_version": "axial_mean2_p1_p99.9_u8_v1",
+  "method_version": "box_measure_v1",
+  "min_samples": 30,
+  "groups": [
+    {"name": "score 0.3-0.6", "score_min": 0.3, "score_max": 0.6, "samples": 34, "abs_error_q90_mm": [2.4, 2.1, 3.0], "low_reliability": true},
+    {"name": "score 0.6-1.0", "score_min": 0.6, "score_max": 1.0, "samples": 41, "abs_error_q90_mm": [1.2, 1.1, 1.6], "low_reliability": false},
+    {"name": "score 0.0-0.3", "score_min": 0.0, "score_max": 0.3, "samples": 9, "abs_error_q90_mm": [4.0, 4.0, 4.0], "low_reliability": true}
+  ]
+}

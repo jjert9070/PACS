@@ -13,6 +13,7 @@ from plugins.contracts import (
     require_same_source,
     volume_snapshot_id,
 )
+from plugins.dental_measurement.calibration import Calibration, calibrate
 from plugins.dental_measurement.detector import is_mock
 from plugins.dental_measurement.measurement import measure
 from plugins.dental_measurement.roi_json import read_slicer_rois
@@ -53,14 +54,19 @@ def manual_findings(volume: Volume, boxes: Any) -> list[SpatialFinding]:
     return found
 
 
-def describe(volume: Volume, findings: Sequence[SpatialFinding]) -> list[dict]:
-    """One card per finding. `simulated` marks stand-in predictions; a score is never an error range."""
+def describe(volume: Volume, findings: Sequence[SpatialFinding], calibration: Calibration | None = None,
+             preprocessing_version: str | None = None) -> list[dict]:
+    """One card per finding. `simulated` marks stand-in predictions; a score is never an error range.
+
+    An error range is attached only when `calibration` truly applies to the finding (#105 B3.1).
+    """
     if len({f.finding_id for f in findings}) != len(findings):
         raise ContractError("invalid_value", "같은 박스가 두 번 있습니다.")
     cards = []
     for item in findings:
         require_same_source(item, volume)
-        cards.append({"finding": item.to_dict(), "measurement": measure(item).to_dict(),
+        measured = calibrate(measure(item), item, calibration, preprocessing_version)
+        cards.append({"finding": item.to_dict(), "measurement": measured.to_dict(),
                       "placement": placement(item.box, volume), "simulated": is_mock(item),
                       "corners_lps": item.box.corners().tolist()})
     return cards

@@ -192,6 +192,21 @@ export function DentalPanel({
       boxes: [{ center_mm: c, size_mm: s, axes_lps: axesAboutZ(a[0]) }],
     });
   };
+  // An edit is a new manual box; the AI or expert original stays in the list unchanged (#105 B3.2).
+  const editFrom = (card: DentalCard) => {
+    const turn = zAngle(card.finding.axes_lps);
+    if (turn === null) {
+      setError("기울어진 상자는 Z축 회전만 입력할 수 있어 여기서 고칠 수 없습니다.");
+      return;
+    }
+    setCenter(card.finding.center_mm.map((v) => v.toFixed(2)));
+    setSize(card.finding.size_mm.map((v) => v.toFixed(2)));
+    setAngle(turn.toFixed(1));
+    setError("");
+    setNotice(
+      `${sourceLabel(card)} 값을 수동 박스 칸에 넣었습니다. 고친 뒤 "박스 추가"를 누르면 원본은 그대로 두고 수동 수정본이 추가됩니다.`,
+    );
+  };
   const save = () =>
     run("저장 중", async () => {
       const now = latest.current;
@@ -394,7 +409,7 @@ export function DentalPanel({
             </button>
           </fieldset>
           {draft.cards.length === 0 && <p className="empty">계측 결과가 없습니다.</p>}
-          {draft.cards.map((card) => (
+          {reviewFirst(draft.cards).map((card) => (
             <article
               key={card.finding.finding_id}
               className="dental-card"
@@ -404,15 +419,17 @@ export function DentalPanel({
                 {sourceLabel(card)}
               </strong>
               <p>
-                {card.measurement.axis_lengths_mm
-                  .map((v, n) => `축${n + 1} ${v.toFixed(1)} mm`)
-                  .join(" · ")}
+                {(() => {
+                  const names = axisNames(card, draft.arch);
+                  return (
+                    card.measurement.axis_lengths_mm
+                      .map((v, n) => `${names.names[n]} ${v.toFixed(1)} mm`)
+                      .join(" · ") + (names.anatomical ? " (치열 곡선 기준)" : "")
+                  );
+                })()}
               </p>
               <p className="hint">
-                오차 범위{" "}
-                {card.measurement.error_mm
-                  ? card.measurement.error_mm.map((v) => `±${v.toFixed(1)}`).join(" / ") + " mm"
-                  : "미산출"}
+                {errorRange(card)}
                 {card.finding.detector_score !== null &&
                   ` · 검출 점수 ${card.finding.detector_score.toFixed(2)} (계측 오차 아님)`}
                 {card.finding.model_version && ` · ${card.finding.model_version}`}
@@ -423,6 +440,11 @@ export function DentalPanel({
               <button type="button" onClick={() => onMove(card.finding.center_mm)}>
                 위치로 이동
               </button>
+              {card.finding.source !== "manual" && (
+                <button type="button" disabled={!!busy} onClick={() => editFrom(card)}>
+                  고쳐서 수동으로 추가
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!!busy}
@@ -487,5 +509,100 @@ export function DentalPanel({
         검토 후 저장
       </button>
     </section>
+  );
+}
+
+/** Z rotation in degrees when the box only turns about the patient's head-foot axis, otherwise null. */
+export function zAngle(axes: [Vec3, Vec3, Vec3] | Vec3[]): number | null {
+  const [a, b, c] = axes;
+  if (Math.abs(c[2]) < 0.9999 || Math.abs(a[2]) > 1e-4 || Math.abs(b[2]) > 1e-4) return null;
+  if (c[2] < 0) return null; // a left-handed or upside-down box cannot be typed as a Z turn
+  return (Math.atan2(a[1], a[0]) * 180) / Math.PI;
+}
+
+const MAX_AXIS_ANGLE_DEG = 20;
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
+const unit = (a: Vec3): Vec3 | null => {
+  const n = Math.hypot(...a);
+  return n > 1e-9 && a.every(Number.isFinite) ? scale(a, 1 / n) : null;
+};
+const cross = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+
+/**
+ * Anatomical names for the box axes (#105 B2.2), same rule as plugins/dental_measurement/anatomy.py.
+ * The arch tangent comes from the curve segment nearest the box (projected across the head-foot direction) and
+ * the height from the curve's `up`. Every box axis must lie within 20 degrees of one of them; otherwise, or
+ * without a curve, the generic names stay. The curve is the user's or the automatic one; nothing is imported
+ * from the panorama plugin.
+ */
+export function axisNames(
+  card: DentalCard,
+  arch: DentalDraft["arch"],
+): { names: [string, string, string]; anatomical: boolean } {
+  const generic = { names: ["축1", "축2", "축3"] as [string, string, string], anatomical: false };
+  const points = arch?.control_points ?? [];
+  const up = unit(arch?.up ?? [0, 0, 1]);
+  if (points.length < 2 || !up) return generic;
+  const flat = (p: Vec3) => minus(p, scale(up, dot(p, up)));
+  const centre = flat(card.finding.center_mm);
+  let best: { distance: number; tangent: Vec3 } | null = null;
+  for (let n = 0; n + 1 < points.length; n++) {
+    const a = flat(points[n]),
+      b = flat(points[n + 1]),
+      ab = minus(b, a),
+      length2 = dot(ab, ab);
+    if (length2 < 1e-12) continue;
+    const t = Math.max(0, Math.min(1, dot(minus(centre, a), ab) / length2));
+    const distance = Math.hypot(...minus(centre, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]));
+    if (!best || distance < best.distance) best = { distance, tangent: ab };
+  }
+  const tangent = best && unit(best.tangent);
+  if (!tangent) return generic;
+  const references: [string, Vec3][] = [
+    ["근원심", tangent],
+    ["높이", up],
+    ["협설", cross(tangent, up)],
+  ];
+  const limit = Math.cos((MAX_AXIS_ANGLE_DEG * Math.PI) / 180);
+  const names: string[] = [];
+  for (const axis of card.finding.axes_lps) {
+    const direction = unit(axis);
+    if (!direction) return generic;
+    const [name, cosine] = references
+      .map(([n, r]) => [n, Math.abs(dot(direction, r))] as [string, number])
+      .reduce((x, y) => (y[1] > x[1] ? y : x));
+    if (cosine < limit || names.includes(name)) return generic;
+    names.push(name);
+  }
+  return { names: names as [string, string, string], anatomical: true };
+}
+
+type Calibrated = DentalCard["measurement"] & {
+  calibration_version?: string | null;
+  calibration_samples?: number | null;
+};
+
+/** Error range text. A range is shown only with its calibration; a mock calibration says so (#105 B2.4). */
+export function errorRange(card: DentalCard): string {
+  const m = card.measurement as Calibrated;
+  if (!m.error_mm) return "오차 범위 미산출";
+  const range = m.error_mm.map((v) => `±${v.toFixed(1)}`).join(" / ") + " mm";
+  if (m.reliability === "mock") return `모의 보정 ${range} (실제 보정 아님)`;
+  const basis = `보정 ${m.calibration_version ?? "?"}, 표본 ${m.calibration_samples ?? "?"}명`;
+  if (m.reliability === "low") return `오차 범위 ${range} · 낮은 신뢰도, 먼저 확인 (${basis})`;
+  if (m.reliability === "calibrated") return `오차 범위 ${range} (${basis})`;
+  return "오차 범위 미산출";
+}
+
+/** Cards with a calibrated low reliability first; an uncalibrated card is not "low" (#105 B3.1). */
+export function reviewFirst(cards: DentalCard[]): DentalCard[] {
+  return [...cards].sort(
+    (a, b) => Number(b.measurement.reliability === "low") - Number(a.measurement.reliability === "low"),
   );
 }
