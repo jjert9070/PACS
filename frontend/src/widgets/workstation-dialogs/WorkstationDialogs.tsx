@@ -37,11 +37,15 @@ export function Profile({ data }: { data: any }) {
   const low = Math.min(...values),
     high = Math.max(...values),
     range = high - low || 1;
+  const fmtNum = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v)
+      ? String(Math.round(v * 100) / 100)
+      : String(v ?? "-");
   return (
     <section aria-label="B 선 프로파일">
       <h3>선 프로파일 · {data.unit}</h3>
       <p>
-        최소 {data.minimum} · 최대 {data.maximum} · 평균 {data.mean}
+        최소 {fmtNum(data.minimum)} · 최대 {fmtNum(data.maximum)} · 평균 {fmtNum(data.mean)}
       </p>
       <svg
         viewBox="0 0 240 100"

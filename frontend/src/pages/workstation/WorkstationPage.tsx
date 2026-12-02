@@ -54,7 +54,7 @@ import {
   parseDicomTags,
   type DicomTagEntry,
 } from "../../features/viewer-2d/clinicalTools";
-import { COLOR_LUT_PRESETS } from "../../entities/measurement";
+import { COLOR_LUT_PRESETS, computeCircumcircle } from "../../entities/measurement";
 import {
   ApiClient,
   ApiError,
@@ -69,6 +69,10 @@ import { readSource } from "../../entities/dicom";
 import {
   acceptReport,
   annotationSignature,
+  computeEllipseMetrics,
+  computePolygonMetrics,
+  computePolylineLength,
+  computeSegmentLength,
   defaultView,
   formatDrawingLabel,
   DraftStore,
@@ -812,6 +816,44 @@ export default function WorkstationPage() {
       fail(error);
     }
   }
+  async function updateAnnotation(
+    annotationId: string,
+    geometry: Geometry,
+    selectedRef = frame?.ref,
+  ) {
+    if (!frame || !selectedRef) return;
+    if (annotationsLocked) {
+      setNotice("주석 잠금 상태입니다. 수정하려면 잠금을 해제하세요.");
+      return;
+    }
+    const key = refKey(selectedRef),
+      ref = structuredClone(selectedRef);
+    try {
+      const result = await api.post<any>("/measurements/evaluate", {
+        source_ref: ref,
+        geometry,
+      });
+      pushHistory(frame);
+      updateFrame(key, (f) => ({
+        ...f,
+        annotations: f.annotations.map((existing) =>
+          existing.annotation_id === annotationId
+            ? ({
+                ...geometry,
+                schema: "pacs_annotation_v1",
+                annotation_id: existing.annotation_id,
+                source_ref: ref,
+                label: existing.label,
+                calibration: result.calibration,
+                measurement: result.measurement,
+              } as Annotation)
+            : existing,
+        ),
+      }));
+    } catch (error) {
+      fail(error);
+    }
+  }
   function pushHistory(target: FrameDraft) {
     const k = refKey(target.ref);
     const list = undoStack.current[k] || [];
@@ -1341,7 +1383,7 @@ export default function WorkstationPage() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active, mode, tool]);
+  }, [frame, pane, active, mode, tool, annotationsLocked]);
   useEffect(() => {
     const closeMenus = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -1456,7 +1498,9 @@ export default function WorkstationPage() {
           ...f,
           annotations: [],
           drawings: [],
+          hiddenObjectIds: [],
         }));
+        setAnnotationsHidden(false);
         void syncOverlaysToCloud(frame.ref, [], Boolean(frame.keyImage));
         setPanes((old) =>
           old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
@@ -2844,6 +2888,10 @@ export default function WorkstationPage() {
                         onGeometry={(geometry, profile) => {
                           if (index === active) void measure(geometry, profile);
                         }}
+                        onUpdateAnnotation={(annotationId, geometry) => {
+                          if (index === active)
+                            void updateAnnotation(annotationId, geometry);
+                        }}
                         onDrawing={(drawing) => {
                           if (index === active) addDrawing(drawing);
                         }}
@@ -2887,6 +2935,136 @@ export default function WorkstationPage() {
                             else next[sid] = mm;
                             return next;
                           });
+                          const rescaledDrawing = (
+                            d: DrawingOverlay,
+                            sp: number | null,
+                          ): DrawingOverlay => {
+                            if (d.kind === "ref_line") {
+                              const seg = computeSegmentLength(
+                                d.points[0],
+                                d.points[1],
+                                sp,
+                                sp,
+                              );
+                              const orientLabel =
+                                d.orientation === "horizontal" ? "수평" : "수직";
+                              return {
+                                ...d,
+                                deltaPx: seg.px,
+                                deltaMm: seg.mm,
+                                label:
+                                  seg.mm !== null
+                                    ? `${orientLabel} 기준선 ${seg.mm} mm`
+                                    : `${orientLabel} 기준선 ${seg.px} px`,
+                              };
+                            }
+                            if (d.kind === "ellipse") {
+                              const m = computeEllipseMetrics(d.bounds, sp, sp);
+                              return {
+                                ...d,
+                                ...m,
+                                label: `타원 ROI ${m.areaMm2 !== null ? `${m.areaMm2} mm²` : `${m.areaPx} px²`}`,
+                              };
+                            }
+                            if (d.kind === "polygon") {
+                              const m = computePolygonMetrics(d.points, sp, sp);
+                              return {
+                                ...d,
+                                ...m,
+                                label: `다각 ROI ${m.areaMm2 !== null ? `${m.areaMm2} mm²` : `${m.areaPx} px²`}`,
+                              };
+                            }
+                            if (d.kind === "freehand_roi") {
+                              const m = computePolygonMetrics(d.points, sp, sp);
+                              return {
+                                ...d,
+                                ...m,
+                                label: `자유 ROI ${m.areaMm2 !== null ? `${m.areaMm2} mm²` : `${m.areaPx} px²`}`,
+                              };
+                            }
+                            if (d.kind === "polyline") {
+                              const m = computePolylineLength(d.points, sp, sp);
+                              return {
+                                ...d,
+                                ...m,
+                                label: `꺾은선 길이 ${m.lengthMm !== null ? `${m.lengthMm} mm` : `${m.lengthPx} px`}`,
+                              };
+                            }
+                            if (d.kind === "bidirectional") {
+                              const l = computeSegmentLength(
+                                d.longAxis[0],
+                                d.longAxis[1],
+                                sp,
+                                sp,
+                              );
+                              const s = computeSegmentLength(
+                                d.shortAxis[0],
+                                d.shortAxis[1],
+                                sp,
+                                sp,
+                              );
+                              return {
+                                ...d,
+                                longPx: l.px,
+                                shortPx: s.px,
+                                longMm: l.mm,
+                                shortMm: s.mm,
+                                label:
+                                  l.mm !== null && s.mm !== null
+                                    ? `RECIST ${l.mm} × ${s.mm} mm`
+                                    : `RECIST ${l.px} × ${s.px} px`,
+                              };
+                            }
+                            if (d.kind === "circle3") {
+                              const fit = computeCircumcircle(
+                                d.points[0],
+                                d.points[1],
+                                d.points[2],
+                                sp,
+                                sp,
+                              );
+                              if (!fit) return d;
+                              return {
+                                ...d,
+                                radiusPx: fit.radiusPx,
+                                radiusMm: fit.radiusMm,
+                                label:
+                                  fit.radiusMm !== null
+                                    ? `3점 원 R=${fit.radiusMm} mm (D=${Math.round(fit.radiusMm * 20) / 10} mm)`
+                                    : `3점 원 R=${fit.radiusPx} px`,
+                              };
+                            }
+                            if (d.kind === "magic_wand") {
+                              const areaMm2 =
+                                sp !== null
+                                  ? Math.round(d.areaPx * sp * sp * 10) / 10
+                                  : null;
+                              return {
+                                ...d,
+                                areaMm2,
+                                label: `매직완드 ROI ${areaMm2 !== null ? `${areaMm2} mm²` : `${d.areaPx} px²`} (±${d.tolerance})`,
+                              };
+                            }
+                            return d;
+                          };
+                          setPanes((old) =>
+                            old.map((p) => {
+                              if (!p || p.source.series.series_id !== sid)
+                                return p;
+                              const nextFrames: Record<number, FrameDraft> = {};
+                              for (const [k, f] of Object.entries(p.frames)) {
+                                nextFrames[Number(k)] = f.drawings?.length
+                                  ? {
+                                      ...f,
+                                      drawings: f.drawings.map((d) =>
+                                        rescaledDrawing(d, mm),
+                                      ),
+                                    }
+                                  : f;
+                              }
+                              return { ...p, frames: nextFrames };
+                            }),
+                          );
                         }}
                         segBrushRadius={segBrushRadius}
                         segBrushErase={segBrushErase}
@@ -3216,7 +3394,16 @@ export default function WorkstationPage() {
                             );
                           }}
                         >
-                          [Im {frameIndex + 1}] {a.label} ({formatMeasurement(a)})
+                          [Im {frameIndex + 1}] {a.label} ({formatMeasurement(a)}
+                          {a.measurement.physical_value === null &&
+                          manualSpacingBySeries[pane!.source.series.series_id]
+                            ? ` · 수동 ${
+                                a.kind === "line"
+                                  ? `${(a.measurement.pixel_value * manualSpacingBySeries[pane!.source.series.series_id]!).toFixed(1)} mm`
+                                  : `${(a.measurement.pixel_value * manualSpacingBySeries[pane!.source.series.series_id]! ** 2).toFixed(1)} mm²`
+                              }`
+                            : ""}
+                          )
                         </button>
                         <label>
                           주석 이름
