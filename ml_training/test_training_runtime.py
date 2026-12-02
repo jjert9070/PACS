@@ -11,9 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-import torch
 
-from ml_training import train
+HAS_TORCH = importlib.util.find_spec("torch") is not None
+if HAS_TORCH:
+    import torch
+    from ml_training import train
+else:
+    torch = None
+    train = None
 
 
 class RuntimeTests(unittest.TestCase):
@@ -44,7 +49,8 @@ class RuntimeTests(unittest.TestCase):
                 )
 
     @unittest.skipUnless(
-        importlib.util.find_spec("ultralytics"), "optional YOLO environment unavailable"
+        HAS_TORCH and importlib.util.find_spec("ultralytics"),
+        "optional YOLO environment unavailable",
     )
     def test_yolo_progress_accepts_dictionary_losses(self):
         from ml_training import train_yolo_candidate as candidate
@@ -136,6 +142,7 @@ class RuntimeTests(unittest.TestCase):
             )
             self.assertEqual(result["best_epoch"], 13)
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_cli_pause_resume_matches_uninterrupted_cpu(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -193,6 +200,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(record["steps"], 10)
             self.assertTrue((root / "resumed/progress.html").exists())
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_validation_metric_matching_and_duplicate_predictions(self):
         case = {"rects": np.array([[0, 0, 10, 20, 30, 40]], dtype=float)}
         with patch.object(
@@ -204,6 +212,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((metric["tp"], metric["fp"], metric["fn"]), (1, 1, 0))
         self.assertAlmostEqual(metric["f1"], 2 / 3)
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_device_selection(self):
         with patch.object(torch.cuda, "is_available", return_value=False):
             self.assertEqual(str(train.select_device("auto")), "cpu")
@@ -286,10 +295,13 @@ class RuntimeTests(unittest.TestCase):
             flush=True,
         )
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_cpu_training_checkpoint_and_inference(self):
         self.exercise_device("cpu")
 
-    @unittest.skipUnless(torch.cuda.is_available(), "CUDA unavailable")
+    @unittest.skipUnless(
+        HAS_TORCH and torch.cuda.is_available(), "CUDA unavailable"
+    )
     def test_cuda_training_checkpoint_and_cpu_loading(self):
         self.exercise_device("cuda")
 

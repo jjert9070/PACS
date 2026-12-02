@@ -1,5 +1,6 @@
 """Independent synthetic checks of two-detector fusion and validation accounting."""
 
+import importlib.util
 import unittest
 import tempfile
 import json
@@ -17,7 +18,12 @@ from ml_training.evaluate_ensemble import (
 )
 
 
+def _has(*modules: str) -> bool:
+    return all(importlib.util.find_spec(name) is not None for name in modules)
+
+
 class EnsembleTests(unittest.TestCase):
+    @unittest.skipUnless(_has("torch"), "optional torch environment unavailable")
     def test_positive_candidate_comparison_keeps_fixed_threshold_and_model_identity(
         self,
     ):
@@ -83,6 +89,9 @@ class EnsembleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(selection, data, cache, candidate, root / "bad")
 
+    @unittest.skipUnless(
+        _has("matplotlib"), "optional matplotlib environment unavailable"
+    )
     def test_review_preview_handles_vendor_without_small_or_empty_samples(self):
         import csv
         from PIL import Image
@@ -163,6 +172,7 @@ class EnsembleTests(unittest.TestCase):
                 rows, [(root / "images/train/positive.png").resolve().as_posix()]
             )
 
+    @unittest.skipUnless(_has("torch"), "optional torch environment unavailable")
     def test_tile_coordinates_and_merge_preserve_geometry(self):
         from ml_training.evaluate_native_tiles import restore, merge
 
@@ -201,6 +211,7 @@ class EnsembleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             windows(10, 10, 32, 1)
 
+    @unittest.skipUnless(_has("torch"), "optional torch environment unavailable")
     def test_holdout_export_rejects_leakage_and_does_not_select_threshold(self):
         from ml_training.evaluate_holdout import export_test, fixed_metrics
         from PIL import Image
@@ -248,6 +259,7 @@ class EnsembleTests(unittest.TestCase):
             self.assertEqual((metrics["tp"], metrics["fn"]), (0, 1))
             self.assertNotIn("best_f1_point", metrics)
 
+    @unittest.skipUnless(_has("yaml"), "optional pyyaml environment unavailable")
     def test_finetune_sampling_repeats_only_small_training_images(self):
         from ml_training.finetune_data import prepare
 
@@ -325,6 +337,9 @@ class EnsembleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rescue(primary, backup, iou=0)
 
+    @unittest.skipUnless(
+        _has("ultralytics"), "optional ultralytics environment unavailable"
+    )
     def test_full_comparison_reports_a_tradeoff_without_claiming_improvement(self):
         from PIL import Image
         from ml_training import evaluate_ensemble as evaluation
@@ -384,6 +399,9 @@ class EnsembleTests(unittest.TestCase):
             (root / "label.txt").write_text("changed")
             self.assertNotEqual(before, dataset_fingerprint(root))
 
+    @unittest.skipUnless(
+        _has("matplotlib"), "optional matplotlib environment unavailable"
+    )
     def test_comparison_picture_is_generated_from_fixed_examples(self):
         from PIL import Image
 
@@ -468,6 +486,9 @@ class EnsembleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checked(boxes)
 
+    @unittest.skipUnless(
+        _has("ultralytics"), "optional ultralytics environment unavailable"
+    )
     def test_perfect_detection_and_duplicate_accounting(self):
         targets = [[[0, 0, 10, 10]], []]
         predictions = [
@@ -481,6 +502,9 @@ class EnsembleTests(unittest.TestCase):
         self.assertEqual((point["tp"], point["fp"], point["fn"]), (1, 2, 0))
         self.assertGreater(metrics["map50"], 0.99)
 
+    @unittest.skipUnless(
+        _has("ultralytics"), "optional ultralytics environment unavailable"
+    )
     def test_complementary_models_can_cover_both_targets(self):
         target = [[[0, 0, 10, 10], [30, 30, 40, 40]]]
         first = [[0, 0, 10, 10, 0.9]]

@@ -1,5 +1,6 @@
 """Independent geometry and trust-boundary checks for the YOLO research handoff."""
 
+import importlib.util
 import json
 from pathlib import Path
 import tempfile
@@ -8,7 +9,8 @@ import unittest
 import numpy as np
 
 from ml_training.yolo_rows import centre_rows
-from ml_training.yolo_package import export, load
+
+HAS_TORCH = importlib.util.find_spec("torch") is not None
 
 
 class HandoffTests(unittest.TestCase):
@@ -27,7 +29,10 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 centre_rows(boxes, k, 20, 10)
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_untrusted_checkpoint_is_rejected_before_loading(self):
+        from ml_training.yolo_package import export
+
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             weights = root / "unknown.pt"
@@ -36,7 +41,10 @@ class HandoffTests(unittest.TestCase):
                 export(weights, "0" * 64, root / "out")
             self.assertFalse((root / "out").exists())
 
+    @unittest.skipUnless(HAS_TORCH, "optional torch environment unavailable")
     def test_unknown_package_schema_is_rejected(self):
+        from ml_training.yolo_package import load
+
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "run.json").write_text(json.dumps({"schema": "unknown"}))
