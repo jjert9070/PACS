@@ -75,6 +75,23 @@ uv run --locked python -m unittest tests.test_dental_runtime tests.test_plugins_
 - 확정은 별도 상태가 아니라 **사유가 있는 저장 버전**이다. 확정 상태를 따로 두려면 저장 계약 변경이 필요하다.
 - B3.1은 실제 API가 보정 파일을 읽지 않아 실서비스에서는 아직 나타나지 않는다.
 
+## B4 — 독립 검증
+
+| WBS | 내용 | 근거 |
+| --- | --- | --- |
+| B4.1 | 합성 정답 상자(비등방 간격·회전·칠한 팬텀), 잘못된 좌표·원본·축·단위, 정상 0건, 가짜 worker 실패·시간 초과 | `tests/test_dental_measurement.py`, `tests/test_dental_runtime.py`, `tests/test_dental_b2.py`, `tests/test_plugins_api.py` |
+| B4.2 | 새 가중치 없이 Chrome에서 끝까지 시연: 예측 불러오기 → 카드·3D 상자·출처 글자 → 고쳐서 수동 추가 → 사유 저장 → 새 창에서 다시 열기. mock은 "모의값 (모델 결과 아님)", precomputed는 "AI 예측"과 버전으로 표시된다 | `verification/dental/b_review_demo.py`, 결과 [b-review-demo-2026-12-02.json](results/b-review-demo-2026-12-02.json) |
+| B4.3 | 파노라마(안 4)를 끈 상태에서도 같은 흐름이 통과. unittest·Vitest·경계 검사·Chrome 치과·MPR 시험 통과 | 같은 결과 파일(`panorama_on: false`), 커밋별 시험 기록 |
+
+```bash
+cd frontend && PACS_FIREBASE_PROJECT_ID=p npm run build && cd ..
+PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python -m verification.dental.b_review_demo OUT.json
+```
+
+- precomputed 시연의 예측 파일은 **알고 있는 상자로 직접 만든 파일**이다. 파일 경로가 작동함을 보이는 것이며 모델 결과가 아니다. 버전 이름도 `synthetic-precomputed-demo-v1`로 구분했다.
+- 실제 모델 예측으로 같은 API를 거친 대조는 Phase 4의 시험 환자 12명 결과(12/12 일치)가 있다([ai-baseline-2026-12-01.json](results/ai-baseline-2026-12-01.json)).
+- 화면 캡처 파일은 저장소에 넣지 않았다. 필요하면 시연 스크립트로 다시 만든다.
+
 ## 아직 안 된 것
 
 - B1.4: 프로세스 메모리 상한은 worker 규격이 정해져야 한다. 지금은 복셀 수 한도만 있다.
