@@ -14,6 +14,7 @@ from pydicom import dcmread
 
 from plugins.contracts import ContractError
 from plugins.dental_panorama import plugin
+from plugins.dental_panorama.cpr import MAX_PROJECT_DEPTH_MM, Panorama
 from src.pacs.domains.imaging.mpr_volume import Volume, oblique_slice
 from verification.dental.review_local_roi import dicom_geometry, roi_lps
 
@@ -73,6 +74,21 @@ def grayscale(pixels: np.ndarray) -> Image.Image:
     return Image.fromarray((values * 255).astype(np.uint8)).convert("RGB")
 
 
+def nearest_sampled_plane(panorama: Panorama, point: np.ndarray) -> tuple[float, int, float]:
+    """Discrete CPR reference using plane distances, independent of project/locate interpolation."""
+    up = np.asarray(panorama.spec.up)
+    offsets = point - panorama.curve
+    tangent = np.cross(panorama.outward, up)
+    distance = np.abs(np.sum(offsets * tangent, axis=1))
+    depth = np.sum(offsets * panorama.outward, axis=1)
+    rows = panorama.rows_above - offsets @ up / panorama.spec.step_mm
+    eligible = (np.abs(depth) <= MAX_PROJECT_DEPTH_MM) & (rows >= 0) & (rows <= panorama.pixels.shape[0] - 1)
+    if not np.any(eligible):
+        raise ValueError("outside_reference_planes")
+    column = int(np.argmin(np.where(eligible, distance, np.inf)))
+    return float(rows[column]), column, float(distance[column])
+
+
 def evaluate_case(folder: Path, preview_dir: Path | None) -> dict:
     result = {"alias": folder.name, "status": "unavailable"}
     slab = None
@@ -95,6 +111,9 @@ def evaluate_case(folder: Path, preview_dir: Path | None) -> dict:
         result.update(status="reconstructed", image_shape=list(panorama.pixels.shape),
                       valid_fraction=round(float(panorama.mask.mean()), 4))
         projected = panorama.project(center.tolist())
+        row, column, plane_distance = nearest_sampled_plane(panorama, center)
+        result["roi_projection_vs_discrete_reference_px"] = round(float(np.hypot(projected.row - row, projected.col - column)), 4)
+        result["roi_reference_plane_distance_mm"] = round(plane_distance, 4)
         known = panorama.locate(projected.row, projected.col, projected.depth_mm)
         result["roi_roundtrip_mm"] = round(float(np.linalg.norm(np.asarray(known.point_lps) - center)), 5)
         result["roi_center_in_slab"] = projected.in_slab

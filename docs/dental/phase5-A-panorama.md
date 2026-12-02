@@ -17,7 +17,7 @@
 - 백엔드 `src/pacs/{shared,infra,domains}`와 `api/routers`, 프런트엔드 FSD 계층
   경계를 기준으로 검증했다. A 변경은 `features/dental`과 A 평가 도구에 있다.
 
-## 공개 CBCT에서의 실행과 화면 확인
+## 공개 CBCT에서의 최초 실행과 화면 확인 (`67d6dd7`)
 
 [ScienceDB V2](https://doi.org/10.57760/sciencedb.26465) CC BY 4.0의 기존
 [좌표 검수](a-dataset-review.md) 세 증례를 편의 표본으로 사용했다. 표에 넣을
@@ -44,7 +44,7 @@ A-01은 수동 보정이 필요한 후보였다. 마스크 수치는 샘플 위�
 
 ```sh
 uv run --locked python -m verification.dental.evaluate_real_panorama <local-review-root>
-uv run --locked python -m verification.dental.evaluate_auto_arch --output <local-result.json>
+uv run --locked python -m verification.dental.evaluate_auto_arch
 uv run --locked python -m unittest tests.test_dental_panorama tests.test_dental_auto_arch tests.test_plugins_api tests.test_architecture_boundaries -q
 uv run --locked python -m unittest discover -v
 cd frontend
@@ -68,6 +68,25 @@ uv run --locked --with playwright==1.65.2 python -m verification.dental.dental_b
   저장·새 브라우저 컨텍스트 재열기, 두 플러그인 ON/OFF 네 조합을 확인했다.
   합성 투영점과 시연 클릭 위치의 거리 0.003 mm. 실제 사용자 입력 오차는 미측정이다.
 
-남은 항목은 자동 후보의 후방 이탈 개선, 독립 투영 정답점 대조, 동일 과업의 탐색 시간과
-상하악 혼동 비교, 치아 번호 저장 계약 승인 및 B/C 실제 예측 통합이다. iPad·Android
-실기기 및 통합 JCloud 검증은 해당 장비와 배포본에서 별도로 남긴다.
+## 후속 검증
+
+- A-01의 최초 후보에서 밝은 구조와 3 mm 넘게 떨어진 긴 연속 구간이 두 곳 있었다
+  (약 11.4 mm, 10.5 mm). 후보의 조밀한 곡선에서 단일 구간이 12 mm를 넘거나
+  4 mm 이상인 구간들의 합이 16 mm를 넘으면 기존 `invalid_candidate`를 반환하고
+  수동 입력으로 안내한다. 이 수치는 탐색적 검증을 위한 공학 기준이다.
+- 같은 공개 표본 3건을 같은 조건으로 다시 실행해 A-01은 수동 전환, A-02와 A-03은
+  자동 후보 및 CPR 생성에 성공했다. 기존 양성 합성 8/8과 음성 4/4 결과를 유지했다.
+  멀리 떨어진 밝은 구조와 합성 상하악의 서로 다른 선택 단면 검증을 추가했다.
+  관련 시험 71개가 통과했고 Windows 전체 unittest 796개에서 실패 0건, OS 조건
+  건너뜀 1건이었다.
+- 실데이터 A-02와 A-03의 외부 ROI 박스 중심을 CPR에 투영했다. 이산 열들의
+  치열 수직 평면까지 거리로 계산한 수치 참조와 비교해 각각 0.2757 px, 0.1957 px
+  차이였다. 선택된 독립 참조 평면까지의 수직 거리는 0.1370 mm, 0.0989 mm였다.
+  명시 깊이의 왕복은 둘 다 0.00000 mm였다. 이산 참조는 같은 CPR의 물리 평면을
+  사용하는 수치 대조이며, 독립 전문가가 파노라마에서 직접 지정한 점은 미확보다.
+- JCloud에서 환자 목록과 검사 목록 읽기 두 건을 동시에 1회 요청했다. 각각 HTTP 200,
+  약 1.59초였다. 당시 배포 번들 `index-CZPNu_JG.js`에서 두 치과 플러그인은 OFF였다.
+  측정은 단일 계정의 읽기 두 건에 한정한다.
+
+남은 항목은 독립 파노라마 참조점, 동일 과업의 탐색 시간과 상하악 혼동 비교, 치아 번호
+저장 계약 승인, 실제 B/C 예측 통합, JCloud 자원 및 iPad·Android 실기기 검증이다.
