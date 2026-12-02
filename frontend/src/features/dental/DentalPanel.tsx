@@ -191,6 +191,21 @@ export function DentalPanel({
       boxes: [{ center_mm: c, size_mm: s, axes_lps: axesAboutZ(a[0]) }],
     });
   };
+  // An edit is a new manual box; the AI or expert original stays in the list unchanged (#105 B3.2).
+  const editFrom = (card: DentalCard) => {
+    const turn = zAngle(card.finding.axes_lps);
+    if (turn === null) {
+      setError("기울어진 상자는 Z축 회전만 입력할 수 있어 여기서 고칠 수 없습니다.");
+      return;
+    }
+    setCenter(card.finding.center_mm.map((v) => v.toFixed(2)));
+    setSize(card.finding.size_mm.map((v) => v.toFixed(2)));
+    setAngle(turn.toFixed(1));
+    setError("");
+    setNotice(
+      `${sourceLabel(card)} 값을 수동 박스 칸에 넣었습니다. 고친 뒤 "박스 추가"를 누르면 원본은 그대로 두고 수동 수정본이 추가됩니다.`,
+    );
+  };
   const save = () =>
     run("저장 중", async () => {
       const now = latest.current;
@@ -419,6 +434,11 @@ export function DentalPanel({
               <button type="button" onClick={() => onMove(card.finding.center_mm)}>
                 위치로 이동
               </button>
+              {card.finding.source !== "manual" && (
+                <button type="button" disabled={!!busy} onClick={() => editFrom(card)}>
+                  고쳐서 수동으로 추가
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!!busy}
@@ -482,6 +502,14 @@ export function DentalPanel({
       </button>
     </section>
   );
+}
+
+/** Z rotation in degrees when the box only turns about the patient's head-foot axis, otherwise null. */
+export function zAngle(axes: [Vec3, Vec3, Vec3] | Vec3[]): number | null {
+  const [a, b, c] = axes;
+  if (Math.abs(c[2]) < 0.9999 || Math.abs(a[2]) > 1e-4 || Math.abs(b[2]) > 1e-4) return null;
+  if (c[2] < 0) return null; // a left-handed or upside-down box cannot be typed as a Z turn
+  return (Math.atan2(a[1], a[0]) * 180) / Math.PI;
 }
 
 type Calibrated = DentalCard["measurement"] & {
