@@ -17,7 +17,7 @@ MAX_MEMBER = 20_000_000
 class Archive:
     def __init__(self, path: Path, listing: Path):
         self.path = path
-        available = os.path.getsize(path)
+        available = float("inf") if path.is_dir() else os.path.getsize(path)
         cases: dict[str, list[list]] = {}
         self.vendor: dict[str, str] = {}
         complete: dict[str, bool] = {}
@@ -27,9 +27,13 @@ class Archive:
                 vendor, case = match.groups()
                 cases.setdefault(case, []).append(row)
                 self.vendor[case] = vendor
-                complete[case] = complete.get(case, True) and row[1] + row[2] + 1024 < available
+                complete[case] = (
+                    complete.get(case, True) and row[1] + row[2] + 1024 < available
+                )
         self.all_cases = sorted(cases)
-        self._rows = {case: sorted(rows) for case, rows in cases.items() if complete[case]}
+        self._rows = {
+            case: sorted(rows) for case, rows in cases.items() if complete[case]
+        }
 
     @property
     def cases(self) -> list[str]:
@@ -37,6 +41,21 @@ class Archive:
 
     def members(self, case: str):
         """(short name, bytes) of every DICOM of a case, verified against the archive CRC."""
+        if self.path.is_dir():
+            for name, _, _, size, _, crc in self._rows[case]:
+                # CASE.fullmatch in __init__ limits paths to the known dataset layout.
+                target = (self.path / name).resolve()
+                if (
+                    not target.is_relative_to(self.path.resolve())
+                    or size > MAX_MEMBER
+                    or target.stat().st_size != size
+                ):
+                    raise ValueError("invalid member path or size")
+                raw = target.read_bytes()
+                if size > MAX_MEMBER or len(raw) != size or zlib.crc32(raw) != crc:
+                    raise ValueError("size or CRC mismatch")
+                yield name.rsplit("/", 1)[1], raw
+            return
         with self.path.open("rb") as stream:
             for name, offset, packed, size, method, crc in self._rows[case]:
                 if size > MAX_MEMBER or method not in (0, 8):
@@ -45,7 +64,11 @@ class Archive:
                 head = stream.read(30)
                 if head[:4] != b"PK\x03\x04":
                     raise ValueError("not a zip member")
-                stream.seek(int.from_bytes(head[26:28], "little") + int.from_bytes(head[28:30], "little"), 1)
+                stream.seek(
+                    int.from_bytes(head[26:28], "little")
+                    + int.from_bytes(head[28:30], "little"),
+                    1,
+                )
                 raw = stream.read(packed)
                 if method == 8:
                     unpack = zlib.decompressobj(-15)
