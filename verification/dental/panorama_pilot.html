@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PACS A4.3 탐색 비교</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101725; color: #e8eef9; }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 28px 20px; max-width: 760px; }
+  h1 { margin: 0 0 12px; font-size: 1.65rem; }
+  p { line-height: 1.55; }
+  button { color: inherit; background: #203047; border: 1px solid #6f859f; border-radius: 6px; padding: 9px 16px; font: inherit; }
+  button:enabled { cursor: pointer; }
+  button:disabled { opacity: .46; }
+  input { width: min(74vw, 460px); }
+  select, button, input { accent-color: #73d5ff; }
+  :focus-visible { outline: 3px solid #73d5ff; outline-offset: 3px; }
+  .bar, #navigator { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .image { margin: 12px 0; width: fit-content; max-width: 100%; }
+  figcaption { padding-bottom: 4px; color: #bac9df; }
+  canvas { display: block; max-width: 100%; height: auto; background: #000; border: 1px solid #526783; cursor: crosshair; }
+  #axial { width: min(100%, 410px); }
+  #cpr { display: grid; gap: 4px; }
+  #cpr canvas { width: 540px; }
+  #target { font-weight: 650; }
+  #target[data-color="violet"] { color: #e66dff; }
+  #target[data-color="orange"] { color: #ffaa2d; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1>축상 단면과 파노라마 탐색 비교</h1>
+  <p>합성 영상에서 지정된 색의 표식을 찾고 클릭한 뒤 상악 또는 하악을 선택하세요. 이 사례에서는 단면 번호가 높을수록 위쪽입니다. 찾기 어려우면 건너뛸 수 있습니다.</p>
+  <p id="status" role="status">합성 영상 준비 중</p>
+  <button id="start" type="button" disabled>1회차 시작</button>
+  <section id="experiment" hidden aria-label="탐색 과제">
+    <p id="target"></p>
+    <div id="navigator">
+      <button id="previous" type="button" aria-label="이전 단면">‹</button>
+      <input id="slice" aria-label="축상 단면" type="range" min="1" step="1">
+      <button id="next" type="button" aria-label="다음 단면">›</button>
+      <output id="slice-number" for="slice"></output>
+    </div>
+    <figure id="axial-area" class="image">
+      <canvas id="axial" aria-label="축상 영상"></canvas>
+    </figure>
+    <div id="cpr">
+      <figure class="image"><figcaption id="plane-one"></figcaption><canvas id="cpr-one" aria-label="첫 번째 파노라마"></canvas></figure>
+      <figure class="image"><figcaption id="plane-two"></figcaption><canvas id="cpr-two" aria-label="두 번째 파노라마"></canvas></figure>
+    </div>
+    <p id="selection" aria-live="polite">표식을 찾으면 영상에서 클릭하세요.</p>
+    <div class="bar">
+      <button id="upper" type="button" disabled>상악</button>
+      <button id="lower" type="button" disabled>하악</button>
+      <button id="skip" type="button">건너뛰기</button>
+    </div>
+  </section>
+  <button id="download" type="button" hidden>결과 JSON 저장</button>
+</main>
+<script>
+  const data = __PACS_PILOT_DATA__;
+  const trials = [
+    { mode: "axial", color: "violet", expected: "lower" },
+    { mode: "cpr", color: "orange", expected: "upper" },
+    { mode: "cpr", color: "violet", expected: "lower" },
+    { mode: "axial", color: "orange", expected: "upper" },
+  ];
+  const colors = { violet: "보라색", orange: "주황색" };
+  const $ = (id) => document.getElementById(id);
+  const experiment = $("experiment"), start = $("start"), status = $("status"), slice = $("slice");
+  const axial = $("axial"), cpr = [$("cpr-one"), $("cpr-two")];
+  const upper = $("upper"), lower = $("lower"), results = [];
+  let draws, startedAt = null, selected = null;
+
+  async function loadImage(src) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    return image;
+  }
+
+  function draw(canvas, image) {
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+  }
+
+  function resetChoice() {
+    selected = null;
+    upper.disabled = lower.disabled = true;
+    $("selection").textContent = "표식을 찾으면 영상에서 클릭하세요.";
+  }
+
+  function showAxial() {
+    const index = Number(slice.value) - 1;
+    draw(axial, draws[index]);
+    $("slice-number").value = `단면 ${index + 1}/${data.axial.length}`;
+    $("previous").disabled = index === 0;
+    $("next").disabled = index === data.axial.length - 1;
+    resetChoice();
+  }
+
+  function choose(canvas, event) {
+    if (startedAt === null) return;
+    const trial = trials[results.length];
+    const image = canvas.getBoundingClientRect();
+    const x = Math.floor((event.clientX - image.left) * canvas.width / image.width);
+    const y = Math.floor((event.clientY - image.top) * canvas.height / image.height);
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+    const [r, g, b] = canvas.getContext("2d").getImageData(x, y, 1, 1).data;
+    const color = r === 230 && g === 109 && b === 255 ? "violet" : r === 255 && g === 170 && b === 45 ? "orange" : null;
+    selected = { hit: color === trial.color, view: canvas === axial ? Number(slice.value) : cpr.indexOf(canvas) + 1 };
+    upper.disabled = lower.disabled = false;
+    $("selection").textContent = "선택한 위치가 어느 턱에 있는지 답하세요.";
+  }
+
+  function finish(answer) {
+    if (startedAt === null || (answer && !selected)) return;
+    const trial = trials[results.length];
+    results.push({
+      mode: trial.mode, target: trial.color, duration_s: Number(((performance.now() - startedAt) / 1000).toFixed(3)),
+      hit: selected?.hit === true, view: selected?.view ?? null,
+      answer, expected: trial.expected, wrong_jaw: answer !== null && answer !== trial.expected,
+    });
+    startedAt = null;
+    experiment.hidden = true;
+    status.textContent = `${results.length}/${trials.length}회 완료`;
+    if (results.length === trials.length) $("download").hidden = false;
+    else {
+      start.textContent = `${results.length + 1}회차 시작`;
+      start.hidden = false;
+      start.focus();
+    }
+  }
+
+  start.addEventListener("click", () => {
+    if (startedAt !== null || results.length >= trials.length) return;
+    const trial = trials[results.length], isAxial = trial.mode === "axial";
+    start.hidden = true;
+    experiment.hidden = false;
+    $("navigator").hidden = $("axial-area").hidden = !isAxial;
+    $("cpr").hidden = isAxial;
+    status.textContent = `${results.length + 1}/${trials.length}회차 · ${isAxial ? "축상 단면" : "준비된 CPR"}`;
+    $("target").dataset.color = trial.color;
+    $("target").textContent = `${colors[trial.color]} 표식을 찾으세요.`;
+    resetChoice();
+    if (isAxial) {
+      slice.value = String(data.mid + 1);
+      showAxial();
+    }
+    startedAt = performance.now();
+  });
+  slice.addEventListener("input", showAxial);
+  $("previous").addEventListener("click", () => { slice.stepDown(); showAxial(); });
+  $("next").addEventListener("click", () => { slice.stepUp(); showAxial(); });
+  for (const canvas of [axial, ...cpr]) canvas.addEventListener("click", (event) => choose(canvas, event));
+  upper.addEventListener("click", () => finish("upper"));
+  lower.addEventListener("click", () => finish("lower"));
+  $("skip").addEventListener("click", () => finish(null));
+  $("download").addEventListener("click", () => {
+    const report = { schema: "pacs_a43_operator_pilot_v1", case: "SYN-JAWS-01", trials: results };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "pacs-a43-pilot-result.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  Promise.all([...data.axial, ...data.cpr].map(loadImage)).then((images) => {
+    draws = images.slice(0, data.axial.length);
+    cpr.forEach((canvas, index) => draw(canvas, images[data.axial.length + index]));
+    data.cpr_planes.forEach((plane, index) => {
+      $(index === 0 ? "plane-one" : "plane-two").textContent = `재구성 ${index + 1} · 기준 단면 ${plane + 1}`;
+    });
+    slice.max = String(data.axial.length);
+    status.textContent = "준비 완료 · 총 4회";
+    start.disabled = false;
+  }).catch(() => { status.textContent = "합성 영상을 읽지 못했습니다. 페이지를 다시 열어 주세요."; });
+</script>
+</html>
