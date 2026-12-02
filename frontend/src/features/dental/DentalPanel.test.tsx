@@ -393,7 +393,7 @@ it("ignores an earlier click whose answer arrives after a later one", async () =
     new Promise((resolve) =>
       waiting.push(() =>
         resolve({
-          source: undefined, request_id: body.request_id, series_uid: "1.3", sampling_id: "s1", artifact_id: "a",
+          source: undefined, request_id: body.request_id, series_uid: "1.3", sampling_id: "s1", artifact_id: body.artifact_id,
           point_lps: [body.col, 0, 0], row: body.row, col: body.col, depth_mm: 0, depth_source: "curve",
           in_slab: true, cross_section: {},
         }),
