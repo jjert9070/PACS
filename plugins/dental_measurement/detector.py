@@ -65,33 +65,52 @@ class PrecomputedDetector:
                 raw = stream.read(MAX_FILE_BYTES + 1)
         except OSError:
             raise DetectorUnavailable("prediction_missing", "이 원본의 AI 예측 파일이 없습니다.") from None
+        if len(raw) > MAX_FILE_BYTES:
+            raise DetectorUnavailable("prediction_invalid", INVALID_MESSAGE)
         try:
-            if len(raw) > MAX_FILE_BYTES:
-                raise ValueError
-            return self._parse(json.loads(raw), snapshot, volume)
-        except (ValueError, TypeError, RecursionError):     # ContractError is a ValueError
-            raise DetectorUnavailable(
-                "prediction_invalid", "AI 예측 파일이 형식이나 원본 검사를 통과하지 못했습니다.") from None
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise DetectorUnavailable("prediction_invalid", INVALID_MESSAGE) from None
+        return read_predictions(data, volume)
 
-    @staticmethod
-    def _parse(data: Any, snapshot: str, volume: Volume) -> list[SpatialFinding]:
-        if not isinstance(data, dict) or set(data) != _KEYS or data["schema"] != PREDICTION_SCHEMA:
-            raise ValueError
-        if data["source_snapshot_id"] != snapshot or not isinstance(data["findings"], list):
-            raise ValueError
-        if not all(isinstance(data[k], str) and data[k] for k in ("model_version", "preprocessing_version")):
-            raise ValueError
-        if len(data["findings"]) > MAX_FINDINGS:
-            raise ValueError
-        findings = [SpatialFinding.from_dict(item) for item in data["findings"]]
-        for item in findings:
-            if item.source != "ai_prediction" or item.model_version != data["model_version"] or is_mock(item):
-                raise ContractError("invalid_source", "예측 출처가 다릅니다.")
-            require_same_source(item, volume)
-            placement(item.box, volume)
-        if len({item.finding_id for item in findings}) != len(findings):
-            raise ValueError
-        return findings
+
+INVALID_MESSAGE = "AI 예측이 형식이나 원본 검사를 통과하지 못했습니다."
+
+
+def _parse(data: Any, volume: Volume, model_version: str | None, preprocessing: str | None) -> list[SpatialFinding]:
+    if not isinstance(data, dict) or set(data) != _KEYS or data["schema"] != PREDICTION_SCHEMA:
+        raise ValueError
+    if data["source_snapshot_id"] != volume_snapshot_id(volume) or not isinstance(data["findings"], list):
+        raise ValueError
+    if not all(isinstance(data[k], str) and data[k] for k in ("model_version", "preprocessing_version")):
+        raise ValueError
+    if model_version is not None and data["model_version"] != model_version:
+        raise ValueError
+    if preprocessing is not None and data["preprocessing_version"] != preprocessing:
+        raise ValueError
+    if data["model_version"].startswith(MOCK_PREFIX) or len(data["findings"]) > MAX_FINDINGS:
+        raise ValueError
+    findings = [SpatialFinding.from_dict(item) for item in data["findings"]]
+    for item in findings:
+        if item.source != "ai_prediction" or item.model_version != data["model_version"] or is_mock(item):
+            raise ContractError("invalid_source", "예측 출처가 다릅니다.")
+        require_same_source(item, volume)
+        placement(item.box, volume)
+    if len({item.finding_id for item in findings}) != len(findings):
+        raise ValueError
+    return findings
+
+
+def read_predictions(data: Any, volume: Volume, model_version: str | None = None,
+                     preprocessing: str | None = None) -> list[SpatialFinding]:
+    """Strict check of one dental_predictions_v1 envelope, shared by the file reader and the live worker.
+
+    An empty findings list is a normal "nothing found". Anything else that fails is unavailable, never empty.
+    """
+    try:
+        return _parse(data, volume, model_version, preprocessing)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):   # ContractError is a ValueError
+        raise DetectorUnavailable("prediction_invalid", INVALID_MESSAGE) from None
 
 
 def build_detector(mode: str, directory: Path | None) -> DefectDetector:

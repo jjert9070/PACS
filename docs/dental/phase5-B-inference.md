@@ -1,0 +1,55 @@
+# Phase 5 B — 실제 추론 연결 (#105)
+
+기준 커밋 `7ead87f`(공통 계약 PR #103). 교육·연구용이며 임상 성능을 주장하지 않는다. 시험은 모두 합성 볼륨과 가짜 worker로 했다.
+
+## 지금 된 것
+
+| WBS | 내용 | 위치 |
+| --- | --- | --- |
+| B1.1 | 세 검출기(mock, precomputed, runtime)가 `detect(volume) -> list[SpatialFinding]`과 `dental_predictions_v1`을 그대로 따른다. C의 `write_predictions` 출력이 파일 경로와 live 경로에서 같은 결과로 읽힌다. | `tests/test_dental_runtime.py` `ContractTests` |
+| B1.2 | `RuntimeDetector`: 주입한 worker가 돌려준 결과만 검사해서 보여 준다. Core에 torch를 넣지 않는다. | `plugins/dental_measurement/runtime.py` |
+| B1.3 | 모델 버전, 전처리 버전, 가중치 SHA-256, 원본 스냅샷을 확인한다. 파일과 live 결과는 같은 검사 함수 `read_predictions`를 쓴다. | `detector.py`, `runtime.py` |
+
+- 기존 `PrecomputedDetector`도 같은 검사 함수를 쓰도록 바꿨다. 동작은 그대로이고, 하나만 더 엄격해졌다. **상자가 없는 모의 버전 파일**은 전에는 "0건"으로 통과했는데, 이제 거절된다.
+- 모델 카드(`ModelCard`)는 `mock-` 버전과 잘못된 SHA-256 형식을 받지 않는다.
+
+## 오류 코드
+
+모든 실패는 `DetectorUnavailable(code)`이다. 기존 API는 이 예외를 `status: "unavailable"`과 수동 fallback으로 바꾼다. 실패를 빈 결과로 보여 주지 않는다.
+
+| code | 언제 | 결과 |
+| --- | --- | --- |
+| (없음) | worker가 정상 응답, 상자 0개 | 빈 목록. "찾은 것 없음"이며 실패가 아니다 |
+| `model_missing` | 가중치 파일이 없음 | worker를 부르지 않는다 |
+| `model_mismatch` | 가중치 SHA-256이 기록과 다름 | worker를 부르지 않는다 |
+| `volume_too_large` | 복셀 수가 한도 초과 | worker를 부르지 않는다 |
+| `inference_running` | 같은 원본의 추론이 진행 중 | 중복 실행 방지 |
+| `inference_busy` | 동시 실행 한도 초과 | 줄 세우지 않고 바로 거절 |
+| `inference_timeout` | 제한 시간 초과 | 늦게 온 답은 버린다. 자리는 worker가 실제로 끝날 때 반납 |
+| `inference_failed` | worker 예외 | 원인 메시지는 화면에 내보내지 않는다 |
+| `prediction_invalid` | 형식, 모델·전처리 버전, 원본, 좌표, 중복 ID, 64건 초과, 모의 버전 | 거절 |
+
+## 시험
+
+```bash
+uv run --locked python -m unittest tests.test_dental_runtime tests.test_plugins_api tests.test_dental_measurement tests.test_architecture_boundaries
+```
+
+- `tests/test_dental_runtime.py` 12개: 정상 1건·여러 건·0건, 잘못된 답 18가지, 가중치 누락·변경, worker 실패 후 수동 계측 유지, 시간 초과·늦은 답·중복·동시 실행, 볼륨 한도.
+- 코드를 일부러 망가뜨린 7가지(전처리 검사 제거, 모델 버전 검사 제거, 중복 방지 제거, 시간 초과 제거, 가중치 검사 제거, 실패를 답으로 처리, 모의 버전 허용)를 시험이 모두 잡는 것을 확인했다.
+
+## PM 승인이 필요한 연결 (제안, 아직 구현하지 않음)
+
+공유 파일이라 B 브랜치에서 바꾸지 않았다. 승인되면 별도 PR로 낸다.
+
+1. `api/config.py`: `PACS_DENTAL_AI_MODE=runtime`과 모델 카드 위치(`run.json`, `SHA256SUMS`, 가중치 경로) 설정. 기본값은 계속 `off`.
+2. `plugins/dental_measurement/detector.py`의 `build_detector`에 `runtime` 추가. 라우터가 요청마다 새로 만들지 않도록 프로세스당 하나를 둔다(중복·동시 실행 한도가 공유되어야 함). 이 부분만 `api/plugins_router.py` 변경이 필요하다.
+3. worker 규격(C와 합의): 별도 Python 환경의 프로세스. 입력은 PACS가 연 볼륨의 임시 파일(npz)과 모델 카드, 출력은 `dental_predictions_v1` JSON. 사용자 입력을 쉘 명령에 넣지 않고 정해진 경로만 읽는다. 시간과 메모리 상한은 프로세스 쪽에서 강제한다(스레드는 강제 종료할 수 없음).
+4. 새 상태 코드(`inference_timeout` 등)를 화면 문구에 연결하는 것은 `dental.ts` 공유 파일 변경이다.
+
+## 아직 안 된 것
+
+- B1.4: 프로세스 메모리 상한은 worker 규격이 정해져야 한다. 지금은 복셀 수 한도만 있다.
+- B1.5, BT-03: 상태 구분은 검출기에서 끝났지만, API와 화면에서 실패 원인을 보여 주는 것은 위 연결 승인 뒤에 한다.
+- 실제 가중치로의 추론과 학습 환경 출력 비교(BT-08)는 C의 모델 인계 뒤에 한다.
+- 코드 작성과 시험에 Claude Code를 사용했다.
