@@ -118,7 +118,7 @@ def main():
     vendors = {}
     for case in loaded:
         vendors.setdefault(archive.vendor[case], []).append(case)
-    last = dict(zip(loaded, cases))  # at the last threshold listed
+    last = dict(zip(loaded, cases, strict=True))  # at the last threshold listed
     report = {
         "model_version": version,
         "min_iou": args.min_iou,

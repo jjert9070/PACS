@@ -57,14 +57,16 @@ def latest_photo(run):
     return max(pictures, key=lambda p: p.stat().st_mtime) if pictures else None
 
 
+def _read_csv_rows(csv_path):
+    if not csv_path.exists():
+        return []
+    with csv_path.open(encoding="utf-8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
 def status(run):
     progress = json.loads((run / "progress.json").read_text(encoding="utf-8"))
-    csv_path = run / "run/results.csv"
-    rows = (
-        list(csv.DictReader(csv_path.open(encoding="utf-8")))
-        if csv_path.exists()
-        else []
-    )
+    rows = _read_csv_rows(run / "run/results.csv")
     row = rows[-1] if rows else None
     completion_path = run / "candidate.json"
     completion = (
@@ -80,7 +82,7 @@ def status(run):
         else {}
     )
     planned = experiment.get("epochs_planned", completion.get("epochs_planned", 100))
-    per_epoch = experiment.get("batches_per_epoch", 325)
+    per_epoch = max(1, experiment.get("batches_per_epoch", 325))
     pipeline_path = run.parent / "pipeline.json"
     pipeline = (
         json.loads(pipeline_path.read_text(encoding="utf-8"))
@@ -91,7 +93,7 @@ def status(run):
         int(
             completion["epochs_completed"]
             * progress["total"]
-            / completion["epochs_planned"]
+            / max(1, completion["epochs_planned"])
         )
         if finished
         else progress["step"]

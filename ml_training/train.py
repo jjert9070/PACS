@@ -239,7 +239,9 @@ def detect(model, case):
                 ]
             )[0]
             for (x0, y0, x1, y1), score in zip(
-                result["boxes"].cpu().tolist(), result["scores"].cpu().tolist()
+                result["boxes"].cpu().tolist(),
+                result["scores"].cpu().tolist(),
+                strict=True,
             ):
                 rows.append([k, y0 - 0.5, x0 - 0.5, y1 - 0.5, x1 - 0.5, score])
     return rows

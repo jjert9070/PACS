@@ -34,7 +34,7 @@ def split_patients(groups: Mapping[str, str], fractions: Sequence[float] = (0.6,
                          key=lambda p: hashlib.sha256(f"{seed}/{p}".encode()).hexdigest())
         edges = [round(len(members) * sum(fractions[:n + 1])) for n in range(len(SPLITS))]
         start = 0
-        for name, end in zip(SPLITS, edges):
+        for name, end in zip(SPLITS, edges, strict=True):
             result.update(dict.fromkeys(members[start:end], name))
             start = max(start, end)
     return result

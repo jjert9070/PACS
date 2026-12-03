@@ -10,7 +10,9 @@ def chart(series, title, unit, fixed_max=None):
     maximum = fixed_max or max(values or [1]) or 1
     count = max([len(rows) for _, rows in series] or [1])
     lines = []
-    for (label, rows), color in zip(series, ("#2563eb", "#d97706", "#059669")):
+    for (label, rows), color in zip(
+        series, ("#2563eb", "#d97706", "#059669"), strict=False
+    ):
         points = " ".join(
             f"{55 + i * 620 / max(1, count - 1):.1f},{240 - value * 200 / maximum:.1f}"
             for i, value in enumerate(rows)
@@ -37,6 +39,7 @@ def write_progress(out, status, step, total, state, elapsed):
         warnings.warn(
             f"Progress display update skipped; training continues: {error}",
             RuntimeWarning,
+            stacklevel=2,
         )
 
 
@@ -45,7 +48,7 @@ def _write_progress(out, status, step, total, state, elapsed):
         "status": status,
         "step": step,
         "total": total,
-        "percent": 100 * step / total,
+        "percent": 100 * step / max(1, total),
         "elapsed_seconds": elapsed,
         "loss": state["history"],
         "validation": state["validation"],
@@ -89,7 +92,7 @@ def _write_progress(out, status, step, total, state, elapsed):
 <meta name="viewport" content="width=device-width"><title>PACS PyTorch training</title>
 <style>:root{{color-scheme:light dark;--border:gray}}body{{font:16px system-ui;max-width:960px;margin:auto;padding:1rem}}
 svg{{width:100%;border:1px solid var(--border)}}progress{{width:100%}}text{{font:12px system-ui;fill:currentColor}}</style>
-<h1>PACS PyTorch training</h1><p>{html.escape(status)} | {step}/{total} steps | {100 * step / total:.1f}% | {elapsed / 60:.1f} min</p>
+<h1>PACS PyTorch training</h1><p>{html.escape(status)} | {step}/{total} steps | {record['percent']:.1f}% | {elapsed / 60:.1f} min</p>
 <progress max="{total}" value="{step}"></progress>{curves}
 <p>Validation curves update after each epoch. No completed epoch means no curve yet.
 {description}

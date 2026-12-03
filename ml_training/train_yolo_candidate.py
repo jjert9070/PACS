@@ -20,7 +20,7 @@ from ml_training.train import image, load, samples
 def export_yolo(prepared, destination):
     cases = load(prepared)
     expected = {"train", "validation"}
-    if set(c["split"] for c in cases.values()) != expected:
+    if {c["split"] for c in cases.values()} != expected:
         raise ValueError("candidate input must contain train and validation only")
     mapping = {}
     for split, target in (("train", "train"), ("validation", "val")):
