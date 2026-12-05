@@ -46,6 +46,9 @@
     "fflate": "0.7.5",
     "@originjs/vite-plugin-commonjs": {
       "esbuild": "0.28.2"
+    },
+    "@kitware/vtk.js": {
+      "shelljs": "0.10.0"
     }
   }
 }
