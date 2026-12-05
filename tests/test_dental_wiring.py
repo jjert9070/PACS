@@ -1,7 +1,7 @@
-"""#105 B1.4, B1.5: runtime inference through a real separate process (the API wiring is a separate PR).
+"""#113 B6.2 (#105 B1.4, B1.5, BT-03, B3.1): runtime inference through a real separate process and the real API.
 
 The torch step is replaced by a small script that writes known rows, so no model or torch is needed.
-Everything else is the service path: process launch, C's preprocessing and 3D merge, strict checks.
+Everything else is the service path: process launch, C's preprocessing and 3D merge, strict checks, the router.
 """
 
 from dataclasses import replace
@@ -14,11 +14,14 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest.mock import patch
 
+from plugins.dental_measurement import worker as worker_module
 from plugins.dental_measurement.detector import DetectorUnavailable
 from plugins.dental_measurement.runtime import PREPROCESSING_VERSION
 from plugins.dental_measurement.worker import WorkerSettings, build_runtime
 from tests import dental_fixtures as fx
+from tests.test_plugins_api import BOTH, PluginApiCase
 
 VERSION = "frcnn-r18fpn-scratch-0123456789ab"
 
@@ -121,6 +124,77 @@ class ProcessWorkerTests(unittest.TestCase):
         (self.harness.model_dir / "model.pt").write_bytes(b"changed")
         self.assertEqual(self.code(build_runtime(self.harness.settings())), "model_mismatch")
         self.assertEqual(self.harness.calls(), 0)
+
+
+def setUpModule():
+    PluginApiCase.registered = None
+
+
+def tearDownModule():
+    PluginApiCase.registered = None
+
+
+class RuntimeApiTests(PluginApiCase):
+    """BT-03 and B3.1 through the real router."""
+
+    def setUp(self):
+        super().setUp()
+        self.harness = Harness(self)
+        real = build_runtime
+        patcher = patch.object(worker_module, "build_runtime",
+                               side_effect=lambda s, **kw: real(replace(s, rows_script=self.harness.script), **kw))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def runtime(self, **changes):
+        return self.app(BOTH, dental_ai_mode="runtime", dental_model_dir=self.harness.model_dir,
+                        dental_worker_python=Path(sys.executable), **changes)
+
+    def test_runtime_cards_are_real_predictions_and_saving_does_not_run_the_model_again(self):
+        client = self.runtime()
+        answer = self.post("dental-measurement/analyze", {"mode": "ai"}, client)
+        self.assertEqual(answer["status"], "ok")
+        card = answer["cards"][0]
+        self.assertEqual((card["simulated"], card["finding"]["model_version"]), (False, VERSION))
+        self.assertEqual((card["measurement"]["error_mm"], card["measurement"]["reliability"]), (None, "not_computed"))
+        self.save(client, findings=[card["finding"]])
+        self.assertEqual(self.harness.calls(), 1)
+
+    def test_failures_are_shown_with_their_reason_and_manual_measurement_still_works(self):
+        for mode, code in (("fail", "inference_failed"), ("sleep", "inference_timeout")):
+            with self.subTest(mode):
+                self.harness.behave(mode)
+                client = self.runtime(dental_runtime_timeout_s=3)
+                answer = self.post("dental-measurement/analyze", {"mode": "ai"}, client)
+                self.assertEqual((answer["status"], answer["fallback"]["code"], answer["fallback"]["use"]),
+                                 ("unavailable", code, "manual"))
+                self.assertTrue(answer["fallback"]["message"])
+                self.assertEqual(answer["cards"], [])
+                self.assertEqual(self.manual()[0]["measurement"]["axis_lengths_mm"], [4, 3, 5])
+
+    def test_runtime_without_settings_is_off(self):
+        client = self.app(BOTH, dental_ai_mode="runtime")
+        answer = self.post("dental-measurement/analyze", {"mode": "ai"}, client)
+        self.assertEqual((answer["status"], answer["fallback"]["code"]), ("unavailable", "detector_off"))
+
+    def test_an_approved_calibration_adds_ranges_only_to_matching_predictions(self):
+        groups = [{"name": "all", "score_min": 0.0, "score_max": 1.0, "samples": 40,
+                   "abs_error_q90_mm": [1.5, 1.2, 2.0], "low_reliability": True}]
+        real = {"schema": "dental_calibration_v1", "calibration_version": "cal-test-v1", "model_version": VERSION,
+                "preprocessing_version": PREPROCESSING_VERSION, "method_version": "box_measure_v1",
+                "min_samples": 30, "groups": groups}
+        path = self.harness.root / "calibration.json"
+        path.write_text(json.dumps(real), encoding="utf-8")
+        client = self.runtime(dental_calibration_file=path)
+        ai = self.post("dental-measurement/analyze", {"mode": "ai"}, client)["cards"][0]["measurement"]
+        self.assertEqual((ai["error_mm"], ai["reliability"], ai["calibration_samples"]), ([1.5, 1.2, 2.0], "low", 40))
+        manual = self.post("dental-measurement/analyze", {"mode": "manual", "boxes": [
+            {"center_mm": [0, 0, 0], "size_mm": [4, 3, 5], "axes_lps": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]}]},
+            client)["cards"][0]["measurement"]
+        self.assertEqual((manual["error_mm"], manual["reliability"]), (None, "not_computed"))
+        path.write_text(json.dumps({**real, "calibration_version": "mock-cal"}), encoding="utf-8")
+        refused = self.post("dental-measurement/analyze", {"mode": "ai"}, self.runtime(dental_calibration_file=path))
+        self.assertEqual(refused["cards"][0]["measurement"]["reliability"], "not_computed")
 
 
 if __name__ == "__main__":

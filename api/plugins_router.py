@@ -96,6 +96,50 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
     work = threading.BoundedSemaphore(1)        # one volume in memory at a time per process
     cache_lock = threading.Lock()
     cache: OrderedDict[str, tuple[tuple, str, Any, int]] = OrderedDict()
+    shared_lock = threading.Lock()
+    shared: dict[str, Any] = {}
+
+    def ai_detector():
+        """The detector for AI mode. A runtime detector is built once, so its limits and cache cover every request."""
+        from plugins.dental_measurement.detector import DetectorUnavailable, build_detector
+
+        runtime = None
+        if cfg.dental_ai_mode == "runtime":
+            with shared_lock:
+                if "runtime" not in shared:
+                    from plugins.dental_measurement.worker import WorkerSettings, build_runtime
+
+                    if cfg.dental_model_dir is None or cfg.dental_worker_python is None:
+                        raise DetectorUnavailable("detector_off", "AI 추론 환경이 설정되지 않았습니다.")
+                    shared["runtime"] = build_runtime(WorkerSettings(
+                        cfg.dental_model_dir, cfg.dental_worker_python, cfg.dental_runtime_factor,
+                        cfg.dental_runtime_min_score, cfg.dental_runtime_timeout_s, cfg.dental_runtime_memory_mb))
+                runtime = shared["runtime"]
+        return build_detector(cfg.dental_ai_mode, cfg.dental_prediction_dir, runtime)
+
+    def calibration():
+        """The approved calibration file, read once. A missing or invalid file means no error ranges (not_computed)."""
+        if cfg.dental_calibration_file is None:
+            return None
+        with shared_lock:
+            if "calibration" not in shared:
+                import json
+
+                from plugins.contracts import ContractError
+                from plugins.dental_measurement.calibration import read_calibration
+
+                try:
+                    data = json.loads(cfg.dental_calibration_file.read_text(encoding="utf-8"))
+                    shared["calibration"] = read_calibration(data, allow_mock=cfg.dental_ai_mode == "mock")
+                except (OSError, ValueError, ContractError):
+                    shared["calibration"] = None
+            return shared["calibration"]
+
+    def describe_cards(volume, findings) -> list[dict]:
+        from plugins.dental_measurement.plugin import describe
+        from plugins.dental_measurement.runtime import PREPROCESSING_VERSION
+
+        return describe(volume, findings, calibration(), PREPROCESSING_VERSION)
 
     @contextmanager
     def guarded(plugin: str | None):
@@ -163,19 +207,18 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         if not manager.enabled("dental-measurement"):
             return []
         from plugins.contracts import SpatialFinding
-        from plugins.dental_measurement.plugin import describe
 
-        return describe(volume, [SpatialFinding.from_dict(item) for item in findings])
+        return describe_cards(volume, [SpatialFinding.from_dict(item) for item in findings])
 
     def checked_findings(volume, requested: list[Any], stored: list[dict]) -> list[dict]:
         from plugins.contracts import ContractError, SpatialFinding
-        from plugins.dental_measurement.detector import DetectorUnavailable, build_detector
+        from plugins.dental_measurement.detector import DetectorUnavailable
 
         findings = [SpatialFinding.from_dict(item) for item in requested]
         predicted = [f for f in findings if f.source == "ai_prediction"]
         if predicted:       # a client cannot invent or edit a prediction; an edited box is "manual"
             try:
-                known = list(build_detector(cfg.dental_ai_mode, cfg.dental_prediction_dir).detect(volume))
+                known = list(ai_detector().detect(volume))
             except DetectorUnavailable:
                 known = []
             known += [SpatialFinding.from_dict(item) for item in stored]
@@ -205,7 +248,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         with guarded("dental-measurement"), one_at_a_time():
             from plugins.contracts import ContractError
             from plugins.dental_measurement import plugin
-            from plugins.dental_measurement.detector import DetectorUnavailable, build_detector
+            from plugins.dental_measurement.detector import DetectorUnavailable
 
             volume, z_meta = open_volume(body, session)
             answer = {"source": describe_source(body, volume, z_meta), "mode": body.mode,
@@ -218,11 +261,11 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
                 findings = plugin.manual_findings(volume, body.boxes)
             else:
                 try:
-                    findings = build_detector(cfg.dental_ai_mode, cfg.dental_prediction_dir).detect(volume)
+                    findings = ai_detector().detect(volume)
                 except DetectorUnavailable as error:
                     return {**answer, "status": "unavailable",
                             "fallback": {"code": error.code, "message": str(error), "use": "manual"}}
-            answer["cards"] = plugin.describe(volume, findings)
+            answer["cards"] = describe_cards(volume, findings)
             return answer
 
     @router.post("/dental-panorama/guide")
