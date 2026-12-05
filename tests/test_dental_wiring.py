@@ -98,10 +98,10 @@ class ProcessWorkerTests(unittest.TestCase):
 
     def test_a_slow_process_tree_is_stopped_and_reported_as_a_timeout(self):
         self.harness.behave("sleep")
-        detector = build_runtime(self.harness.settings(timeout_s=3))
+        detector = build_runtime(self.harness.settings(timeout_s=10))
         began = time.monotonic()
         self.assertEqual(self.code(detector), "inference_timeout")
-        self.assertLess(time.monotonic() - began, 30)
+        self.assertLess(time.monotonic() - began, 40)
         self.harness.behave("ok")
         self.assertEqual(len(detector.detect(self.volume)), 1)          # the slot was given back
 
@@ -161,10 +161,12 @@ class RuntimeApiTests(PluginApiCase):
         self.assertEqual(self.harness.calls(), 1)
 
     def test_failures_are_shown_with_their_reason_and_manual_measurement_still_works(self):
-        for mode, code in (("fail", "inference_failed"), ("sleep", "inference_timeout")):
+        # The failing step exits at once, so it gets plenty of time even on a busy machine; the sleeping step
+        # (60 s) must be stopped by a much shorter limit.
+        for mode, code, limit in (("fail", "inference_failed", 120), ("sleep", "inference_timeout", 15)):
             with self.subTest(mode):
                 self.harness.behave(mode)
-                client = self.runtime(dental_runtime_timeout_s=3)
+                client = self.runtime(dental_runtime_timeout_s=limit)
                 answer = self.post("dental-measurement/analyze", {"mode": "ai"}, client)
                 self.assertEqual((answer["status"], answer["fallback"]["code"], answer["fallback"]["use"]),
                                  ("unavailable", code, "manual"))

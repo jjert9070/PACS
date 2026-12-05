@@ -24,6 +24,12 @@ from plugins.dental_measurement.detector import PREDICTION_SCHEMA  # noqa: E402
 from src.pacs.domains.imaging.mpr_volume import Volume  # noqa: E402
 
 ROWS_SCRIPT = ROOT / "workers" / "dental_torch_rows.py"
+# Model steps by run.json schema. Every step takes (VOXELS.npz, RUN_DIR, OUT.json) and writes {"rows": [...]}.
+STEPS = {"dental_yoloworld_candidate_v1": ROOT / "workers" / "dental_yolo_rows.py"}
+
+
+def model_step(record: dict) -> Path:
+    return STEPS.get(record.get("schema", ""), ROWS_SCRIPT)
 
 
 def load_volume(path: Path) -> Volume:
@@ -46,10 +52,12 @@ def main(volume_path, run_dir, torch_python, factor, min_score, out, rows_script
     with TemporaryDirectory() as folder:
         voxels, rows_out = Path(folder) / "voxels.npz", Path(folder) / "rows.json"
         np.savez(voxels, voxels=to_u8(reduced.voxels))
-        subprocess.run([str(torch_python), "-I", str(rows_script or ROWS_SCRIPT), str(voxels),
-                        str(run_dir / "model.pt"), str(rows_out)], check=True, capture_output=True)
+        subprocess.run([str(torch_python), "-I", str(rows_script or model_step(record)), str(voxels),
+                        str(run_dir), str(rows_out)], check=True, capture_output=True)
         rows = json.loads(rows_out.read_text(encoding="utf-8"))["rows"]
-    findings = findings_from_rows(rows, volume, factor, record["model_version"], min_score)
+    # A model that records its own score cutoff (YOLO-World: 0.4) is used with it; otherwise the server setting.
+    cutoff = float(record.get("score", min_score))
+    findings = findings_from_rows(rows, volume, factor, record["model_version"], cutoff)
     envelope = {"schema": PREDICTION_SCHEMA, "model_version": record["model_version"],
                 "preprocessing_version": PREPROCESSING, "source_snapshot_id": volume_snapshot_id(volume),
                 "findings": [f.to_dict() for f in findings]}

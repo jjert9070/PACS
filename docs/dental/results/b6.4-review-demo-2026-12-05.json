@@ -1,0 +1,70 @@
+{
+ "issue": "#113 B6.4",
+ "branch": "feature/phase6-B-runtime-wiring",
+ "base_commit": "5517df0",
+ "browser": "Chrome (Playwright 1.65.2)",
+ "plugins": {
+  "measurement_only": "dental-measurement",
+  "both": "dental-measurement,dental-panorama"
+ },
+ "runs": [
+  {
+   "mode": "mock",
+   "panorama_on": true,
+   "card_text": "모의값 (모델 결과 아님) 축1 16.2 mm · 축2 14.4 mm · 축3 6.0 mm 오차 범위 미산출 · 검출 점수 0.50 (계측 오차 아님) · mock-v1 위치로 이동고쳐서 수동으로 추가목록에서 빼기",
+   "box_label": "상자: 모의값 (모델 결과 아님) 1개",
+   "red_box_pixels": 989,
+   "manual_card": "수동 축1 4.0 mm · 축2 14.4 mm · 축3 6.0 mm 오차 범위 미산출 위치로 이동목록에서 빼기",
+   "stale_save_status": 409,
+   "stale_save_code": "stale_version",
+   "ai_card_back": true,
+   "manual_card_back": true,
+   "panorama_section": 1,
+   "page_errors": []
+  },
+  {
+   "mode": "mock",
+   "panorama_on": false,
+   "card_text": "모의값 (모델 결과 아님) 축1 16.2 mm · 축2 14.4 mm · 축3 6.0 mm 오차 범위 미산출 · 검출 점수 0.50 (계측 오차 아님) · mock-v1 위치로 이동고쳐서 수동으로 추가목록에서 빼기",
+   "box_label": "상자: 모의값 (모델 결과 아님) 1개",
+   "red_box_pixels": 989,
+   "manual_card": "수동 축1 4.0 mm · 축2 14.4 mm · 축3 6.0 mm 오차 범위 미산출 위치로 이동목록에서 빼기",
+   "stale_save_status": 409,
+   "stale_save_code": "stale_version",
+   "ai_card_back": true,
+   "manual_card_back": true,
+   "panorama_section": 0,
+   "page_errors": []
+  },
+  {
+   "mode": "precomputed",
+   "panorama_on": true,
+   "card_text": "AI 예측 축1 5.0 mm · 축2 4.0 mm · 축3 8.0 mm 오차 범위 미산출 · 검출 점수 0.82 (계측 오차 아님) · synthetic-precomputed-demo-v1 위치로 이동고쳐서 수동으로 추가목록에서 빼기",
+   "box_label": "상자: AI 예측 1개",
+   "red_box_pixels": 335,
+   "manual_card": "수동 축1 4.0 mm · 축2 4.0 mm · 축3 8.0 mm 오차 범위 미산출 위치로 이동목록에서 빼기",
+   "stale_save_status": 409,
+   "stale_save_code": "stale_version",
+   "ai_card_back": true,
+   "manual_card_back": true,
+   "panorama_section": 1,
+   "page_errors": []
+  },
+  {
+   "mode": "precomputed",
+   "panorama_on": false,
+   "card_text": "AI 예측 축1 5.0 mm · 축2 4.0 mm · 축3 8.0 mm 오차 범위 미산출 · 검출 점수 0.82 (계측 오차 아님) · synthetic-precomputed-demo-v1 위치로 이동고쳐서 수동으로 추가목록에서 빼기",
+   "box_label": "상자: AI 예측 1개",
+   "red_box_pixels": 335,
+   "manual_card": "수동 축1 4.0 mm · 축2 4.0 mm · 축3 8.0 mm 오차 범위 미산출 위치로 이동목록에서 빼기",
+   "stale_save_status": 409,
+   "stale_save_code": "stale_version",
+   "ai_card_back": true,
+   "manual_card_back": true,
+   "panorama_section": 0,
+   "page_errors": []
+  }
+ ],
+ "data": "synthetic jaw, local fake storage",
+ "precomputed_file": "written from a known box, not a model result"
+}

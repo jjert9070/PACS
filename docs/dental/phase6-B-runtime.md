@@ -51,3 +51,32 @@ PM 사전 승인 범위(#113)의 공유 파일 4개만 바꿨다. `contracts.py`
 | `cd frontend && npm run lint:boundaries` | 통과 |
 | `tests/test_dental_wiring.py` | 별도 프로세스 5개(Linux 전용 메모리 시험 1개 포함) + API 4개: runtime 카드는 실제 예측이고 저장 때 다시 추론하지 않음, 실패·시간 초과는 원인과 함께 수동 전환, 설정 없으면 꺼짐, 보정은 맞는 예측에만 |
 | `DentalPanel.test.tsx` | 보정 카드 임시 저장 검사 |
+
+## B6.3 — 실모델 runtime 추론 검증
+
+`verification/dental/runtime_real_check.py`로 두 모델의 실제 가중치를 서비스 경로(`build_runtime` → `RuntimeDetector` → `workers/` 별도 프로세스 → C의 후처리 → 엄격한 결과 검사)에 넣었다. 시험 환자 N09, K11(PACS가 여는 2배 축소 작업본, 계수 1). 결과 [b6.3-runtime-real-2026-12-05.json](results/b6.3-runtime-real-2026-12-05.json).
+
+추론 단계는 모델 폴더의 `run.json`으로 고른다. Faster R-CNN은 `workers/dental_torch_rows.py`(학습 환경), YOLO-World(`schema: dental_yoloworld_candidate_v1`)는 `workers/dental_yolo_rows.py`(YOLO 환경, C의 `yolo_package.load`와 `centre_rows` 그대로)다. 두 단계 모두 입력은 축소 볼륨, 출력은 `[k,row0,col0,row1,col1,score]`이다. 모델이 자기 점수 기준을 기록하면(YOLO 0.4) 그것을 쓴다.
+
+| 확인 | Faster R-CNN (`frcnn-…9bbbca1ce379`, 0.3) | YOLO-World (`yoloworld-m-…ta4ff4825`, 0.4) |
+| --- | --- | --- |
+| 모델 담당자 기록과 비교 | N09 1=1, K11 1=1 상자, 차이 0 | N09 2=2, K11 7=7 상자, 중심 0.0002 mm·크기 0.0004 mm·점수 0.0001 이하 |
+| 첫 추론 / 캐시 응답 | 13~21초 / 0.02초, 같은 결과 | 124~182초 / 0.15~0.18초, 같은 결과 |
+| 2초 제한 | `inference_timeout`(2.6초), 남은 worker 프로세스 0 | `inference_timeout`(2.8초), 남은 worker 프로세스 0 |
+| 다른 원본의 결과 | `prediction_invalid`로 거절 | `prediction_invalid`로 거절 |
+| 가중치 4바이트 변경 | 실행 전 `model_mismatch` | 실행 전 `model_mismatch` |
+| 추론 환경 없음 | `worker_missing` | `worker_missing` |
+| 실패 뒤 수동 계측 | 4.0·3.0·5.0 mm 그대로 | 4.0·3.0·5.0 mm 그대로 |
+
+- 메모리 상한(`RLIMIT_AS`)은 Linux에서만 걸린다. `tests/test_dental_wiring.py`의 Linux 전용 시험이 PR #117 CI(Ubuntu)에서 실행되어 통과했다(CI skip 18, Windows skip 19).
+- YOLO 결과의 아주 작은 차이는 C의 GPU 결과와 B의 CPU 결과 차이다(B6.1).
+- 시간은 이 PC(CPU 4스레드) 기준이다. JCloud는 PM 결정대로 `precomputed`로 운영한다.
+
+## B6.4 — 보정 표기와 검토 저장 E2E
+
+`verification/dental/b_review_demo.py`를 Chrome으로 실행했다. 안 1만 켬(`dental-measurement`)과 둘 다 켬, 각각 mock과 precomputed, 모두 4가지가 통과했다. 결과 [b6.4-review-demo-2026-12-05.json](results/b6.4-review-demo-2026-12-05.json).
+
+- 예측 불러오기 → 카드에 "오차 범위 미산출"과 "검출 점수 … (계측 오차 아님)" 표시 → "고쳐서 수동으로 추가"로 수정본 추가(AI 원본 카드 유지) → 사유 입력 후 저장(버전 1) → 새 창에서 다시 열기: AI 원본과 수정본 모두 복원.
+- 저장 전에 먼저 열어 둔 다른 창이 늦게 저장하면 HTTP 409 `stale_version`으로 거절되고 "다른 창에서 먼저 저장했습니다"가 표시된다. 앞의 저장은 그대로다.
+- 합성 턱뼈와 로컬 가짜 저장소로 했다. precomputed 파일은 알려진 상자로 만든 합성 파일이며 모델 결과가 아니다. 실제 모델 결과는 B6.3에서 확인했다.
+
