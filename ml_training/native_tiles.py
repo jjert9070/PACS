@@ -15,7 +15,7 @@ def windows(width, height, size=512, overlap=0.25):
     def starts(length):
         edge = max(0, length - size)
         return sorted(
-            set([*range(0, edge + 1, max(1, int(size * (1 - overlap)))), edge])
+            {*range(0, edge + 1, max(1, int(size * (1 - overlap)))), edge}
         )
 
     return [

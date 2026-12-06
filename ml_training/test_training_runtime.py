@@ -29,14 +29,20 @@ class RuntimeTests(unittest.TestCase):
             out = Path(directory)
             state = {"history": [1.0], "validation": []}
             write_progress(out, "training", 1, 10, state, 1)
-            with patch.object(
-                Path, "replace", side_effect=PermissionError("file locked")
+            with (
+                patch.object(
+                    Path, "replace", side_effect=PermissionError("file locked")
+                ),
+                self.assertWarnsRegex(RuntimeWarning, "training continues"),
             ):
-                with self.assertWarnsRegex(RuntimeWarning, "training continues"):
-                    write_progress(out, "training", 2, 10, state, 2)
+                write_progress(out, "training", 2, 10, state, 2)
             self.assertEqual(json.loads((out / "progress.json").read_text())["step"], 1)
             write_progress(out, "training", 3, 10, state, 3)
             self.assertEqual(json.loads((out / "progress.json").read_text())["step"], 3)
+            write_progress(out, "training", 0, 0, state, 3)
+            self.assertEqual(
+                json.loads((out / "progress.json").read_text())["percent"], 0.0
+            )
             self.assertTrue((out / "progress.html").exists())
             with self.assertRaises(ValueError):
                 write_progress(

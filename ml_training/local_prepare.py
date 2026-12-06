@@ -55,7 +55,7 @@ def main(root, out, split):
         for name, row in expected["cases"].items()
         if row["used"] and row["split"] in ("train", "validation")
     ]
-    for index, name in enumerate(wanted, 1):
+    for name in wanted:
         # Existing exporter emits case keys. The console only needs anonymous counts.
         with contextlib.redirect_stdout(io.StringIO()):
             export(
@@ -67,11 +67,12 @@ def main(root, out, split):
                 [expected["cases"][name]["split"]],
                 [name],
             )
+        prepared_count = len(list(prepared.glob("*.npz")))
         print(
-            f"Prepared {len(list(prepared.glob('*.npz')))}/{len(wanted)} cases",
+            f"Prepared {prepared_count}/{len(wanted)} cases",
             flush=True,
         )
-        if len(list(prepared.glob("*.npz"))) == len(wanted):
+        if prepared_count == len(wanted):
             break
     print("Preparation complete; test and calibration remain excluded", flush=True)
 
