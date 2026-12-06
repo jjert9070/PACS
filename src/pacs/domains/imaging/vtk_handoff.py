@@ -346,11 +346,14 @@ def _extract_enhanced_multiframe_geometry(raw: bytes, frame_count: int) -> dict:
 
 def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> tuple[list, dict]:
     from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, read_dicom_frame
-    from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE
+    from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE, validate_volume_size
 
     if frame_count > max_slices:
         raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
-    frames = [read_dicom_frame(name, raw, k) for k in range(frame_count)]
+    first = read_dicom_frame(name, raw, 0)
+    validate_volume_size(frame_count, first.rows, first.columns)
+    frames = [first]
+    frames.extend(read_dicom_frame(name, raw, k) for k in range(1, frame_count))
     enhanced = _extract_enhanced_multiframe_geometry(raw, frame_count)
     if enhanced["per_frame_error"]:
         raise DicomInvalidValueError(enhanced["per_frame_error"])
@@ -457,11 +460,13 @@ def load_series_volume_with_meta(
     max_slices: int = MAX_SERIES_SLICES,
 ) -> tuple[Volume, int, dict]:
     """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume with Z-spacing metadata."""
-    from src.pacs.domains.dicom.dicom_input import read_dicom, storage_metadata, storage_metadata_multiframe
+    from src.pacs.domains.dicom.dicom_input import (
+        DicomInvalidValueError, read_dicom, storage_metadata, storage_metadata_multiframe,
+    )
     from src.pacs.domains.dicom.dicom_instance_store import (
         DicomInstanceConflict, list_series_instances, read_registered_dicom_original,
     )
-    from src.pacs.domains.imaging.mpr_volume import build_volume
+    from src.pacs.domains.imaging.mpr_volume import build_volume, validate_volume_size
     from src.pacs.domains.study.patient_study_store import get_study
     from src.pacs.shared.patient_study_identity import validate_study_patient
 
@@ -493,6 +498,8 @@ def load_series_volume_with_meta(
 
     if len(instances) == 1 and getattr(instances[0].metadata, "frame_count", 1) >= 2:
         inst = instances[0]
+        if inst.metadata.frame_count > max_slices:
+            raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
         raw = read_registered_dicom_original(root, session, inst, storage_metadata_multiframe)
         slices, z_meta = _expand_multiframe_slices(
             inst.metadata.sop_uid + ".dcm",
@@ -506,12 +513,19 @@ def load_series_volume_with_meta(
         raw = read_registered_dicom_original(root, session, inst, storage_metadata)
         return read_dicom(inst.metadata.sop_uid + ".dcm", raw)
 
-    workers = min(12, max(1, len(instances)))
-    if workers == 1:
-        slices = [_load_one(inst) for inst in instances]
-    else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            slices = list(pool.map(_load_one, instances))
+    if len(instances) < 2:
+        raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
+    first = _load_one(instances[0])
+    validate_volume_size(len(instances), first.rows, first.columns)
+
+    def _load_matching(inst):
+        item = _load_one(inst)
+        if (item.rows, item.columns) != (first.rows, first.columns):
+            raise DicomInvalidValueError("슬라이스 크기가 서로 다릅니다.")
+        return item
+
+    with ThreadPoolExecutor(max_workers=min(12, len(instances) - 1)) as pool:
+        slices = [first, *pool.map(_load_matching, instances[1:])]
 
     return build_volume(slices), len(slices), {"z_spacing_source": "slice_positions", "z_spacing_verified": True}
 

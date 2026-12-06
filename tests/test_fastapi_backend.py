@@ -508,6 +508,21 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertEqual(body["vtk_image_data"]["dimensions"], [8, 6, 3])
             self.assertEqual(body["vtk_surface_points"]["count"], 1)
 
+            from src.pacs.domains.dicom.dicom_input import read_dicom
+
+            with (
+                patch("src.pacs.domains.imaging.mpr_volume.MAX_VOLUME_VOXELS", 100),
+                patch("src.pacs.domains.dicom.dicom_input.read_dicom", wraps=read_dicom) as read_slice,
+            ):
+                oversized = self.client.post(
+                    f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/vtk-bundle",
+                    headers=self.auth,
+                    json={"issuer": first.patient_issuer, "patient_id": first.patient_id},
+                )
+            self.assertEqual(oversized.status_code, 422)
+            self.assertIn("복셀", oversized.json()["detail"])
+            read_slice.assert_called_once()
+
             r_fb = self.client.post(
                 f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/mpr-fallback",
                 headers=self.auth,

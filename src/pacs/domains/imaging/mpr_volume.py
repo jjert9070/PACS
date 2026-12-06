@@ -65,6 +65,11 @@ def _unit(vector, name) -> np.ndarray:
     return v
 
 
+def validate_volume_size(slice_count: int, rows: int, columns: int) -> None:
+    if slice_count * rows * columns > MAX_VOLUME_VOXELS:
+        raise DicomUnsupportedError(f"볼륨 복셀 수가 {MAX_VOLUME_VOXELS:,}개를 넘습니다.")
+
+
 def build_volume(slices) -> Volume:
     """Sort and check one series into a volume. Never fills gaps or reorders ambiguous positions."""
     if not isinstance(slices, (list, tuple)) or len(slices) < 2:
@@ -116,9 +121,7 @@ def build_volume(slices) -> Volume:
     step = float(np.median(steps))
     if np.abs(steps - step).max() > max(POSITION_TOLERANCE_MM, 1e-3 * step):
         raise DicomInvalidValueError("슬라이스 간격이 일정하지 않습니다. 누락된 슬라이스를 보간하지 않습니다.")
-    voxel_count = len(slices) * first.rows * first.columns
-    if voxel_count > MAX_VOLUME_VOXELS:
-        raise DicomUnsupportedError(f"볼륨 복셀 수가 {MAX_VOLUME_VOXELS:,}개를 넘습니다.")
+    validate_volume_size(len(slices), first.rows, first.columns)
 
     voxels = np.empty((len(slices), first.rows, first.columns), dtype=np.float64)
     for target, index in enumerate(order):

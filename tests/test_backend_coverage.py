@@ -24,7 +24,7 @@ from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
 from api.auth import verify_firebase_id_token
 from api.config import ApiSettings
 from api.main import _execute_b_algorithm, _http_from_error, create_app
-from dicom_input import DicomInvalidValueError
+from dicom_input import DicomInvalidValueError, DicomUnsupportedError, read_dicom_frame
 from dicom_instance_store import DicomInstanceConflict
 from dicom_storage_flow import DicomOpenError
 from dicomweb_client import DicomWebError
@@ -198,6 +198,16 @@ class ApiAuthTests(unittest.TestCase):
 
 
 class VtkHandoffBranchTests(unittest.TestCase):
+    def test_multiframe_volume_limit_stops_after_first_frame(self):
+        raw = _make_enhanced_multiframe_bytes()
+        with (
+            patch("src.pacs.domains.imaging.mpr_volume.MAX_VOLUME_VOXELS", 1),
+            patch("src.pacs.domains.dicom.dicom_input.read_dicom_frame", wraps=read_dicom_frame) as read_frame,
+            self.assertRaisesRegex(DicomUnsupportedError, "복셀"),
+        ):
+            _expand_multiframe_slices("large.dcm", raw, 3, 64)
+        read_frame.assert_called_once_with("large.dcm", raw, 0)
+
     def _make_volume(self, value: float = 100.0) -> Volume:
         slices, _ = make_series(
             count=2, rows=4, columns=4, spacing=(0.5, 0.5),
