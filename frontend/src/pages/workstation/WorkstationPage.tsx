@@ -269,7 +269,7 @@ export default function WorkstationPage() {
   const centerReader = useRef<(() => Point | null) | null>(null);
   const volumeEntry = useRef<{ frame: number; pixel: Point | null } | null>(null);
   const volumeSlice = useRef<{ key: string; instance: Instance; frame: number; pixel: Point } | null>(null);
-  const [nativeStack, setNativeStack] = useState<{ seriesKey: string; instances: Instance[] } | null>(null);
+  const [nativeStack, setNativeStack] = useState<{ seriesKey: string; instances: Instance[] | null } | null>(null);
   const [stackFocus, setStackFocus] = useState<{ index: number; sopUid: string; frame: number; pixel: Point } | null>(null);
   const onVolumeSlice = useCallback((instance: Instance, frame: number, pixel: Point) => {
     if (volumeKey) volumeSlice.current = { key: volumeKey, instance, frame, pixel };
@@ -298,6 +298,7 @@ export default function WorkstationPage() {
     dental.seriesKey, selectedSeries?.instances.map((item) => item.original_key), selectedSeries?.next,
   ]) : "";
   const indexedStack = nativeStack?.seriesKey === nativeKey ? nativeStack.instances : null;
+  const stackOrderFailed = nativeStack?.seriesKey === nativeKey && nativeStack.instances === null;
   const nativePath = activeSource && nativeKey ? seriesPath(activeSource.study.study_id, activeSource.series.series_id)
     + "/stack-order" + query({ issuer: activeSource.study.issuer, patient_id: activeSource.study.patient_id }) : "";
   useEffect(() => {
@@ -308,7 +309,7 @@ export default function WorkstationPage() {
         if (!request.signal.aborted) setNativeStack({ seriesKey: nativeKey, instances });
       })
       .catch(() => {
-        if (!request.signal.aborted) setNativeStack({ seriesKey: nativeKey, instances: [] });
+        if (!request.signal.aborted) setNativeStack({ seriesKey: nativeKey, instances: null });
       });
     return () => request.abort();
   }, [api, nativePath, nativeKey, nativeStack?.seriesKey]);
@@ -2992,6 +2993,14 @@ export default function WorkstationPage() {
                         );
                       }}
                     />
+                    {index === active && stackOrderFailed && (
+                      <p role="status" className="warning">
+                        슬라이스 순서를 불러오지 못했습니다. {" "}
+                        <button type="button" onClick={() => setNativeStack(null)}>
+                          슬라이스 순서 다시 불러오기
+                        </button>
+                      </p>
+                    )}
                     {panes[index] ? (
                       <Viewport
                         pane={panes[index]!}

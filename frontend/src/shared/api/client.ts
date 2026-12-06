@@ -23,6 +23,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public payload: any = null,
+    public retryAfter: string | null = null,
   ) {
     super(
       ERROR_TEXT[status] ||
@@ -111,7 +112,7 @@ export class ApiClient {
         this.setSession(null);
         this.expired();
       }
-      throw new ApiError(response.status, data?.detail ?? data);
+      throw new ApiError(response.status, data?.detail ?? data, response.headers.get("Retry-After"));
     }
     return response;
   }
@@ -171,13 +172,25 @@ export class ApiClient {
       request.open("POST", this.base + path);
       request.setRequestHeader("Authorization", `Bearer ${token}`);
       request.responseType = "json";
-      request.timeout = 120_000;
+      // A slow transfer can continue as long as bytes keep arriving.
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const resetIdleTimer = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          reject(new ApiError(504));
+          request.abort();
+        }, 120_000);
+      };
       request.upload.onprogress = ({ loaded, total, lengthComputable }) => {
+        resetIdleTimer();
         if (!signal.aborted && lengthComputable && total > 0) {
           progress(Math.min(100, Math.floor(100 * loaded / total)));
         }
       };
-      request.upload.onload = () => { if (!signal.aborted) progress(100); };
+      request.upload.onload = () => {
+        resetIdleTimer();
+        if (!signal.aborted) progress(100);
+      };
       request.onload = () => {
         signal.removeEventListener("abort", abort);
         if (epoch !== this.epoch) return reject(new StaleRequest());
@@ -188,14 +201,23 @@ export class ApiClient {
           this.setSession(null);
           this.expired();
         }
-        reject(new ApiError(request.status, request.response?.detail ?? request.response));
+        reject(new ApiError(request.status, request.response?.detail ?? request.response, request.getResponseHeader("Retry-After")));
       };
       request.onerror = () => reject(new ApiError(0));
-      request.ontimeout = () => reject(new ApiError(504));
       request.onabort = () => reject(new StaleRequest());
-      request.onloadend = () => signal.removeEventListener("abort", abort);
-      request.send(form);
+      request.onloadend = () => {
+        clearTimeout(idleTimer);
+        signal.removeEventListener("abort", abort);
+      };
       signal.addEventListener("abort", abort, { once: true });
+      try {
+        resetIdleTimer();
+        request.send(form);
+      } catch (error) {
+        clearTimeout(idleTimer);
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      }
     });
   }
   async binary(path: string, data?: unknown, signal?: AbortSignal) {

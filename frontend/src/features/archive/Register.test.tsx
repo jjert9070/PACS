@@ -32,7 +32,7 @@ it("resumes a DICOM upload at the failed file without sending completed original
       updateTransfer = progress!;
       await new Promise<void>((resolve) => { finishUpload = resolve; });
     }
-    if (uploaded.length === 2) throw new ApiError(429);
+    if (uploaded.length === 2) throw new ApiError(429, null, "12");
     return { completed: true } as never;
   });
   render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
@@ -46,6 +46,7 @@ it("resumes a DICOM upload at the failed file without sending completed original
   await user.upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), files);
   await screen.findByText("3개 DICOM 파일이 선택되었습니다.");
   await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
+  expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeDisabled();
   act(() => updateTransfer(36));
   expect(screen.getByRole("progressbar")).toHaveValue(36);
   expect(screen.getByText(/파일 1\/3.*전송 중 36%/)).toBeVisible();
@@ -53,6 +54,8 @@ it("resumes a DICOM upload at the failed file without sending completed original
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.getByText(/서버에서 DICOM을 검증하고 저장하는 중/)).toBeVisible();
   act(finishUpload);
+  expect(await screen.findByText(/12초 뒤 등록을 다시 시도하세요/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeEnabled();
   await user.click(await screen.findByRole("button", { name: "실패한 파일부터 이어서 등록" }));
   expect(await screen.findByText("환자·검사와 원본 3장 일괄 등록 완료")).toBeVisible();
   expect(uploaded).toEqual(["first.dcm", "second.dcm", "second.dcm", "third.dcm"]);
