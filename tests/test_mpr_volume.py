@@ -106,6 +106,8 @@ class VolumeTests(unittest.TestCase):
         volume = build_volume(slices)
         z = [patient_mm(volume, k, 0, 0)[2] for k in range(6)]
         self.assertEqual(z, sorted(z))
+        ordered = sorted(slices, key=lambda item: item.plane_geometry["image_position_patient"][2])
+        self.assertEqual(volume.source_frames, tuple((item.sop_uid, 0) for item in ordered))
 
 
 class RejectionTests(unittest.TestCase):

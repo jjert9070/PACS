@@ -11,10 +11,13 @@ import {
   volumePresetTransfer,
   verifiedVolumeGeometry,
   volumeContainsPoint,
+  volumeEntryPoint,
+  volumeSourceFrame,
+  volumeAxisSpacing,
   vtkIndexToWorld,
 } from "../features/viewer-3d/volume";
 import { computeAngleDegrees, newFrame } from "../entities/report";
-import type { SourceRef, VtkImagePayload } from "../entities";
+import type { SourceRef, VtkBundle, VtkImagePayload } from "../entities";
 const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
 function payload(): VtkImagePayload {
   const buffer = new ArrayBuffer(32),
@@ -34,6 +37,24 @@ function payload(): VtkImagePayload {
 }
 it("decodes little endian data without transposing the x-fastest B handoff", () => {
   expect([...decodeVolume(payload())]).toEqual(values);
+});
+
+it("round trips a view centre to the correct native frame even when frame order is reversed", () => {
+  const bundle: VtkBundle = {
+    series_uid: "series",
+    slice_count: 2,
+    source_frames: [["sop", 1], ["sop", 0]],
+    vtk_surface_points: null,
+    vtk_image_data: {
+      ...payload(),
+      direction: [0, 1, 0, 0, 0, 1, 1, 0, 0],
+    },
+  };
+  const point = volumeEntryPoint(bundle, "sop", 0, [1, 0]);
+  expect(point).toEqual([-7.5, -19.2, 10]);
+  expect(volumeSourceFrame(bundle, point!)).toEqual({ frame: ["sop", 0], pixel: [1, 0] });
+  expect(volumeEntryPoint(bundle, "unrelated", 0, [1, 0])).toBeNull();
+  expect(volumeAxisSpacing(bundle.vtk_image_data, 0)).toBe(2.5);
 });
 
 it("cuts the voxel displayed inside a rotated lasso and preserves the MPR source", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Maximize2, Minimize2, Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
+import { ChevronDown, ChevronUp, Hand, Maximize2, Minimize2, Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
 import { ApiClient, collectPages, query, seriesPath } from "../../shared/api";
 import { boxLines, type Vec3 } from "../../shared/lib/geometry3d";
 import {
@@ -12,9 +12,12 @@ import {
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
+  volumeAxisSpacing,
   volumeBounds,
   volumeContainsPoint,
+  volumeEntryPoint,
   volumePresetTransfer,
+  volumeSourceFrame,
   verifiedVolumeGeometry,
   type VolumePreset,
 } from "./volume";
@@ -42,6 +45,7 @@ import type {
 
 const AXES = [0, 1, 2] as const;
 const FULL_CROP = [[0, 1], [0, 1], [0, 1]];
+const fallbackAxis = (plane: string) => plane === "sagittal" ? 0 : plane === "coronal" ? 1 : 2;
 const CAMERA_DIRECTIONS = [
   { label: "앞 (A)", from: [0, -1, 0], up: [0, 0, 1] },
   { label: "뒤 (P)", from: [0, 1, 0], up: [0, 0, 1] },
@@ -69,6 +73,18 @@ function mprCameraState(camera: any) {
   };
 }
 
+function centerMprCamera(camera: any, plane: number, point: Vec3) {
+  const focal = [...camera.getFocalPoint()] as Vec3;
+  const position = [...camera.getPosition()] as Vec3;
+  AXES.forEach((axis) => {
+    if (axis === plane) return;
+    position[axis] += point[axis] - focal[axis];
+    focal[axis] = point[axis];
+  });
+  camera.setFocalPoint(...focal);
+  camera.setPosition(...position);
+}
+
 export function VolumeView({
   source,
   api,
@@ -82,6 +98,9 @@ export function VolumeView({
   boxes,
   boxLabel,
   target,
+  entry,
+  onSliceChange,
+  onNativeStack,
   onPosition,
   pending = false,
   onReady,
@@ -95,9 +114,12 @@ export function VolumeView({
   resetNonce?: number;
   onBackTo2D?: () => void;
   onError: (error: Error) => void;
-  boxes?: { corners: Vec3[]; color: Vec3 }[];
+  boxes?: { id?: string; corners: Vec3[]; color: Vec3 }[];
   boxLabel?: string;
-  target?: { point: Vec3; nonce: number } | null;
+  target?: { point: Vec3; nonce: number; findingId?: string; fit?: boolean } | null;
+  entry?: { frame: number; pixel: Point | null } | null;
+  onSliceChange?: (instance: Instance, frame: number, pixel: Point) => void;
+  onNativeStack?: (instances: Instance[]) => void;
   onPosition?: (point: Vec3) => void;
   pending?: boolean;
   onReady?: (mode: "vtk" | "fallback") => void;
@@ -107,6 +129,14 @@ export function VolumeView({
   const [sceneNonce, setSceneNonce] = useState(0);
   const [crossings, setCrossings] = useState<(MprCross | null)[]>([null, null, null]);
   const rootRef = useRef<HTMLElement>(null);
+  const originalsRef = useRef<Instance[]>([]);
+  const pan3DStart = useRef<{
+    pointer: number; x: number; y: number; position: Vec3; camera: ReturnType<typeof mprCameraState>;
+  } | null>(null);
+  const [pan3D, setPan3D] = useState(false);
+  const last3DCamera = useRef<{
+    position: Vec3; focal: Vec3; up: Vec3; angle: number; scale: number;
+  } | null>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
     volumeControls = useRef<{ mapper: any; planes: any[]; opacity: any } | null>(null),
@@ -251,6 +281,7 @@ export function VolumeView({
         return { items: page.instances, next: page.next_page_token || "" };
       });
       if (cancelled) return null;
+      originalsRef.current = originals;
       setLoadInfo({
         listed,
         total: originals.reduce((sum, row) => sum + row.frame_count, 0),
@@ -278,17 +309,22 @@ export function VolumeView({
           originalScalarsRef.current = decoded instanceof Float32Array
             ? decoded
             : Float32Array.from(decoded);
+          if (originalsRef.current.length > 1 && result.source_frames?.length === originalsRef.current.length) {
+            const byUid = new Map(originalsRef.current.map((instance) => [instance.sop_uid, instance]));
+            const stack = result.source_frames.map(([uid]) => byUid.get(uid));
+            if (stack.every((instance): instance is Instance => instance?.frame_count === 1)) onNativeStack?.(stack);
+          }
           setBundle(result);
           setLoadInfo((info) => ({
             ...info,
             total: result.slice_count,
             loaded: result.slice_count,
           }));
-          setIndices(
-            volumeBounds(result.vtk_image_data).map(
-              ([lo, hi]) => (lo + hi) / 2,
-            ),
-          );
+          const limits = volumeBounds(result.vtk_image_data);
+          const point = (entry && volumeEntryPoint(result, source.instance.sop_uid, entry.frame, entry.pixel))
+            || limits.map(([lo, hi]) => (lo + hi) / 2);
+          setIndices(point);
+          setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(result.vtk_image_data, 2)));
           setFallback(!document.createElement("canvas").getContext("webgl2"));
         }
       })
@@ -367,6 +403,11 @@ export function VolumeView({
         for (let i = 0; i < 4; i++) {
           const element = hosts.current[i];
           if (!element) continue;
+          if (i < 3) {
+            const stayInPane = (event: WheelEvent) => event.preventDefault();
+            element.addEventListener("wheel", stayInPane, { passive: false });
+            cleanups.push(() => element.removeEventListener("wheel", stayInPane));
+          }
           const rw = Window.newInstance({ background: [0, 0, 0] });
           rw.setContainer(element);
           const renderer = rw.getRenderer();
@@ -510,6 +551,9 @@ export function VolumeView({
             }
           }
           renderer.resetCamera();
+          if (i < 3 && sceneNonce === 0 && entry && verifiedVolumeGeometry(p)) {
+            centerMprCamera(renderer.getActiveCamera(), i, [indices[0], indices[1], indices[2]]);
+          }
           if (i === 3) {
             const camera = renderer.getActiveCamera();
             const direction = [...camera.getDirectionOfProjection()] as Vec3;
@@ -520,6 +564,15 @@ export function VolumeView({
               renderer.resetCamera();
               rw.getRenderWindow().render();
             };
+            const saved = last3DCamera.current;
+            if (saved) {
+              camera.setFocalPoint(...saved.focal);
+              camera.setPosition(...saved.position);
+              camera.setViewUp(...saved.up);
+              camera.setViewAngle(saved.angle);
+              camera.setParallelScale(saved.scale);
+              renderer.resetCameraClippingRange();
+            }
           }
           rw.resize();
           rw.getRenderWindow().render();
@@ -543,6 +596,14 @@ export function VolumeView({
       }
     })();
     return () => {
+      const camera = views.current[3]?.renderer.getActiveCamera();
+      if (camera && !contextLost) last3DCamera.current = {
+        position: [...camera.getPosition()] as Vec3,
+        focal: [...camera.getFocalPoint()] as Vec3,
+        up: [...camera.getViewUp()] as Vec3,
+        angle: camera.getViewAngle(),
+        scale: camera.getParallelScale(),
+      };
       disposed = true;
       boxKit.current = null;
       root?.removeEventListener("webglcontextlost", handleContextLoss, true);
@@ -570,7 +631,9 @@ export function VolumeView({
     layer.setActiveCamera(camera);
     window3d.setNumberOfLayers(2);
     window3d.addRenderer(layer);
-    const shown = boxes.map(({ corners, color }) => {
+    const selected = boxes.some((box) => box.id === target?.findingId && box.id !== undefined);
+    const shown = boxes.map(({ id, corners, color }) => {
+      const focused = id !== undefined && id === target?.findingId;
       const shape = boxLines([corners]);
       const poly = kit.PolyData.newInstance();
       poly.getPoints().setData(shape.points, 3);
@@ -579,8 +642,9 @@ export function VolumeView({
       mapper.setInputData(poly);
       const actor = kit.Actor.newInstance();
       actor.setMapper(mapper);
-      actor.getProperty().setColor(...color);
-      actor.getProperty().setLineWidth(3);
+      actor.getProperty().setColor(...(focused ? color.map((channel) => channel * 0.65 + 0.35) : color));
+      actor.getProperty().setLineWidth(focused ? 5 : 3);
+      actor.getProperty().setOpacity(selected && !focused ? 0.55 : 1);
       layer.addActor(actor);
       return { poly, mapper, actor };
     });
@@ -597,12 +661,14 @@ export function VolumeView({
           /* scene already disposed */
         }
       }
-      if (!live) return;
-      window3d.removeRenderer(layer);
-      window3d.setNumberOfLayers(1);
-      window3d.render();
+      if (live) {
+        window3d.removeRenderer(layer);
+        window3d.setNumberOfLayers(1);
+        window3d.render();
+      }
+      layer.delete();
     };
-  }, [boxes, sceneNonce]);
+  }, [boxes, sceneNonce, target?.findingId]);
   useEffect(() => {
     if (!target || !bundle) return;
     if (!verifiedVolumeGeometry(bundle.vtk_image_data)) {
@@ -620,7 +686,27 @@ export function VolumeView({
         Math.max(limits[axis][0], Math.min(limits[axis][1], value)),
       ),
     );
-    setOrbitPoint(target.point);
+    setShowCrosshairs(true);
+    for (const axis of AXES) {
+      const section = views.current[axis];
+      if (section) centerMprCamera(section.renderer.getActiveCamera(), axis, target.point);
+    }
+    if (fallback && fallbackMode === "orthogonal") {
+      const axis = fallbackAxis(fallbackPlane);
+      setFallbackIndex(Math.round((target.point[axis] - limits[axis][0]) / volumeAxisSpacing(bundle.vtk_image_data, axis)));
+    }
+    const focused = target.fit && boxes?.find((box) => box.id === target.findingId);
+    const view = views.current[3];
+    if (focused && view) {
+      const boxBounds = AXES.flatMap((axis) => {
+        const values = focused.corners.map((corner) => corner[axis]);
+        return [Math.min(...values), Math.max(...values)];
+      });
+      setOrbitPoint(null);
+      view.renderer.resetCamera(boxBounds);
+      view.renderer.resetCameraClippingRange();
+      view.rw.getRenderWindow().render();
+    }
   }, [target?.nonce, bundle]);
   useEffect(() => {
     const view = views.current[3];
@@ -635,9 +721,30 @@ export function VolumeView({
   }, [orbitPoint, sceneNonce]);
   useEffect(() => {
     if (bundle && verifiedVolumeGeometry(bundle.vtk_image_data)) {
-      onPosition?.([indices[0], indices[1], indices[2]]);
+      const point: Vec3 = [indices[0], indices[1], indices[2]];
+      onPosition?.(point);
+      const selected = volumeSourceFrame(bundle, point);
+      if (selected) {
+        const instance = originalsRef.current.find(({ sop_uid }) => sop_uid === selected.frame[0]);
+        if (instance) onSliceChange?.(instance, selected.frame[1], selected.pixel);
+      }
     }
-  }, [indices, bundle, onPosition]);
+  }, [indices, bundle, onPosition, onSliceChange]);
+  function selectFallbackSlice(plane: string, index?: number) {
+    setFallbackPlane(plane);
+    if (!bundle || !verifiedVolumeGeometry(bundle.vtk_image_data)) {
+      setFallbackIndex(index ?? 0);
+      return;
+    }
+    const axis = fallbackAxis(plane);
+    const [lo, hi] = volumeBounds(bundle.vtk_image_data)[axis];
+    const spacing = volumeAxisSpacing(bundle.vtk_image_data, axis);
+    const nearest = index ?? Math.round((indices[axis] - lo) / spacing);
+    const clamped = Math.max(0, Math.min(Math.round((hi - lo) / spacing), nearest));
+    setFallbackIndex(clamped);
+    if (index !== undefined)
+      setIndices((old) => old.map((value, i) => i === axis ? Math.min(hi, lo + clamped * spacing) : value));
+  }
   useEffect(() => {
     indices.forEach((value, index) => {
       const v = views.current[index];
@@ -824,6 +931,7 @@ export function VolumeView({
     setSoloPane(null);
     setShowCrop(false);
     setPickPoint(false);
+    setPan3D(false);
     setPointError("");
     setOrbitPoint(null);
     setOpacityPercent(100);
@@ -991,6 +1099,8 @@ export function VolumeView({
         if (e.key !== "Escape") return;
         setContextMenu(null);
         setPickPoint(false);
+        setPan3D(false);
+        setScissorsActive(false);
         mprDragRef.current = null;
       }}
     >
@@ -1039,7 +1149,12 @@ export function VolumeView({
         >
           2D 주석 3D 투영 {show2DOverlays ? "ON" : "OFF"}
         </button>}
-        {showVolumeTools && <button
+        {showVolumeTools && <details className="volume-advanced" onToggle={(e) => {
+          if (!e.currentTarget.open) setScissorsActive(false);
+        }}>
+          <summary>3D 고급 도구</summary>
+          <div className="volume-advanced-controls">
+        <button
           type="button"
           className={showCrop ? "preset-pill active" : "preset-pill"}
           aria-pressed={showCrop}
@@ -1049,7 +1164,7 @@ export function VolumeView({
           }}
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
-        </button>}
+        </button>
         {showVolumeTools && showCrop && bounds && (
           <div className="clip-controls-bar" role="group" aria-label="3D 절단 상자">
             {(["X", "Y", "Z"] as const).map((axisLabel, axis) => {
@@ -1103,7 +1218,10 @@ export function VolumeView({
           type="button"
           className={scissorsActive ? "preset-pill active" : "preset-pill"}
           aria-pressed={scissorsActive}
-          onClick={() => setScissorsActive((v) => !v)}
+          onClick={() => {
+            setPan3D(false);
+            setScissorsActive((v) => !v);
+          }}
         >
           3D 가위 {scissorsActive ? "ON" : "OFF"}
         </button>}
@@ -1125,6 +1243,8 @@ export function VolumeView({
             가위 복원
           </button>
         )}
+          </div>
+        </details>}
         {showVtkTools && <select
           aria-label="Thick-Slab MPR 투영 방식"
           className="preset-pill"
@@ -1271,10 +1391,7 @@ export function VolumeView({
                 <select
                   aria-label="MPR 평면"
                   value={fallbackPlane}
-                  onChange={(e) => {
-                    setFallbackIndex(0);
-                    setFallbackPlane(e.target.value);
-                  }}
+                  onChange={(e) => selectFallbackSlice(e.target.value)}
                 >
                   {["axial", "coronal", "sagittal"].map((p) => (
                     <option key={p}>{p}</option>
@@ -1286,9 +1403,7 @@ export function VolumeView({
                     type="number"
                     min={0}
                     value={fallbackIndex}
-                    onChange={(e) =>
-                      setFallbackIndex(Math.max(0, Number(e.target.value)))
-                    }
+                    onChange={(e) => selectFallbackSlice(fallbackPlane, Math.max(0, Math.trunc(Number(e.target.value))))}
                   />
                 </label>
               </>
@@ -1367,20 +1482,46 @@ export function VolumeView({
                 setSoloPane((cur) => (cur === i ? null : i));
               }}
               onWheel={(e) => {
-                if (i >= 3 || !bundle || !bounds) return;
-                const step = Math.min(...bundle.vtk_image_data.spacing);
-                const nextVal = Math.max(
-                  bounds[i][0],
-                  Math.min(bounds[i][1], indices[i] + Math.sign(e.deltaY) * step),
-                );
-                const v = views.current[i];
-                if (v?.mapper && v?.rw) {
-                  v.mapper.setSlice(nextVal);
-                  v.rw.getRenderWindow().render();
-                }
+                if (i >= 3 || !bundle || !bounds || !e.deltaY ||
+                    (e.target as HTMLElement).closest("button,input,select")) return;
+                const step = volumeAxisSpacing(bundle.vtk_image_data, i);
+                const direction = Math.sign(e.deltaY);
                 setIndices((old) =>
-                  old.map((val, j) => (j === i ? nextVal : val)),
+                  old.map((val, j) => j === i
+                    ? Math.max(bounds[i][0], Math.min(bounds[i][1], val + direction * step))
+                    : val),
                 );
+              }}
+              onPointerDownCapture={(e) => {
+                if (i !== 3 || !pan3D || e.button !== 0 ||
+                    (e.target as HTMLElement).closest("button,input,select")) return;
+                const camera = views.current[3]?.renderer.getActiveCamera();
+                if (!camera) return;
+                const state = mprCameraState(camera);
+                if (!camera.getParallelProjection())
+                  state.parallelScale = camera.getDistance() * Math.tan(camera.getViewAngle() * Math.PI / 360);
+                pan3DStart.current = {
+                  pointer: e.pointerId, x: e.clientX, y: e.clientY,
+                  position: [...camera.getPosition()] as Vec3, camera: state,
+                };
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.focus({ preventScroll: true });
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMoveCapture={(e) => {
+                const drag = pan3DStart.current;
+                const view = views.current[3];
+                if (i !== 3 || !drag || drag.pointer !== e.pointerId || !view) return;
+                const offset = mprScreenOffset(drag.camera, e.currentTarget.getBoundingClientRect(),
+                  e.clientX - drag.x, e.clientY - drag.y);
+                if (!offset) return;
+                e.stopPropagation();
+                const camera = view.renderer.getActiveCamera();
+                camera.setFocalPoint(...AXES.map((axis) => drag.camera.focalPoint[axis] - offset[axis]));
+                camera.setPosition(...AXES.map((axis) => drag.position[axis] - offset[axis]));
+                view.renderer.resetCameraClippingRange();
+                view.rw.getRenderWindow().render();
               }}
               onPointerDown={(e) => {
                 if (e.button !== 0 || (e.target as HTMLElement)?.closest("button,input,select")) return;
@@ -1475,6 +1616,7 @@ export function VolumeView({
                 }
               }}
               onLostPointerCapture={(e) => {
+                if (i === 3 && pan3DStart.current?.pointer === e.pointerId) pan3DStart.current = null;
                 if (mprDragRef.current?.pointer === e.pointerId) {
                   mprDragRef.current = null;
                 }
@@ -1584,6 +1726,18 @@ export function VolumeView({
                     방향키로 회전, 더하기와 빼기로 확대 및 축소, Home으로 전체 맞춤
                   </span>
                   <div className="mpr-3d-controls" role="group" aria-label="3D 시점 조작">
+                    <button
+                      type="button"
+                      aria-label="3D 이동 도구"
+                      aria-pressed={pan3D}
+                      title={pan3D ? "드래그로 이동 중. 다시 누르면 회전" : "이동으로 전환 (Shift+드래그로도 이동)"}
+                      onClick={() => {
+                        setScissorsActive(false);
+                        setPan3D((moving) => !moving);
+                      }}
+                    >
+                      <Hand size={14} aria-hidden="true" />
+                    </button>
                     <select
                       aria-label="3D 해부학 방향"
                       value=""
@@ -1613,7 +1767,7 @@ export function VolumeView({
                     >
                       관심점 중심
                     </button>}
-                    <button type="button" onClick={fit3D}>전체 맞춤</button>
+                    <button type="button" onClick={fit3D} title="전체 맞춤 (Home)">전체 맞춤</button>
                     {CAMERA_STEPS.map(([, label, Icon, action, value]) => (
                       <button
                         key={label}
@@ -1688,6 +1842,12 @@ export function VolumeView({
                   : renderMode === "points"
                     ? "3D Surface (PolyData)"
                     : `3D Volume (${volumePreset === "ct_bone" ? "CT-Bone" : volumePreset === "ct_soft" ? "CT-Soft" : "Full"})`}
+              </span>
+              <span className="viewer-mouse-hint">
+                {i < 3 ? `휠: 슬라이스 이동 / ${pickPoint ? "클릭: 관심점 선택"
+                  : activeTool === "pan" ? "드래그: 이동" : activeTool === "zoom" ? "드래그: 확대" : "드래그: 밝기와 대비"}`
+                  : scissorsActive ? "드래그: 절단 범위 그리기"
+                  : pan3D ? "드래그: 이동 / 휠: 확대" : "드래그: 회전 / Shift+드래그: 이동 / 휠: 확대"}
               </span>
               {i === 3 && !fallback && boxLabel && (
                 <span className="mpr-label mpr-box-label">{boxLabel}</span>

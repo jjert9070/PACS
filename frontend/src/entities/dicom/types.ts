@@ -17,6 +17,7 @@ export type VtkSurfacePayload = {
 export type VtkBundle = {
   series_uid: string;
   slice_count: number;
+  source_frames?: [sopUid: string, frameIndex: number][];
   vtk_image_data: VtkImagePayload;
   vtk_surface_points: VtkSurfacePayload | null;
 };

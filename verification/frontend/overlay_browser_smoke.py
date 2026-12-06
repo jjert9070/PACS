@@ -87,6 +87,15 @@ def main():
         assert box is not None, "The image overlay is not visible"
         x = box["x"] + box["width"] / 2
         y = box["y"] + box["height"] / 2
+        page.keyboard.press("Shift+H")
+        expect(page.locator(".image-area")).to_have_attribute("data-tool", "select")
+        page.mouse.move(x - 20, y)
+        page.mouse.down()
+        page.mouse.move(x + 20, y, steps=4)
+        page.mouse.up()
+        page.get_by_role("button", name="주석을 표시하고 그리기", exact=True).click()
+        page.get_by_role("menuitem", name="펜 그리기 (F)").click()
+        expect(page.locator(".image-area")).to_have_attribute("data-tool", "pen")
         with page.expect_response(re.compile(r"/api/v1/overlays/save$")) as saving:
             page.mouse.move(x - 30, y)
             page.mouse.down()
@@ -115,7 +124,7 @@ def main():
         expect(overlay.locator(f'path[stroke="{color}"]')).to_be_visible()
         second.close()
         browser.close()
-    print("Browser smoke passed: verified DICOM, saved overlay, reopened in a fresh context.")
+    print("Browser smoke passed: hidden annotations blocked drawing, explicit tool restored visibility, and one overlay reopened.")
 
 
 if __name__ == "__main__":

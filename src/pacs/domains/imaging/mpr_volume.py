@@ -41,6 +41,7 @@ class Volume:
     source_ids: tuple[str, ...]                # in sorted slice order
     series_uid: str
     frame_of_reference_uid: str
+    source_frames: tuple[tuple[str, int], ...] = ()
 
     def affine(self) -> np.ndarray:
         """4x4 matrix: (k, i, j, 1) -> (x, y, z, 1) in patient mm."""
@@ -132,7 +133,8 @@ def build_volume(slices) -> Volume:
     voxels.setflags(write=False)
     return Volume(voxels, (step, float(row_spacing), float(column_spacing)), tuple(positions[order[0]]),
                   tuple(row_dir), tuple(col_dir), tuple(normal), tuple(slices[i].source_id for i in order),
-                  first.series_uid, reference["frame_of_reference_uid"])
+                  first.series_uid, reference["frame_of_reference_uid"],
+                  tuple((slices[i].sop_uid, slices[i].frame_index) for i in order))
 
 
 def _lps_array(volume: Volume) -> tuple[np.ndarray, tuple[float, float, float]]:

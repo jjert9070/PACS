@@ -61,10 +61,13 @@ def open_volume(page, url):
     page.get_by_role("textbox", name="이메일").fill("owner@example.com")
     page.get_by_label("비밀번호").fill("synthetic-only")
     page.get_by_role("button", name="로그인 →").click()
-    page.get_by_role("row", name=re.compile(re.escape(STUDY))).get_by_role("button", name="검사 열기 →").click()
+    native = re.compile(r"/instances/2\.25\.8310(\d{3})/raw")
+    with page.expect_response(native, timeout=30000) as original:
+        page.get_by_role("row", name=re.compile(re.escape(STUDY))).get_by_role("button", name="검사 열기 →").click()
     expect(page.locator(".dicom-overlay.top-right")).to_contain_text("SHA-256 확인", timeout=30000)
     page.get_by_role("button", name=re.compile("3D")).first.click()
     expect(page.locator(".mpr-cell .mpr-label").first).to_contain_text("Sagittal", timeout=60000)
+    return int(native.search(original.value.url).group(1))
 
 
 def brightest_side(page, pane):
@@ -83,7 +86,7 @@ def crosshair(page, pane):
     """Distance in px from the block centre to each drawn line, and each line's clockwise turn in degrees."""
     cell = page.locator(".mpr-cell").nth(pane)
     assert cell.evaluate("e => e.scrollTop === 0 && e.scrollLeft === 0")
-    image = np.array(Image.open(BytesIO(cell.screenshot())).convert("RGB"), float)
+    image = np.array(Image.open(BytesIO(cell.screenshot(style=".viewer-mouse-hint { visibility: hidden; }"))).convert("RGB"), float)
     image = image[40:-60, 40:-40]
     red, green, blue = image.transpose(2, 0, 1)
     rows, cols = np.nonzero(image.min(2) > 100)
@@ -166,6 +169,21 @@ def exercise_viewer_tools(page):
     expect(page.get_by_role("button", name="관심점 중심")).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="3D 시점 초기화").click()
 
+    pan = volume.get_by_role("button", name="3D 이동 도구")
+    pan.click()
+    expect(pan).to_have_attribute("aria-pressed", "true")
+    before_pan = volume_canvas.screenshot()
+    box = volume_canvas.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 10, steps=4)
+    page.mouse.up()
+    assert volume_canvas.screenshot() != before_pan, "3D pan did not move the rendering"
+    pan.click()
+    page.get_by_role("button", name="3D 시점 초기화").click()
+    expect(page.get_by_role("button", name="3D 절단 OFF")).not_to_be_visible()
+    page.get_by_text("3D 고급 도구", exact=True).click()
     page.get_by_role("button", name="3D 절단 OFF").click()
     lower = page.get_by_label("3D 절단 X축 시작")
     lower.fill("0.1")
@@ -241,7 +259,11 @@ def main():
         with serve(dist, fixture) as url:
             page = browser.new_context(viewport={"width": 1440, "height": 950}).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
-            open_volume(page, url)
+            native_frame = open_volume(page, url)
+            initial_axial = page.locator(".mpr-cell").nth(2).locator("input[type=range]")
+            expected_z = (native_frame - (SHAPE[0] - 1) / 2) * SPACING
+            assert abs(float(initial_axial.input_value()) - expected_z) < 0.11
+            page.get_by_title("보기 초기화 (0)", exact=True).click()
             for pane, value in enumerate(target):
                 page.locator(".mpr-cell").nth(pane).locator("input[type=range]").fill(str(round(value, 1)))
             page.wait_for_timeout(1500)
@@ -277,6 +299,37 @@ def main():
             page.set_viewport_size({"width": 1180, "height": 820})
             expect_crosshair(page, "window resized")
             exercise_viewer_tools(page)
+            page.set_viewport_size({"width": 900, "height": 760})
+            pan3d = page.get_by_role("button", name="3D 이동 도구")
+            pan3d.scroll_into_view_if_needed()
+            expect(pan3d).to_be_visible()
+            pan3d.focus()
+            expect(pan3d).to_be_focused()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Narrow viewer overflows horizontally"
+            axial = page.locator(".mpr-cell").nth(2)
+            slider = axial.locator("input[type=range]")
+            slider.fill("0")
+            mid = float(slider.input_value())
+            axial.locator("canvas").hover()
+            expect(axial.locator(".viewer-mouse-hint")).to_have_css("opacity", "1")
+            page.mouse.wheel(0, 120)
+            page.wait_for_function(
+                "value => Number(document.querySelectorAll('.mpr-cell input[type=range]')[2].value) > value",
+                arg=mid,
+            )
+            displayed = float(slider.input_value())
+            k = round((displayed + (SHAPE[0] - 1) / 2 * SPACING) / SPACING)
+            raw = re.compile(rf"/instances/2\.25\.8310{k:03d}/raw")
+            with page.expect_response(raw, timeout=30000) as matched:
+                page.get_by_role("button", name="MPR/3D", exact=True).click()
+            assert matched.value.ok, "2D did not reopen the verified original from MPR"
+            restored = page.locator(".image-area")
+            expect(restored.locator(".dicom-overlay.top-right")).to_contain_text("SHA-256 확인", timeout=30000)
+            restored.hover()
+            with page.expect_response(re.compile(rf"/instances/2\.25\.8310{k + 1:03d}/raw"), timeout=30000) as next_raw:
+                page.mouse.wheel(0, 120)
+            assert next_raw.value.ok, "2D wheel did not move to the next verified native slice"
+            print("MPR wheel, native 2D return, and 2D native-stack wheel passed.")
         browser.close()
     assert seen == [("A", "S"), ("R", "S"), ("R", "A")], "An MPR pane is mirrored against its letters"
     assert all(abs(t - 30) < 2 for t in turned), "The panes do not turn the same way"

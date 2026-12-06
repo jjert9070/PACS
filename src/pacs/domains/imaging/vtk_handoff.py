@@ -579,6 +579,7 @@ def load_series_vtk_bundle(
     return {
         "series_uid": volume.series_uid,
         "slice_count": slice_count,
+        "source_frames": volume.source_frames if z_meta["z_spacing_verified"] else (),
         "vtk_image_data": image_data,
         "vtk_surface_points": surface_payload,
     }

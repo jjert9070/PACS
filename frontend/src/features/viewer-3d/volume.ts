@@ -1,4 +1,4 @@
-import type { FrameDraft, Point, VtkImagePayload } from "../../entities";
+import type { FrameDraft, Point, VtkBundle, VtkImagePayload } from "../../entities";
 import { pointInPolygon2D } from "../../entities/measurement";
 import type { Vec3 } from "../../shared/lib/geometry3d";
 
@@ -80,6 +80,36 @@ export function volumeBounds(data: VtkImagePayload): [number, number][] {
     Math.min(...corners.map((p) => p[axis])),
     Math.max(...corners.map((p) => p[axis])),
   ]);
+}
+
+export function volumeEntryPoint(
+  bundle: VtkBundle, sopUid: string, frameIndex: number, pixel: Point | null,
+): Vec3 | null {
+  const k = bundle.source_frames?.findIndex(([uid, frame]) => uid === sopUid && frame === frameIndex) ?? -1;
+  if (k < 0 || k >= bundle.vtk_image_data.dimensions[2]) return null;
+  const { dimensions } = bundle.vtk_image_data;
+  const offset = [
+    Math.max(0, Math.min(dimensions[0] - 1, pixel?.[0] ?? (dimensions[0] - 1) / 2)),
+    Math.max(0, Math.min(dimensions[1] - 1, pixel?.[1] ?? (dimensions[1] - 1) / 2)),
+    k,
+  ];
+  return vtkIndexToWorld(bundle.vtk_image_data, offset[0], offset[1], offset[2]);
+}
+
+export function volumeSourceFrame(bundle: VtkBundle, point: Vec3) {
+  const data = bundle.vtk_image_data;
+  const index = volumeVoxelIndex(data, point).map((value, axis) =>
+    Math.max(0, Math.min(data.dimensions[axis] - 1, Math.round(value))));
+  const frame = bundle.source_frames?.[index[2]];
+  return frame ? { frame, pixel: [index[0], index[1]] as Point } : null;
+}
+
+export function volumeAxisSpacing(data: VtkImagePayload, axis: number) {
+  let closest = 0;
+  for (const i of [1, 2]) {
+    if (Math.abs(data.direction[3 * i + axis]) > Math.abs(data.direction[3 * closest + axis])) closest = i;
+  }
+  return data.spacing[closest];
 }
 
 export type VolumePreset = "default" | "ct_bone" | "ct_soft";
@@ -210,11 +240,15 @@ export function mprScreenOffset(camera: MprCamera, size: PaneSize, dx: number, d
 
 export function volumeContainsPoint(data: VtkImagePayload, point: Axis3): boolean {
   if (!point.every(Number.isFinite)) return false;
+  return volumeVoxelIndex(data, point).every((index, axis) =>
+    index >= -0.5 && index <= data.dimensions[axis] - 0.5);
+}
+
+function volumeVoxelIndex(data: VtkImagePayload, point: Axis3) {
   const offset = point.map((value, axis) => value - data.origin[axis]) as Vec3;
-  return data.dimensions.every((size, axis) => {
+  return data.dimensions.map((_, axis) => {
     const [x, y, z] = data.direction.slice(axis * 3, axis * 3 + 3);
-    const index = dot(offset, [x, y, z]) / data.spacing[axis];
-    return index >= -0.5 && index <= size - 0.5;
+    return dot(offset, [x, y, z]) / data.spacing[axis];
   });
 }
 

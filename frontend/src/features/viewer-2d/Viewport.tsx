@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ApiClient, query, seriesPath } from "../../shared/api";
 import {
@@ -46,6 +46,7 @@ import {
   cornerstone,
   DRAW_COLOR_PRESETS,
   hexToRgba,
+  isViewTool,
   type MouseProfile,
 } from "./viewportHelpers";
 export {
@@ -55,13 +56,14 @@ export {
   type MouseProfile,
 } from "./viewportHelpers";
 
-const isViewTool = (tool: Tool) =>
-  ["window", "zoom", "pan", "rotate", "loupe"].includes(tool);
-
 export function Viewport({
   pane,
   active,
   tool,
+  centerReader,
+  restoreCenter,
+  onCenterRestored,
+  onStackStep,
   api,
   overlays,
   scoutRatio,
@@ -130,6 +132,10 @@ export function Viewport({
   onActive: () => void;
   onFrame: (frame: number) => void;
   onView: (view: View) => void;
+  centerReader?: RefObject<(() => Point | null) | null>;
+  restoreCenter?: Point;
+  onCenterRestored?: () => void;
+  onStackStep?: (direction: number) => void;
   onGeometry: (geometry: Geometry, profile: boolean) => void;
   onUpdateAnnotation?: (annotationId: string, geometry: Geometry) => void;
   onDrawing?: (drawing: DrawingOverlay) => void;
@@ -828,6 +834,60 @@ export function Viewport({
       return [-10000, -10000];
     }
   };
+  const wheelAction = useRef<(event: WheelEvent) => void>(() => {});
+  wheelAction.current = (e) => {
+    if (!active || !e.deltaY || (e.target as Element | null)?.closest("button,input,select,textarea")) return;
+    e.preventDefault();
+    const direction = Math.sign(e.deltaY);
+    if (!e.ctrlKey && onStackStep) {
+      onStackStep(direction);
+    } else if (!e.ctrlKey && pane.source.frameCount > 1) {
+      onFrame(Math.max(0, Math.min(pane.source.frameCount - 1, pane.frame + direction)));
+    } else {
+      const box = wrapper.current?.getBoundingClientRect();
+      const cursorX = box ? e.clientX - box.left - box.width / 2 : 0;
+      const cursorY = box ? e.clientY - box.top - box.height / 2 : 0;
+      const { zoom, pan } = computeCursorAnchoredZoom(view.zoom, view.pan, Math.exp(-e.deltaY / 400), cursorX, cursorY);
+      onView({ ...view, zoom, pan });
+    }
+  };
+  useEffect(() => {
+    const host = wrapper.current;
+    if (!host) return;
+    const wheel = (event: WheelEvent) => wheelAction.current(event);
+    host.addEventListener("wheel", wheel, { passive: false });
+    return () => host.removeEventListener("wheel", wheel);
+  }, []);
+  useLayoutEffect(() => {
+    if (!centerReader) return;
+    const read = () => {
+      const box = wrapper.current?.getBoundingClientRect();
+      return box ? original({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }, "clamp") : null;
+    };
+    centerReader.current = read;
+    return () => {
+      if (centerReader.current === read) centerReader.current = null;
+    };
+  });
+  useEffect(() => {
+    if (!active || !restoreCenter || !frameReady || !wrapper.current) return;
+    const box = wrapper.current.getBoundingClientRect();
+    let position: Point;
+    if (status === "ready" && viewport.current && !processed) {
+      position = canvasPoint(restoreCenter);
+      if (position[0] === -10000) return;
+    } else {
+      const matrix = wrapper.current.querySelector<SVGGraphicsElement>("[data-image-plane]")?.getScreenCTM();
+      if (!matrix) return;
+      const screen = new DOMPoint(restoreCenter[0] + 0.5, restoreCenter[1] + 0.5).matrixTransform(matrix);
+      position = [screen.x - box.left, screen.y - box.top];
+    }
+    onCenterRestored?.();
+    onView({
+      ...view,
+      pan: [view.pan[0] + box.width / 2 - position[0], view.pan[1] + box.height / 2 - position[1]],
+    });
+  }, [active, restoreCenter, frameReady, status, processed]);
   const samplePixelValue = (pt: Point): number | null => {
     try {
       const vp = viewport.current;
@@ -4754,39 +4814,10 @@ export function Viewport({
           setHoveredObjectId(null);
           setLoupePos(null);
         }}
-        onWheel={(e) => {
-          e.preventDefault();
-          if (!active) return;
-          if (e.ctrlKey || pane.source.frameCount <= 1) {
-            const box = wrapper.current?.getBoundingClientRect();
-            const cursorOffX = box ? e.clientX - (box.left + box.width / 2) : 0;
-            const cursorOffY = box ? e.clientY - (box.top + box.height / 2) : 0;
-            const factor = Math.exp(-e.deltaY / 400);
-            const anchored = computeCursorAnchoredZoom(
-              view.zoom,
-              view.pan,
-              factor,
-              cursorOffX,
-              cursorOffY,
-            );
-            onView({
-              ...view,
-              zoom: anchored.zoom,
-              pan: anchored.pan,
-            });
-            return;
-          }
-          onFrame(
-            Math.max(
-              0,
-              Math.min(
-                pane.source.frameCount - 1,
-                pane.frame + Math.sign(e.deltaY),
-              ),
-            ),
-          );
-        }}
       >
+        <span className="viewer-mouse-hint">
+          {pane.source.frameCount > 1 || onStackStep ? "휠: 슬라이스 이동 / Ctrl+휠: 확대" : "휠: 확대 및 축소"}
+        </span>
         <svg
           width="0"
           height="0"

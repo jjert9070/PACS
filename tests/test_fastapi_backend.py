@@ -505,6 +505,8 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertEqual(r_vtk.status_code, 200)
             body = r_vtk.json()
             self.assertEqual(body["slice_count"], 3)
+            ordered = sorted(slices, key=lambda item: item.plane_geometry["image_position_patient"][2])
+            self.assertEqual(body["source_frames"], [[item.sop_uid, 0] for item in ordered])
             self.assertEqual(body["vtk_image_data"]["dimensions"], [8, 6, 3])
             self.assertEqual(body["vtk_surface_points"]["count"], 1)
 

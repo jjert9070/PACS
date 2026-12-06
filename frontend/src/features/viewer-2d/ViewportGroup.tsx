@@ -14,6 +14,8 @@ export function ViewportGroup(props: Parameters<typeof Viewport>[0]) {
       />
       <Viewport
         {...props}
+        centerReader={undefined}
+        restoreCenter={undefined}
         pane={{
           ...props.pane,
           id: props.pane.id + "-processed",

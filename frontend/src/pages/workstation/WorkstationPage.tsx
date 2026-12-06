@@ -47,6 +47,7 @@ import {
 import { captureElementSnapshot } from "../../entities/measurement/snapshot";
 import { download } from "../../shared/lib/download";
 import { navigateFrames, sameDicomSource } from "../../features/viewer-2d/frameNavigation";
+import { isViewTool } from "../../features/viewer-2d/viewportHelpers";
 import {
   exportMeasurementsCsv,
   exportStructuredReportJson,
@@ -102,6 +103,7 @@ import type {
   Geometry,
   Instance,
   Pane,
+  Point,
   ReportSnapshot,
   ReportState,
   SaveResult,
@@ -264,6 +266,15 @@ export default function WorkstationPage() {
     : null;
   const volumeMode = volumeReady?.key === volumeKey ? volumeReady.mode : undefined;
   const volumeVisible = Boolean(volumeMode);
+  const centerReader = useRef<(() => Point | null) | null>(null);
+  const volumeEntry = useRef<{ frame: number; pixel: Point | null } | null>(null);
+  const volumeSlice = useRef<{ key: string; instance: Instance; frame: number; pixel: Point } | null>(null);
+  // shortcut: separate files use the verified MPR order until a lightweight stack-order endpoint exists.
+  const nativeStack = useRef<{ seriesKey: string; instances: Instance[] } | null>(null);
+  const [stackFocus, setStackFocus] = useState<{ index: number; sopUid: string; frame: number; pixel: Point } | null>(null);
+  const onVolumeSlice = useCallback((instance: Instance, frame: number, pixel: Point) => {
+    if (volumeKey) volumeSlice.current = { key: volumeKey, instance, frame, pixel };
+  }, [volumeKey]);
   const onVolumeReady = useCallback((readyMode: "vtk" | "fallback") => {
     if (volumeKey) setVolumeReady({ key: volumeKey, mode: readyMode });
   }, [volumeKey]);
@@ -279,6 +290,56 @@ export default function WorkstationPage() {
     pane?.source ?? null,
     mode === "volume",
   );
+  const indexedStack = pane && pane.source.frameCount === 1 && nativeStack.current?.seriesKey === dental.seriesKey
+    ? nativeStack.current.instances : null;
+  const currentNativeSlice = indexedStack?.findIndex((item) => item.sop_uid === pane?.source.instance.sop_uid) ?? -1;
+  function stepNativeStack(direction: number) {
+    const item = indexedStack?.[currentNativeSlice + direction];
+    if (!item || !pane) return;
+    const { study, series } = pane.source;
+    protect("다음 슬라이스로 이동할까요?", () =>
+      void openImage(study, series, item, active, undefined, { frame: 0, view: frame?.view }),
+    active);
+  }
+  function openVolume() {
+    if (!pane || mode === "volume") return;
+    volumeEntry.current = { frame: pane.frame, pixel: centerReader.current?.() ?? null };
+    volumeSlice.current = null;
+    dental.clearTarget();
+    setCine(false);
+    setOpenToolMenu("");
+    setMode("volume");
+  }
+  function returnToStack() {
+    const slice = volumeSlice.current;
+    if (pane && slice && slice.key === volumeKey) {
+      const applyFocus = () => {
+        const last = volumeEntry.current?.pixel;
+        if (!last || last.some((value, axis) => Math.abs(value - slice.pixel[axis]) > 0.5))
+          setStackFocus({ index: active, sopUid: slice.instance.sop_uid, frame: slice.frame, pixel: slice.pixel });
+      };
+      if (slice.instance.sop_uid !== pane.source.instance.sop_uid) {
+        const { study, series } = pane.source;
+        protect("MPR에서 선택한 원본으로 이동할까요?", () => {
+          applyFocus();
+          void openImage(study, series, slice.instance, active, undefined, { frame: slice.frame, view: frame?.view });
+        },
+        active);
+        return;
+      }
+      applyFocus();
+      if (slice.frame !== pane.frame) frameChange(active, slice.frame);
+    }
+    setMode("stack");
+  }
+  function selectTool(next: Tool) {
+    if (next !== "select" && !isViewTool(next)) setAnnotationsHidden(false);
+    setTool(next);
+  }
+  function toggleAnnotations() {
+    if (!annotationsHidden && !isViewTool(tool)) setTool("select");
+    setAnnotationsHidden(!annotationsHidden);
+  }
   function fail(error: unknown) {
     if (
       (error as Error).name === "AbortError" ||
@@ -549,6 +610,8 @@ export default function WorkstationPage() {
     return () => clearInterval(interval);
   }, [cine, active, pane?.source.hash]);
   function clearWorkspace() {
+    setStackFocus(null);
+    nativeStack.current = null;
     profileRequest.current++;
     contextAttempts.current.clear();
     retryOpen.current = null;
@@ -690,6 +753,7 @@ export default function WorkstationPage() {
     instance: Instance,
     index: number,
     providedSource?: DicomSource,
+    stackPosition?: { frame: number; view?: View },
   ) {
     const owner = state.current.session;
     if (!owner) return;
@@ -712,7 +776,7 @@ export default function WorkstationPage() {
     setPanes((old) => old.map((p, i) => (i === index ? null : p)));
     setBusy(`영상 ${index + 1} · 원본 수신 및 검증 중…`);
     setNotice("");
-    retryOpen.current = () => void openImage(selected, s, instance, index);
+    retryOpen.current = () => void openImage(selected, s, instance, index, providedSource, stackPosition);
     try {
       const result = providedSource
         ? null
@@ -738,13 +802,16 @@ export default function WorkstationPage() {
         generation !== generations.current[index]
       )
         return;
-      const f = newFrame(makeRef(source, owner.uid, __PACS_PROJECT_ID__, 0)),
+      const start = stackPosition?.frame ?? 0;
+      if (start < 0 || start >= source.frameCount) throw new Error("선택한 MPR 원본 프레임을 열 수 없습니다.");
+      const f = newFrame(makeRef(source, owner.uid, __PACS_PROJECT_ID__, start)),
         cached = store.current.load(f.ref);
+      const restored = store.current.restoreFrame(f);
       const p: Pane = {
         id: `pane-${index}`,
         source,
-        frame: 0,
-        frames: { 0: store.current.restoreFrame(f) },
+        frame: start,
+        frames: { [start]: stackPosition?.view ? { ...restored, view: structuredClone(stackPosition.view) } : restored },
         selected: null,
         error: null,
         viewRevision: 0,
@@ -774,7 +841,7 @@ export default function WorkstationPage() {
       mode === "volume" &&
       panes[index]?.source.instance.sop_uid === i.sop_uid
     ) {
-      setMode("stack");
+      returnToStack();
       return;
     }
     protect(
@@ -1347,7 +1414,7 @@ export default function WorkstationPage() {
       }
       if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && k === "h") {
         event.preventDefault();
-        setAnnotationsHidden((v) => !v);
+        toggleAnnotations();
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1387,7 +1454,7 @@ export default function WorkstationPage() {
         x: "eraser",
         h: "profile",
       };
-      if (tools[k]) setTool(tools[k]);
+      if (tools[k]) selectTool(tools[k]);
       else if (k === "s" && pane) void takeSnapshot();
       else if (k === "0") reset();
       else if (k === "i" && frame)
@@ -1572,7 +1639,7 @@ export default function WorkstationPage() {
       {
         label: "지우개 도구 (X)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("eraser"),
+        run: () => selectTool("eraser"),
       },
       {
         label: "선택한 주석 삭제 (Delete)",
@@ -1653,57 +1720,57 @@ export default function WorkstationPage() {
       {
         label: "선/길이 계측 (L)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("line"),
+        run: () => selectTool("line"),
       },
       {
         label: "사각형 ROI (R)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("rectangle"),
+        run: () => selectTool("rectangle"),
       },
       {
         label: "원/타원 그리기 (E)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("ellipse"),
+        run: () => selectTool("ellipse"),
       },
       {
         label: "각도기 (A)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("angle"),
+        run: () => selectTool("angle"),
       },
       {
         label: "Cobb 각도기 (C)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("cobb"),
+        run: () => selectTool("cobb"),
       },
       {
         label: "심흉비 CTR (K)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("ctr"),
+        run: () => selectTool("ctr"),
       },
       {
         label: "화살표 주석 (G)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("arrow"),
+        run: () => selectTool("arrow"),
       },
       {
         label: "펜 그리기 (F)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("pen"),
+        run: () => selectTool("pen"),
       },
       {
         label: "직접 메모 (T)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("note"),
+        run: () => selectTool("note"),
       },
       {
         label: "지우개 (X)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("eraser"),
+        run: () => selectTool("eraser"),
       },
       {
         label: "선 HU 프로파일 (H)",
         disabled: !pane || mode !== "stack",
-        run: () => setTool("profile"),
+        run: () => selectTool("profile"),
       },
       {
         label: "현재 화면 스냅샷 PNG (S)",
@@ -1715,15 +1782,12 @@ export default function WorkstationPage() {
       {
         label: "2x2 MPR + 3D 볼륨 뷰어",
         disabled: !pane,
-        run: () => {
-          setCine(false);
-          setMode("volume");
-        },
+        run: openVolume,
       },
       {
         label: "2D 스택 뷰어 복귀",
         disabled: !pane,
-        run: () => setMode("stack"),
+        run: returnToStack,
       },
       {
         label: cine ? "Cine 재생 정지 (Space)" : "Cine 재생 시작 (Space)",
@@ -2106,7 +2170,7 @@ export default function WorkstationPage() {
                     role="menuitem"
                     className={tool === key ? "selected" : ""}
                     onClick={() => {
-                      setTool(key);
+                      selectTool(key);
                       setOpenToolMenu("");
                     }}
                   >
@@ -2129,7 +2193,7 @@ export default function WorkstationPage() {
             >
               <PenTool size={15} />
               <span>
-                {activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
+                {annotationsHidden ? "주석을 표시하고 그리기" : activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
               </span>
               <ChevronDown size={13} />
             </button>
@@ -2142,7 +2206,7 @@ export default function WorkstationPage() {
                     role="menuitem"
                     className={tool === key ? "selected" : ""}
                     onClick={() => {
-                      setTool(key);
+                      selectTool(key);
                       setOpenToolMenu("");
                     }}
                   >
@@ -2191,7 +2255,7 @@ export default function WorkstationPage() {
                         role="menuitem"
                         className={tool === key ? "selected" : ""}
                         onClick={() => {
-                          setTool(key);
+                          selectTool(key);
                           setOpenToolMenu("");
                         }}
                       >
@@ -2218,7 +2282,7 @@ export default function WorkstationPage() {
                       aria-checked={annotationsHidden}
                       className={annotationsHidden ? "selected" : ""}
                       onClick={() => {
-                        setAnnotationsHidden((v) => !v);
+                        toggleAnnotations();
                         setOpenToolMenu("");
                       }}
                     >
@@ -2289,7 +2353,8 @@ export default function WorkstationPage() {
             onClick={() => {
               setCine(false);
               setOpenToolMenu("");
-              setMode(mode === "volume" ? "stack" : "volume");
+              if (mode === "volume") returnToStack();
+              else openVolume();
             }}
             aria-pressed={mode === "volume"}
             title={mode === "volume" ? "2D 뷰어로 복귀" : "MPR/3D 열기"}
@@ -2820,7 +2885,7 @@ export default function WorkstationPage() {
                 title="3D / MPR 렌더링 안전 복구"
                 description="3D 볼륨 렌더링 중 메모리 또는 그래픽 오류가 발생했습니다. 2D 워크스테이션과 저장된 데이터는 안전하게 유지됩니다."
                 fallbackActionLabel="2D 뷰어로 복귀"
-                onFallbackAction={() => setMode("stack")}
+                onFallbackAction={returnToStack}
                 resetKey={volumeKey}
               >
                 <Suspense fallback={null}>
@@ -2836,7 +2901,12 @@ export default function WorkstationPage() {
                     }}
                     lut={frame?.view.lut ?? "grayscale"}
                     resetNonce={volumeResetNonce}
-                    onBackTo2D={() => setMode("stack")}
+                    onBackTo2D={returnToStack}
+                    entry={volumeEntry.current}
+                    onSliceChange={onVolumeSlice}
+                    onNativeStack={(instances) => {
+                      nativeStack.current = { seriesKey: dental.seriesKey, instances };
+                    }}
                     onError={fail}
                     boxes={dental.boxes}
                     boxLabel={dental.boxLabel}
@@ -2929,18 +2999,24 @@ export default function WorkstationPage() {
                         onView={(value) => {
                           if (index === active) viewChange(value);
                         }}
+                        centerReader={index === active ? centerReader : undefined}
+                        restoreCenter={stackFocus?.index === index &&
+                          stackFocus.sopUid === panes[index]?.source.instance.sop_uid &&
+                          stackFocus.frame === panes[index]?.frame ? stackFocus.pixel : undefined}
+                        onCenterRestored={() => setStackFocus(null)}
+                        onStackStep={index === active && currentNativeSlice >= 0 ? stepNativeStack : undefined}
                         onGeometry={(geometry, profile) => {
-                          if (index === active) void measure(geometry, profile);
+                          if (index === active && !annotationsHidden) void measure(geometry, profile);
                         }}
                         onUpdateAnnotation={(annotationId, geometry) => {
-                          if (index === active)
+                          if (index === active && !annotationsHidden)
                             void updateAnnotation(annotationId, geometry);
                         }}
                         onDrawing={(drawing) => {
-                          if (index === active) addDrawing(drawing);
+                          if (index === active && !annotationsHidden) addDrawing(drawing);
                         }}
                         onUpdateDrawing={(drawing) => {
-                          if (index === active) updateDrawing(drawing);
+                          if (index === active && !annotationsHidden) updateDrawing(drawing);
                         }}
                         drawColor={drawColor}
                         onDrawColorChange={(nextColor) => {
@@ -2953,9 +3029,7 @@ export default function WorkstationPage() {
                         }}
                         annotationsHidden={annotationsHidden}
                         annotationsLocked={annotationsLocked}
-                        onToggleAnnotationsHidden={() =>
-                          setAnnotationsHidden((v) => !v)
-                        }
+                        onToggleAnnotationsHidden={toggleAnnotations}
                         onToggleAnnotationsLocked={() =>
                           setAnnotationsLocked((v) => !v)
                         }
@@ -3165,7 +3239,7 @@ export default function WorkstationPage() {
                           )
                         }
                         onToolChange={(nextTool) => {
-                          setTool(nextTool);
+                          selectTool(nextTool);
                           setOpenToolMenu("");
                         }}
                         onResetView={() => {
@@ -3317,6 +3391,8 @@ export default function WorkstationPage() {
                   position={dental.position}
                   onDraft={dental.setDraft}
                   onMove={dental.moveTo}
+                  activeFindingId={dental.target?.findingId}
+                  canFit={volumeMode === "vtk"}
                   savedDraft={dental.savedDraft}
                   onForget={dental.forgetDraft}
                   storageFailed={dental.storageFailed}
