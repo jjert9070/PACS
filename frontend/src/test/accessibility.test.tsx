@@ -186,10 +186,13 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   await user.click(screen.getByRole("button", { name: "패널 열기" }));
   expect(screen.getByRole("tablist", { name: "판독 기능" })).toBeVisible();
 
-  // Entering MPR/3D locks 2D-only layout select and 2D measurement tools, while keeping shared W/L active
+  // MPR/3D hides 2D-only tools while keeping the supported MPR controls.
   await user.click(screen.getByRole("button", { name: "MPR/3D" }));
-  expect(screen.getByLabelText("뷰어 레이아웃")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "그리기" })).toBeDisabled();
+  expect(screen.queryByLabelText("뷰어 레이아웃")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "그리기" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "실행 취소" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "편집" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "비교" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "W/L 도구" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByRole("button", { name: "고급 PACS" })).not.toBeInTheDocument();
@@ -202,10 +205,15 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   await waitFor(() => expect(finishVolumeRequest).toBeDefined());
   finishVolumeRequest?.();
   expect(await screen.findByText(/서버 2D MPR에서/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "확대 도구" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "확대 도구" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "MPR 색상" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "MPR 관심점 선택" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("3D 렌더링 프리셋")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "시험 뷰포트" })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "MPR/3D" }));
+  expect(screen.getByLabelText("뷰어 레이아웃")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "그리기" })).toBeEnabled();
   expect(screen.getByText(/각도기 \(A\): 영상 위 3점/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "고급 PACS" }));
   expect(screen.getByRole("menuitem", { name: "영역 확대 (Box Zoom)" })).toBeVisible();
