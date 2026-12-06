@@ -9,7 +9,6 @@ import {
   mprViewUp,
   type MprCross,
   cutVolumeScalars,
-  decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
   volumeAxisSpacing,
@@ -21,6 +20,7 @@ import {
   verifiedVolumeGeometry,
   type VolumePreset,
 } from "./volume";
+import { readVolumeResponse, type VolumePreview } from "./volumeStream";
 import {
   CROSS_REACH,
   loadVtk as vtk,
@@ -100,7 +100,6 @@ export function VolumeView({
   target,
   entry,
   onSliceChange,
-  onNativeStack,
   onPosition,
   pending = false,
   onReady,
@@ -119,10 +118,9 @@ export function VolumeView({
   target?: { point: Vec3; nonce: number; findingId?: string; fit?: boolean } | null;
   entry?: { frame: number; pixel: Point | null } | null;
   onSliceChange?: (instance: Instance, frame: number, pixel: Point) => void;
-  onNativeStack?: (instances: Instance[]) => void;
   onPosition?: (point: Vec3) => void;
   pending?: boolean;
-  onReady?: (mode: "vtk" | "fallback") => void;
+  onReady?: (mode: "preview" | "vtk" | "fallback") => void;
 }) {
   const keyboardHelpId = useId();
   const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any; Renderer: any } | null>(null);
@@ -214,6 +212,8 @@ export function VolumeView({
     [scissorsLasso, setScissorsLasso] = useState<Point[] | null>(null);
   const [bundle, setBundle] = useState<VtkBundle | null>(null),
     [loading, setLoading] = useState(true),
+    [preview, setPreview] = useState<VolumePreview[]>([]),
+    [transferPercent, setTransferPercent] = useState<number | null>(null),
     [fallback, setFallback] = useState(false),
     [failed, setFailed] = useState(""),
     [retry, setRetry] = useState(0),
@@ -241,10 +241,11 @@ export function VolumeView({
     [fallbackMode, setFallbackMode] = useState("orthogonal"),
     [fallbackInfo, setFallbackInfo] = useState<unknown>(null);
   useEffect(() => {
+    if (loading && preview.length) onReady?.("preview");
     if (loading) return;
     if (fallback && ["ready", "failed"].includes(fallbackStatus)) onReady?.("fallback");
     else if (!fallback && sceneNonce > 0) onReady?.("vtk");
-  }, [loading, sceneNonce, fallback, fallbackStatus, onReady]);
+  }, [loading, preview.length, sceneNonce, fallback, fallbackStatus, onReady]);
   const selectVolumePreset = (preset: VolumePreset) => {
     setRenderMode("volume");
     setVolumePreset(preset);
@@ -264,6 +265,8 @@ export function VolumeView({
     setBundle(null);
     setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
+    setPreview([]);
+    setTransferPercent(null);
     setFailed("");
     (async () => {
       let listed = 0;
@@ -287,44 +290,42 @@ export function VolumeView({
         total: originals.reduce((sum, row) => sum + row.frame_count, 0),
         loaded: 0,
       });
-      return api.post<VtkBundle>(
+      const response = await api.response(
         path + "/vtk-bundle",
         {
-          ...identity,
-          dtype: "float32",
-          include_scalars: true,
-          ...(requestThreshold === undefined
-            ? {}
-            : { threshold: requestThreshold }),
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...identity,
+            stream: true,
+            threshold: requestThreshold,
+            preview: entry ? { sop_uid: source.instance.sop_uid, frame: entry.frame, pixel: entry.pixel } : undefined,
+          }),
+          signal: controller.signal,
         },
-        true,
-        controller.signal,
+      );
+      return readVolumeResponse(response, source.series.series_id,
+        (parts) => { if (!cancelled) setPreview(parts); },
+        (percent) => { if (!cancelled) setTransferPercent(percent); },
       );
     })()
       .then((result) => {
         if (!cancelled && result) {
-          if (result.series_uid !== source.series.series_id)
-            throw new Error("볼륨 시리즈 식별 정보가 다릅니다.");
-          const decoded = decodeVolume(result.vtk_image_data);
+          const { bundle: volume, scalars: decoded } = result;
           originalScalarsRef.current = decoded instanceof Float32Array
             ? decoded
             : Float32Array.from(decoded);
-          if (originalsRef.current.length > 1 && result.source_frames?.length === originalsRef.current.length) {
-            const byUid = new Map(originalsRef.current.map((instance) => [instance.sop_uid, instance]));
-            const stack = result.source_frames.map(([uid]) => byUid.get(uid));
-            if (stack.every((instance): instance is Instance => instance?.frame_count === 1)) onNativeStack?.(stack);
-          }
-          setBundle(result);
+          setBundle(volume);
           setLoadInfo((info) => ({
             ...info,
-            total: result.slice_count,
-            loaded: result.slice_count,
+            total: volume.slice_count,
+            loaded: volume.slice_count,
           }));
-          const limits = volumeBounds(result.vtk_image_data);
-          const point = (entry && volumeEntryPoint(result, source.instance.sop_uid, entry.frame, entry.pixel))
+          const limits = volumeBounds(volume.vtk_image_data);
+          const point = (entry && volumeEntryPoint(volume, source.instance.sop_uid, entry.frame, entry.pixel))
             || limits.map(([lo, hi]) => (lo + hi) / 2);
           setIndices(point);
-          setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(result.vtk_image_data, 2)));
+          setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(volume.vtk_image_data, 2)));
           setFallback(!document.createElement("canvas").getContext("webgl2"));
         }
       })
@@ -1347,7 +1348,25 @@ export function VolumeView({
         </form>
         )}
       </div>
-      {loading ? (
+      {loading && preview.length ? (
+        <div className="mpr-grid mpr-preview" aria-label="MPR 미리보기">
+          {preview.map((part) => (
+            <div className="mpr-cell" key={part.plane}>
+              <span className="mpr-label">{part.plane} ({part.position_mm.toFixed(1)} mm)</span>
+              <svg role="img" aria-label={`${part.plane} 미리보기`}
+                viewBox={`0 0 ${part.width * part.column_spacing_mm} ${part.height * part.row_spacing_mm}`}>
+                <image href={"data:image/png;base64," + part.png_b64} preserveAspectRatio="none"
+                  width={part.width * part.column_spacing_mm} height={part.height * part.row_spacing_mm} />
+              </svg>
+            </div>
+          ))}
+          <div className="mpr-cell mpr-preview-status" role="status">
+            <p>전체 3D 준비 중</p>
+            <progress aria-label="전체 3D 수신" max={100} value={transferPercent ?? undefined} />
+            {transferPercent !== null && <span>{transferPercent}%</span>}
+          </div>
+        </div>
+      ) : loading ? (
         <div className="empty" role="status">
           <p>원본 목록 {loadInfo.listed}건 확인 · 볼륨 수신 중</p>
           <p>

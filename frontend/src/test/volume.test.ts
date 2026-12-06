@@ -17,6 +17,7 @@ import {
   vtkIndexToWorld,
 } from "../features/viewer-3d/volume";
 import { computeAngleDegrees, newFrame } from "../entities/report";
+import { readVolumeResponse } from "../features/viewer-3d/volumeStream";
 import type { SourceRef, VtkBundle, VtkImagePayload } from "../entities";
 const values = [-1024, -1, 0, 1, 256, 1000, 2048, 7];
 function payload(): VtkImagePayload {
@@ -37,6 +38,35 @@ function payload(): VtkImagePayload {
 }
 it("decodes little endian data without transposing the x-fastest B handoff", () => {
   expect([...decodeVolume(payload())]).toEqual(values);
+});
+
+it("publishes previews before binary voxels and rejects an interrupted stream", async () => {
+  const data = payload();
+  const preview = ["sagittal", "coronal", "axial"].map((plane) => ({ plane }));
+  const metadata = new TextEncoder().encode(JSON.stringify({
+    bundle: { series_uid: "series", vtk_image_data: { ...data, scalars_b64: null } }, preview,
+  }));
+  const header = new Uint8Array(4 + metadata.length);
+  new DataView(header.buffer).setUint32(0, metadata.length, true);
+  header.set(metadata, 4);
+  let writer!: ReadableStreamDefaultController<Uint8Array>;
+  const response = new Response(new ReadableStream({ start: (controller) => { writer = controller; } }),
+    { headers: { "Content-Type": "application/octet-stream" } });
+  let review!: () => void;
+  const ready = new Promise<void>((resolve) => { review = resolve; });
+  const result = readVolumeResponse(response, "series", (parts) => {
+    expect(parts.map(({ plane }) => plane)).toEqual(["sagittal", "coronal", "axial"]);
+    review();
+  }, () => {});
+  writer.enqueue(header.slice(0, 2));
+  writer.enqueue(header.slice(2));
+  await ready;
+  writer.enqueue(Uint8Array.from(atob(data.scalars_b64!), (c) => c.charCodeAt(0)));
+  writer.close();
+  expect([...(await result).scalars]).toEqual(values);
+  await expect(readVolumeResponse(new Response(header, {
+    headers: { "Content-Type": "application/octet-stream" },
+  }), "series", () => {}, () => {})).rejects.toThrow("도중에 끊겼습니다");
 });
 
 it("round trips a view centre to the correct native frame even when frame order is reversed", () => {
@@ -77,7 +107,7 @@ it("rejects truncated, nonfinite, incompatible geometry and overlarge payloads b
   const source = payload();
   for (const patch of [
     { scalars_length: 7 },
-    { scalars_b64: source.scalars_b64.slice(4) },
+    { scalars_b64: source.scalars_b64!.slice(4) },
     { spacing: [0, 0.5, 2.5] },
     { direction: [1, 0, 0, 1, 0, 0, 0, 0, 1] },
     { dimensions: [1024, 1024, 1024], scalars_length: 1024 ** 3 },

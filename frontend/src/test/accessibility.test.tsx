@@ -186,20 +186,17 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   await user.click(screen.getByRole("button", { name: "패널 열기" }));
   expect(screen.getByRole("tablist", { name: "판독 기능" })).toBeVisible();
 
-  // MPR/3D hides 2D-only tools while keeping the supported MPR controls.
+  // MPR/3D hides 2D-only tools and waits for the interactive volume controls.
   await user.click(screen.getByRole("button", { name: "MPR/3D" }));
   expect(screen.queryByLabelText("뷰어 레이아웃")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "그리기" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "실행 취소" })).not.toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "편집" })).not.toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "비교" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "W/L 도구" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("button", { name: "W/L 도구" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "고급 PACS" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "MPR 색상" }));
-  expect(screen.getByRole("menu", { name: "MPR 단면 색상" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "MPR 색상" })).not.toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "영역 확대 (Box Zoom)" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "확대 도구" }));
   expect(screen.getByText("3D 볼륨 준비 중")).toBeVisible();
   expect(screen.getByRole("region", { name: "시험 뷰포트" })).toBeVisible();
   await waitFor(() => expect(finishVolumeRequest).toBeDefined());

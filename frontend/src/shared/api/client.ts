@@ -156,10 +156,47 @@ export class ApiClient {
     );
     return this.consume<T>(response, epoch, "json");
   }
-  async upload<T>(path: string, form: FormData): Promise<T> {
+  async upload<T>(path: string, form: FormData, progress?: (percent: number) => void): Promise<T> {
     const epoch = this.epoch;
-    const response = await this.response(path, { method: "POST", body: form });
-    return this.consume<T>(response, epoch, "json");
+    if (!progress) {
+      const response = await this.response(path, { method: "POST", body: form });
+      return this.consume<T>(response, epoch, "json");
+    }
+    if (!this.session) throw new ApiError(401);
+    const token = this.session.id_token;
+    const signal = this.sessionController.signal;
+    return new Promise<T>((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      const abort = () => request.abort();
+      request.open("POST", this.base + path);
+      request.setRequestHeader("Authorization", `Bearer ${token}`);
+      request.responseType = "json";
+      request.timeout = 120_000;
+      request.upload.onprogress = ({ loaded, total, lengthComputable }) => {
+        if (!signal.aborted && lengthComputable && total > 0) {
+          progress(Math.min(100, Math.floor(100 * loaded / total)));
+        }
+      };
+      request.upload.onload = () => { if (!signal.aborted) progress(100); };
+      request.onload = () => {
+        signal.removeEventListener("abort", abort);
+        if (epoch !== this.epoch) return reject(new StaleRequest());
+        if (request.status >= 200 && request.status < 300 && request.response !== null) {
+          return resolve(request.response as T);
+        }
+        if (request.status === 401) {
+          this.setSession(null);
+          this.expired();
+        }
+        reject(new ApiError(request.status, request.response?.detail ?? request.response));
+      };
+      request.onerror = () => reject(new ApiError(0));
+      request.ontimeout = () => reject(new ApiError(504));
+      request.onabort = () => reject(new StaleRequest());
+      request.onloadend = () => signal.removeEventListener("abort", abort);
+      request.send(form);
+      signal.addEventListener("abort", abort, { once: true });
+    });
   }
   async binary(path: string, data?: unknown, signal?: AbortSignal) {
     const epoch = this.epoch;

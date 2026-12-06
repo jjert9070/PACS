@@ -142,7 +142,7 @@ export default function WorkstationPage() {
     [tool, setTool] = useState<Tool>("window"),
     [mprTool, setMprTool] = useState<"window" | "zoom" | "pan">("window"),
     [mode, setMode] = useState("stack"),
-    [volumeReady, setVolumeReady] = useState<{ key: string; mode: "vtk" | "fallback" } | null>(null),
+    [volumeReady, setVolumeReady] = useState<{ key: string; mode: "preview" | "vtk" | "fallback" } | null>(null),
     [rightTab, setRightTab] = useState("report"),
     [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
@@ -269,13 +269,12 @@ export default function WorkstationPage() {
   const centerReader = useRef<(() => Point | null) | null>(null);
   const volumeEntry = useRef<{ frame: number; pixel: Point | null } | null>(null);
   const volumeSlice = useRef<{ key: string; instance: Instance; frame: number; pixel: Point } | null>(null);
-  // shortcut: separate files use the verified MPR order until a lightweight stack-order endpoint exists.
-  const nativeStack = useRef<{ seriesKey: string; instances: Instance[] } | null>(null);
+  const [nativeStack, setNativeStack] = useState<{ seriesKey: string; instances: Instance[] } | null>(null);
   const [stackFocus, setStackFocus] = useState<{ index: number; sopUid: string; frame: number; pixel: Point } | null>(null);
   const onVolumeSlice = useCallback((instance: Instance, frame: number, pixel: Point) => {
     if (volumeKey) volumeSlice.current = { key: volumeKey, instance, frame, pixel };
   }, [volumeKey]);
-  const onVolumeReady = useCallback((readyMode: "vtk" | "fallback") => {
+  const onVolumeReady = useCallback((readyMode: "preview" | "vtk" | "fallback") => {
     if (volumeKey) setVolumeReady({ key: volumeKey, mode: readyMode });
   }, [volumeKey]);
   useEffect(() => {
@@ -288,10 +287,31 @@ export default function WorkstationPage() {
     api,
     session?.uid ?? null,
     pane?.source ?? null,
-    mode === "volume",
+    mode === "volume" && (volumeMode === "vtk" || volumeMode === "fallback"),
   );
-  const indexedStack = pane && pane.source.frameCount === 1 && nativeStack.current?.seriesKey === dental.seriesKey
-    ? nativeStack.current.instances : null;
+  const activeSource = pane?.source;
+  const selectedSeries = series.find((item) => item.series.series_id === activeSource?.series.series_id);
+  const isNativeSeries = activeSource?.frameCount === 1 && Boolean(
+    selectedSeries && (selectedSeries.instances.length > 1 || selectedSeries.next),
+  );
+  const nativeKey = isNativeSeries ? JSON.stringify([
+    dental.seriesKey, selectedSeries?.instances.map((item) => item.original_key), selectedSeries?.next,
+  ]) : "";
+  const indexedStack = nativeStack?.seriesKey === nativeKey ? nativeStack.instances : null;
+  const nativePath = activeSource && nativeKey ? seriesPath(activeSource.study.study_id, activeSource.series.series_id)
+    + "/stack-order" + query({ issuer: activeSource.study.issuer, patient_id: activeSource.study.patient_id }) : "";
+  useEffect(() => {
+    if (!nativePath || nativeStack?.seriesKey === nativeKey) return;
+    const request = new AbortController();
+    api.get<{ instances: Instance[] }>(nativePath, true, request.signal)
+      .then(({ instances }) => {
+        if (!request.signal.aborted) setNativeStack({ seriesKey: nativeKey, instances });
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setNativeStack({ seriesKey: nativeKey, instances: [] });
+      });
+    return () => request.abort();
+  }, [api, nativePath, nativeKey, nativeStack?.seriesKey]);
   const currentNativeSlice = indexedStack?.findIndex((item) => item.sop_uid === pane?.source.instance.sop_uid) ?? -1;
   function stepNativeStack(direction: number) {
     const item = indexedStack?.[currentNativeSlice + direction];
@@ -611,7 +631,7 @@ export default function WorkstationPage() {
   }, [cine, active, pane?.source.hash]);
   function clearWorkspace() {
     setStackFocus(null);
-    nativeStack.current = null;
+    setNativeStack(null);
     profileRequest.current++;
     contextAttempts.current.clear();
     retryOpen.current = null;
@@ -2078,7 +2098,7 @@ export default function WorkstationPage() {
           {primaryNavTools.map(([key, label, Icon]) => {
             const mprSupported =
               key === "window" || key === "zoom" || key === "pan";
-            if (mode === "volume" && (!mprSupported || volumeMode === "fallback")) return null;
+            if (mode === "volume" && (!mprSupported || volumeMode !== "vtk")) return null;
             const selected = (mode === "stack" ? tool : mprTool) === key;
             return (
               <button
@@ -2100,7 +2120,7 @@ export default function WorkstationPage() {
               </button>
             );
           })}
-          {volumeMode !== "fallback" && <div className="tool-flyout">
+          {(mode === "stack" || volumeMode === "vtk") && <div className="tool-flyout">
             <button
               type="button"
               disabled={!pane}
@@ -2217,7 +2237,7 @@ export default function WorkstationPage() {
             )}
           </div>
           </>}
-          {volumeMode !== "fallback" && <div className="tool-flyout">
+          {(mode === "stack" || volumeMode === "vtk") && <div className="tool-flyout">
             <button
               type="button"
               disabled={!pane}
@@ -2377,7 +2397,7 @@ export default function WorkstationPage() {
           >
             <FileCode2 size={14} /> 태그
           </button>
-          {volumeMode !== "fallback" && (
+          {(mode === "stack" || volumeMode === "vtk") && (
             <button type="button" disabled={!pane} title="보기 초기화 (0)" onClick={reset}>
               초기화
             </button>
@@ -2854,7 +2874,9 @@ export default function WorkstationPage() {
                     ? `MPR 단면 드래그: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"} | 3D: 드래그 또는 방향키로 회전, 휠 또는 +/−로 확대 및 축소, Home으로 전체 맞춤`
                     : volumeMode === "fallback"
                       ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
-                      : toolGuideText[tool]}
+                      : volumeMode === "preview"
+                        ? "단면 미리보기입니다. 볼륨이 준비되면 3D를 조작할 수 있습니다."
+                        : toolGuideText[tool]}
                 </span>
                 {volumeKey && !volumeVisible && <span>3D 볼륨 준비 중</span>}
                 {!volumeKey && (
@@ -2904,9 +2926,6 @@ export default function WorkstationPage() {
                     onBackTo2D={returnToStack}
                     entry={volumeEntry.current}
                     onSliceChange={onVolumeSlice}
-                    onNativeStack={(instances) => {
-                      nativeStack.current = { seriesKey: dental.seriesKey, instances };
-                    }}
                     onError={fail}
                     boxes={dental.boxes}
                     boxLabel={dental.boxLabel}

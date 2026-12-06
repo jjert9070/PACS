@@ -23,7 +23,9 @@ from copy import deepcopy
 from dataclasses import replace
 from io import BytesIO
 import math
+import json
 from pathlib import Path
+from struct import pack
 from typing import TypeGuard
 
 import numpy as np
@@ -90,15 +92,15 @@ def volume_to_vtk_image_data(
     if dtype == "int16":
         if vmin < -32768.0 or vmax > 32767.0:
             raise ValueError("볼륨 값이 int16 범위(-32768..32767)를 벗어납니다. float32를 사용하세요.")
-        cast = np.rint(volume.voxels).astype(np_dtype, copy=False)
     else:
         float32_max = float(np.finfo(np_dtype).max)
         if vmin < -float32_max or vmax > float32_max:
             raise ValueError("볼륨 값이 float32 범위를 벗어납니다. 3D 대신 서버 2D 단면을 사용하세요.")
-        cast = volume.voxels.astype(np_dtype, copy=False)
-
-    contiguous = np.ascontiguousarray(cast, dtype=np_dtype)
-    scalars_b64 = base64.b64encode(contiguous.tobytes(order="C")).decode("ascii") if include_scalars else None
+    scalars_b64 = None
+    if include_scalars:
+        values = np.rint(volume.voxels) if dtype == "int16" else volume.voxels
+        contiguous = np.ascontiguousarray(values, dtype=np_dtype)
+        scalars_b64 = base64.b64encode(contiguous.tobytes()).decode("ascii")
     return {
         "schema": VTK_IMAGE_DATA_SCHEMA,
         "coordinate_system": COORDINATE_SYSTEM_LPS,
@@ -109,7 +111,7 @@ def volume_to_vtk_image_data(
         "data_range": [vmin, vmax],
         "scalars_dtype": dtype,
         "scalars_endianness": "little",
-        "scalars_length": int(contiguous.size),
+        "scalars_length": int(volume.voxels.size),
         "scalars_b64": scalars_b64,
         "derivation": volume.derivation(handoff="vtk_image_data", scalars_dtype=dtype),
     }
@@ -450,23 +452,8 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
     return expanded, z_meta
 
 
-def load_series_volume_with_meta(
-    project_id: str,
-    session,
-    root: Path,
-    selected,
-    series_uid: str,
-    *,
-    max_slices: int = MAX_SERIES_SLICES,
-) -> tuple[Volume, int, dict]:
-    """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume with Z-spacing metadata."""
-    from src.pacs.domains.dicom.dicom_input import (
-        DicomInvalidValueError, read_dicom, storage_metadata, storage_metadata_multiframe,
-    )
-    from src.pacs.domains.dicom.dicom_instance_store import (
-        DicomInstanceConflict, list_series_instances, read_registered_dicom_original,
-    )
-    from src.pacs.domains.imaging.mpr_volume import build_volume, validate_volume_size
+def _verified_series_instances(project_id, session, selected, series_uid, max_slices):
+    from src.pacs.domains.dicom.dicom_instance_store import DicomInstanceConflict, list_series_instances
     from src.pacs.domains.study.patient_study_store import get_study
     from src.pacs.shared.patient_study_identity import validate_study_patient
 
@@ -495,6 +482,48 @@ def load_series_volume_with_meta(
         for item in instances
     ):
         raise DicomInstanceConflict("선택한 환자와 검사, 시리즈가 원본과 일치하지 않습니다.")
+    return instances
+
+
+def load_native_stack_order(project_id, session, root, selected, series_uid):
+    from src.pacs.domains.dicom.dicom_input import storage_stack_plane
+    from src.pacs.domains.dicom.dicom_instance_store import read_registered_dicom_original
+    from src.pacs.domains.imaging.mpr_volume import order_volume_planes
+
+    instances = _verified_series_instances(project_id, session, selected, series_uid, MAX_SERIES_SLICES)
+    if len(instances) < 2 or any(item.metadata.frame_count != 1 for item in instances):
+        return []
+    if len({item.metadata.sop_class_uid for item in instances}) != 1:
+        return []
+
+    def geometry(inst):
+        plane = None
+
+        def read_metadata(raw):
+            nonlocal plane
+            metadata, plane = storage_stack_plane(raw)
+            return metadata
+
+        read_registered_dicom_original(root, session, inst, read_metadata)
+        return plane
+
+    with ThreadPoolExecutor(max_workers=min(8, len(instances))) as pool:
+        planes = list(pool.map(geometry, instances))
+    order, *_ = order_volume_planes(planes, require_uniform_spacing=False)
+    return [instances[index] for index in order]
+
+
+def load_series_volume_with_meta(
+    project_id: str, session, root: Path, selected, series_uid: str, *, max_slices: int = MAX_SERIES_SLICES,
+) -> tuple[Volume, int, dict]:
+    """Reopen an owner-verified series and reconstruct a checked volume."""
+    from src.pacs.domains.dicom.dicom_input import (
+        DicomInvalidValueError, read_dicom, storage_metadata, storage_metadata_multiframe,
+    )
+    from src.pacs.domains.dicom.dicom_instance_store import read_registered_dicom_original
+    from src.pacs.domains.imaging.mpr_volume import build_volume, validate_volume_size
+
+    instances = _verified_series_instances(project_id, session, selected, series_uid, max_slices)
 
     if len(instances) == 1 and getattr(instances[0].metadata, "frame_count", 1) >= 2:
         inst = instances[0]
@@ -560,7 +589,8 @@ def load_series_vtk_bundle(
     dtype: str = "float32",
     include_scalars: bool = True,
     max_slices: int = MAX_SERIES_SLICES,
-) -> dict:
+    return_volume: bool = False,
+) -> dict | tuple[dict, Volume]:
     """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
     from src.pacs.domains.imaging.mpr_volume import surface_points
 
@@ -576,10 +606,61 @@ def load_series_vtk_bundle(
     if threshold is not None:
         surface_payload = surface_points_to_vtk_polydata(surface_points(volume, float(threshold)))
         surface_payload["derivation"].update(z_meta)
-    return {
+    bundle = {
         "series_uid": volume.series_uid,
         "slice_count": slice_count,
         "source_frames": volume.source_frames if z_meta["z_spacing_verified"] else (),
         "vtk_image_data": image_data,
         "vtk_surface_points": surface_payload,
     }
+    return (bundle, volume) if return_volume else bundle
+
+
+def _volume_preview(volume: Volume, preview_at: tuple | None) -> list[dict]:
+    from src.pacs.domains.dicom.dicom_input import DicomUnsupportedError
+    from src.pacs.domains.imaging.mpr_volume import orthogonal_slice
+
+    shape = volume.voxels.shape
+    selected = [(size - 1) // 2 for size in shape]
+    if preview_at is not None:
+        uid, frame, pixel = preview_at
+        if (uid, frame) not in volume.source_frames:
+            return []
+        selected[0] = volume.source_frames.index((uid, frame))
+        if pixel is not None:
+            selected[1] = max(0, min(shape[1] - 1, pixel[1]))
+            selected[2] = max(0, min(shape[2] - 1, pixel[0]))
+    point = volume.affine()[:3] @ [*selected, 1]
+    previews = []
+    directions = np.asarray([volume.normal, volume.column_direction, volume.row_direction])
+    for axis, plane in enumerate(("sagittal", "coronal", "axial")):
+        native_axis = int(np.argmax(np.abs(directions[:, axis])))
+        index = selected[native_axis]
+        if directions[native_axis, axis] < 0:
+            index = shape[native_axis] - 1 - index
+        try:
+            section = orthogonal_slice(volume, plane, index)
+            stride = math.ceil(max(section["pixels"].shape) / 1024)
+            section["pixels"] = section["pixels"][::stride, ::stride]
+            section["row_spacing_mm"] *= stride
+            section["column_spacing_mm"] *= stride
+            part = slice_to_2d_fallback(section)
+        except DicomUnsupportedError:
+            return []
+        previews.append({key: part[key] for key in ("png_b64", "width", "height", "row_spacing_mm", "column_spacing_mm")}
+                        | {"plane": plane, "position_mm": float(point[axis])})
+    return previews
+
+
+def vtk_volume_stream(bundle: dict, volume: Volume, preview_at: tuple | None):
+    """Send the checked preview before the x-fastest little-endian scalar bytes."""
+    preview = _volume_preview(volume, preview_at) if bundle["source_frames"] else []
+    header = json.dumps({"bundle": bundle, "preview": preview}, allow_nan=False).encode("utf-8")
+    first_chunk = pack("<I", len(header)) + header
+
+    def chunks():
+        yield first_chunk
+        voxels = volume.voxels.reshape(-1)
+        for offset in range(0, len(voxels), 262_144):
+            yield voxels[offset:offset + 262_144].astype(_DTYPES["float32"]).tobytes()
+    return chunks()

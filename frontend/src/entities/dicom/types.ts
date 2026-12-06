@@ -6,7 +6,7 @@ export type VtkImagePayload = {
   data_range: [number, number];
   scalars_dtype: "float32" | "int16";
   scalars_length: number;
-  scalars_b64: string;
+  scalars_b64: string | null;
   derivation: unknown;
 };
 export type VtkSurfacePayload = {

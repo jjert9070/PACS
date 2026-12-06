@@ -24,6 +24,7 @@ export function Register({
     [checkingFile, setCheckingFile] = useState(false),
     [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
+    [transfer, setTransfer] = useState<{ index: number; percent: number } | null>(null),
     [message, setMessage] = useState(""),
     [complete, setComplete] = useState(false);
   const selection = useRef(0);
@@ -107,11 +108,7 @@ export function Register({
             }
             for (let i = uploadedCount; i < files.length; i++) {
               const currentFile = files[i];
-              if (files.length > 1) {
-                setMessage(
-                  `원본 업로드 중 (${i + 1}/${files.length}): ${currentFile.name}`,
-                );
-              }
+              setTransfer({ index: i, percent: 0 });
               const data = new FormData();
               data.set("issuer", form.issuer);
               data.set("patient_id", form.patient_id);
@@ -120,6 +117,7 @@ export function Register({
               const result = await api.upload<any>(
                 seriesPath(form.study_id, form.series_id) + "/instances",
                 data,
+                (percent) => setTransfer({ index: i, percent }),
               );
               if (!result.completed) {
                 setMessage(
@@ -140,6 +138,7 @@ export function Register({
           } catch (error) {
             setMessage((error as Error).message);
           } finally {
+            setTransfer(null);
             setBusy(false);
           }
         }}
@@ -193,6 +192,18 @@ export function Register({
                 ? "실패한 파일부터 이어서 등록"
                 : "검사 및 선택한 원본 등록"}
         </button>
+        {busy && (
+          <div>
+            <p role="status">
+              {transfer
+                ? `파일 ${transfer.index + 1}/${files.length}: ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
+                : "환자와 검사 정보 등록 중"}
+            </p>
+            {transfer && transfer.percent < 100 && (
+              <progress aria-label="현재 파일 전송 진행률" value={transfer.percent} max={100} />
+            )}
+          </div>
+        )}
         {message && (
           <p role="status" className={complete ? "good" : "warning"}>
             {message}

@@ -6,7 +6,8 @@ import base64
 from io import BytesIO
 from typing import Callable
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 
 from api.config import ApiSettings
 from api.deps import execute_b_algorithm, http_from_error
@@ -26,7 +27,10 @@ from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentit
 from src.pacs.domains.imaging.processing_compat import CURRENT_VERSIONS, check_compatibility, processing_environment
 from src.pacs.domains.review.review_sources import open_review_context
 from src.pacs.domains.imaging.roi import COORDINATE_SYSTEM, compare_roi, validate_roi
-from src.pacs.domains.imaging.vtk_handoff import load_series_volume_with_meta, load_series_vtk_bundle, slice_to_2d_fallback
+from src.pacs.domains.imaging.vtk_handoff import (
+    load_native_stack_order, load_series_volume_with_meta, load_series_vtk_bundle,
+    slice_to_2d_fallback, vtk_volume_stream,
+)
 
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:
@@ -126,15 +130,42 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
         except Exception as error:
             raise http_from_error(error) from None
 
-    @router.post("/api/v1/studies/{study_id}/series/{series_uid}/vtk-bundle")
+    @router.get("/api/v1/studies/{study_id}/series/{series_uid}/stack-order")
+    def api_stack_order(
+        study_id: str, series_uid: str, issuer: str = Query(...), patient_id: str = Query(...),
+        session: Session = Depends(require_session),
+    ) -> dict:
+        try:
+            selected = StudyIdentity(study_id, PatientIdentity(issuer, patient_id))
+            ordered = load_native_stack_order(cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid)
+            return {"instances": [
+                {key: getattr(inst.metadata, key) for key in (
+                    "sop_uid", "sop_class_uid", "frame_count", "modality", "body_region",
+                )} | {"original_key": inst.original_key} for inst in ordered
+            ]}
+        except Exception as error:
+            raise http_from_error(error) from None
+
+    @router.post("/api/v1/studies/{study_id}/series/{series_uid}/vtk-bundle", response_model=None)
     def api_vtk_bundle(
         study_id: str,
         series_uid: str,
         body: VtkBundleRequest,
         session: Session = Depends(require_session),
-    ) -> dict:
+    ) -> dict | StreamingResponse:
         try:
             selected = StudyIdentity(study_id, PatientIdentity(body.issuer, body.patient_id))
+            if body.stream:
+                if not body.include_scalars or body.dtype != "float32":
+                    raise ValueError("스트리밍에는 float32 스칼라가 필요합니다.")
+                bundle, volume = load_series_vtk_bundle(
+                    cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
+                    threshold=body.threshold, include_scalars=False, return_volume=True,
+                )
+                preview = body.preview
+                target = (preview.sop_uid, preview.frame, preview.pixel) if preview else None
+                return StreamingResponse(vtk_volume_stream(bundle, volume, target), media_type="application/octet-stream",
+                                         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
             return load_series_vtk_bundle(
                 cfg.firebase_project_id, session, cfg.local_storage_dir,
                 selected, series_uid,

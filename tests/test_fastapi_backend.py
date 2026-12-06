@@ -461,6 +461,10 @@ class FastApiBackendTests(unittest.TestCase):
         self.assertEqual(len(r_holds_after.json()["resolutions"]), 1)
 
     def test_vtk_bundle_and_mpr_fallback_endpoints(self):
+        from base64 import b64decode
+        import json
+        from struct import unpack_from
+
         slices, _ = make_series(
             count=3, rows=6, columns=8, spacing=(0.5, 0.75),
             orientation=AXIAL, origin=(0.0, 0.0, 10.0), step=2.0,
@@ -509,6 +513,27 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertEqual(body["source_frames"], [[item.sop_uid, 0] for item in ordered])
             self.assertEqual(body["vtk_image_data"]["dimensions"], [8, 6, 3])
             self.assertEqual(body["vtk_surface_points"]["count"], 1)
+            with patch("src.pacs.domains.dicom.dicom_input.pixel_array",
+                       side_effect=AssertionError("stack order must not decode pixels")):
+                r_order = self.client.get(
+                    f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/stack-order",
+                    headers=self.auth, params={"issuer": first.patient_issuer, "patient_id": first.patient_id},
+                )
+            self.assertEqual(r_order.status_code, 200)
+            self.assertEqual([row["sop_uid"] for row in r_order.json()["instances"]],
+                             [item.sop_uid for item in ordered])
+            r_stream = self.client.post(
+                f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/vtk-bundle",
+                headers=self.auth,
+                json={"issuer": first.patient_issuer, "patient_id": first.patient_id, "stream": True,
+                      "preview": {"sop_uid": ordered[1].sop_uid, "frame": 0, "pixel": [4, 2]}},
+            )
+            self.assertEqual(r_stream.status_code, 200)
+            header_size, = unpack_from("<I", r_stream.content)
+            meta = json.loads(r_stream.content[4:4 + header_size])
+            self.assertEqual([part["plane"] for part in meta["preview"]], ["sagittal", "coronal", "axial"])
+            self.assertEqual(meta["preview"][2]["position_mm"], 12.0)
+            self.assertEqual(r_stream.content[4 + header_size:], b64decode(body["vtk_image_data"]["scalars_b64"]))
 
             from src.pacs.domains.dicom.dicom_input import read_dicom
 
@@ -544,6 +569,10 @@ class FastApiBackendTests(unittest.TestCase):
                 json={"issuer": first.patient_issuer, "patient_id": "unrelated-synthetic-patient"},
             )
             self.assertEqual(wrong_patient.status_code, 409)
+            self.assertEqual(self.client.get(
+                f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/stack-order",
+                headers=self.auth, params={"issuer": first.patient_issuer, "patient_id": "unrelated-synthetic-patient"},
+            ).status_code, 409)
 
     def test_dicomweb_orthanc_bridge_qido_wado_stow_and_import(self):
         import json

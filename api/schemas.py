@@ -87,6 +87,13 @@ class RoiEvaluateRequest(BaseModel):
 
 
 
+class VolumePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sop_uid: str = Field(min_length=1, max_length=64)
+    frame: int = Field(ge=0)
+    pixel: tuple[int, int] | None = None
+
+
 class VtkBundleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     issuer: str = Field(min_length=1, max_length=128)
@@ -94,6 +101,8 @@ class VtkBundleRequest(BaseModel):
     threshold: float | None = None
     dtype: Literal["float32", "int16"] = "float32"
     include_scalars: bool = True
+    stream: bool = False
+    preview: VolumePreviewRequest | None = None
 
 
 class MprFallbackRequest(BaseModel):

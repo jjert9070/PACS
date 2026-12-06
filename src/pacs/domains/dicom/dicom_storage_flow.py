@@ -98,7 +98,7 @@ def _saved_message(retry_recorded: bool) -> str:
 
 def register_dicom_file(project_id: str, session, root: Path, selected, series_uid: str,
                         file_name: str, data: bytes, *, allow_multiframe: bool = False) -> DicomFileResult:
-    """Decode with B first, then call C's register_dicom_original with the original bytes."""
+    """Validate the original once and reuse its metadata during this registration."""
     from src.pacs.domains.dicom.dicom_instance_store import DicomInputError, DicomInstanceConflict, get_dicom_instance
     from src.pacs.domains.dicom.dicom_registration import DicomOriginalSavedError, register_dicom_original
     from src.pacs.infra.firebase_client import FirebaseRequestError
@@ -106,34 +106,41 @@ def register_dicom_file(project_id: str, session, root: Path, selected, series_u
 
     decoder = storage_metadata_multiframe if allow_multiframe else storage_metadata
     try:
-        imported = read_dicom_frame(file_name, data, 0) if allow_multiframe else read_dicom(file_name, data)
+        metadata = decoder(data)
     except DicomReadError as error:
         return DicomFileResult(file_name, REJECTED, BEFORE_SAVE, str(error), error.code)
+    except ValueError as error:
+        return DicomFileResult(file_name, REJECTED, BEFORE_SAVE, str(error), "invalid_input")
+
+    def inspect_original(raw: bytes):
+        return metadata if raw == data else decoder(raw)
+
+    sop_uid = metadata.sop_uid
     try:
-        get_dicom_instance(project_id, session, imported.sop_uid)
+        get_dicom_instance(project_id, session, sop_uid)
         existed = True
     except FirebaseRequestError as error:
         if error.status != 404:
             return DicomFileResult(file_name, FAILED, BEFORE_SAVE, "기존 등록 여부를 확인하지 못했습니다.",
-                                   _request_code(error), imported.sop_uid)
+                                   _request_code(error), sop_uid)
         existed = False
     try:
-        instance = register_dicom_original(project_id, session, root, selected, series_uid, data, decoder)
+        instance = register_dicom_original(project_id, session, root, selected, series_uid, data, inspect_original)
     except DicomOriginalSavedError as error:
         return DicomFileResult(file_name, SAVED_NOT_LINKED, AFTER_SAVE, _saved_message(error.retry_recorded),
-                               "link_not_confirmed", imported.sop_uid, error.original_key, error.retry_recorded)
+                               "link_not_confirmed", sop_uid, error.original_key, error.retry_recorded)
     except DicomInstanceConflict as error:
         return DicomFileResult(file_name, CONFLICT, BEFORE_SAVE,
-                               str(error) + " 기존 자료는 바뀌지 않았습니다.", "conflict", imported.sop_uid)
+                               str(error) + " 기존 자료는 바뀌지 않았습니다.", "conflict", sop_uid)
     except DicomInputError as error:
-        return DicomFileResult(file_name, REJECTED, BEFORE_SAVE, str(error), "invalid_input", imported.sop_uid)
+        return DicomFileResult(file_name, REJECTED, BEFORE_SAVE, str(error), "invalid_input", sop_uid)
     except FirebaseRequestError as error:
         return DicomFileResult(file_name, FAILED, BEFORE_SAVE, "원본을 저장하기 전에 요청이 실패했습니다.",
-                               _request_code(error), imported.sop_uid)
+                               _request_code(error), sop_uid)
     except LocalStorageError as error:
-        return DicomFileResult(file_name, FAILED, BEFORE_SAVE, str(error), "local_storage_failure", imported.sop_uid)
+        return DicomFileResult(file_name, FAILED, BEFORE_SAVE, str(error), "local_storage_failure", sop_uid)
     except ValueError as error:   # e.g. selection/study validation in C
-        return DicomFileResult(file_name, CONFLICT, BEFORE_SAVE, str(error), "invalid_selection", imported.sop_uid)
+        return DicomFileResult(file_name, CONFLICT, BEFORE_SAVE, str(error), "invalid_selection", sop_uid)
     return DicomFileResult(file_name, REUSED if existed else REGISTERED, AFTER_SAVE,
                            "같은 원본과 연결을 재사용했습니다." if existed else "원본을 보관하고 연결했습니다.",
                            "", instance.metadata.sop_uid, instance.original_key, False, instance)

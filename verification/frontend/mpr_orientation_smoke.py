@@ -56,7 +56,7 @@ def register_block(fixture):
     return x + j * SPACING, y + i * SPACING, z + k * SPACING
 
 
-def open_volume(page, url):
+def open_volume(page, url, verify_native_wheel=False):
     page.goto(url)
     page.get_by_role("textbox", name="이메일").fill("owner@example.com")
     page.get_by_label("비밀번호").fill("synthetic-only")
@@ -65,9 +65,19 @@ def open_volume(page, url):
     with page.expect_response(native, timeout=30000) as original:
         page.get_by_role("row", name=re.compile(re.escape(STUDY))).get_by_role("button", name="검사 열기 →").click()
     expect(page.locator(".dicom-overlay.top-right")).to_contain_text("SHA-256 확인", timeout=30000)
+    native_frame = int(native.search(original.value.url).group(1))
+    if verify_native_wheel:
+        canvas = page.locator(".image-area")
+        expect(canvas.locator(".viewer-mouse-hint")).to_contain_text("슬라이스 이동", timeout=30000)
+        canvas.hover()
+        direction = 1 if native_frame + 1 < SHAPE[0] else -1
+        native_frame += direction
+        with page.expect_response(re.compile(rf"/instances/2\.25\.8310{native_frame:03d}/raw"), timeout=30000):
+            page.mouse.wheel(0, 120 * direction)
+        expect(page.locator(".dicom-overlay.top-right")).to_contain_text("SHA-256 확인", timeout=30000)
     page.get_by_role("button", name=re.compile("3D")).first.click()
     expect(page.locator(".mpr-cell .mpr-label").first).to_contain_text("Sagittal", timeout=60000)
-    return int(native.search(original.value.url).group(1))
+    return native_frame
 
 
 def brightest_side(page, pane):
@@ -259,7 +269,7 @@ def main():
         with serve(dist, fixture) as url:
             page = browser.new_context(viewport={"width": 1440, "height": 950}).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
-            native_frame = open_volume(page, url)
+            native_frame = open_volume(page, url, verify_native_wheel=True)
             initial_axial = page.locator(".mpr-cell").nth(2).locator("input[type=range]")
             expected_z = (native_frame - (SHAPE[0] - 1) / 2) * SPACING
             assert abs(float(initial_axial.input_value()) - expected_z) < 0.11
