@@ -17,6 +17,7 @@ Statistics on that image are display values, not CT HU or other physical units.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
@@ -28,6 +29,7 @@ import numpy as np
 from PIL import Image
 from pydicom import __version__ as pydicom_version
 from pydicom import dcmread
+from pydicom.dataset import Dataset
 from pydicom.errors import InvalidDicomError
 from pydicom.encaps import generate_frames
 from pydicom.multival import MultiValue
@@ -402,14 +404,16 @@ def _jpeg_frame_header(frame: bytes) -> tuple[int, int, int, int]:
     raise DicomCorruptError("JPEG 프레임 헤더(SOF)를 찾지 못했습니다.")
 
 
-def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None) -> np.ndarray:
+def _compressed_pixels(ds, frame_count: int = 1, frame_index: int | None = None,
+                       frames: list[bytes] | None = None) -> np.ndarray:
     """Decode one encapsulated frame. With frame_index None the original single-frame rules apply."""
     syntax = str(ds.file_meta.TransferSyntaxUID)
     plugin = COMPRESSED_PLUGINS[syntax]
     if plugin not in get_decoder(syntax).available_plugins:
         raise DicomUnsupportedError("압축 DICOM 디코더가 설치되지 않았습니다. 잠금 파일의 의존성을 설치하세요.")
     try:
-        frames = list(generate_frames(ds.PixelData, number_of_frames=frame_count))
+        if frames is None:
+            frames = list(generate_frames(ds.PixelData, number_of_frames=frame_count))
         if len(frames) != frame_count:
             raise DicomUnsupportedError("압축 원본에도 프레임이 정확히 1개 있어야 합니다." if frame_index is None
                                         else f"압축 프레임 수({len(frames)})가 NumberOfFrames({frame_count})와 다릅니다.")
@@ -450,14 +454,7 @@ def _check_frame_request(frames: int, frame_index) -> None:
         raise DicomUnsupportedError(f"요청한 프레임 {int(frame_index)}은 범위 밖입니다 (0 ≤ frame_index < {frames}).")
 
 
-def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_frames: bool = False):
-    """Validate original bytes and pixels without allocating a display image.
-
-    Return the dataset, immutable stored pixels, modality values, source hash and display settings.
-    With frame_index None only single-frame files are accepted (the original contract used by
-    read_dicom and storage_metadata). With an index, a multi-frame file is accepted and only
-    that frame is decoded.
-    """
+def _read_dataset(data: bytes) -> tuple[Dataset, str]:
     if not isinstance(data, bytes):
         raise TypeError("DICOM 원본은 bytes여야 합니다.")
     if not data:
@@ -469,10 +466,15 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_
                                 "손상됐거나 DICOM 파일이 아닙니다.")
     digest_before = sha256(data).hexdigest()
     try:
-        ds = dcmread(BytesIO(data), force=False)
+        return dcmread(BytesIO(data), force=False), digest_before
     except (InvalidDicomError, EOFError, ValueError, KeyError, OSError, TypeError) as error:
         raise DicomCorruptError("DICOM 구조를 읽지 못했습니다. 파일이 손상됐는지 확인하세요.") from error
 
+
+def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_frames: bool = False,
+                   parsed: tuple[Dataset, str] | None = None, compressed_frames: list[bytes] | None = None):
+    """Check the original metadata and decode the requested frame without allocating a display image."""
+    ds, digest_before = parsed if parsed is not None else _read_dataset(data)
     meta = getattr(ds, "file_meta", None)
     if not meta:
         raise DicomCorruptError("DICOM File Meta 정보를 읽지 못했습니다. 파일이 손상됐는지 확인하세요.")
@@ -560,7 +562,7 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_
                        else pixel_array(ds, raw=True) if color else ds.pixel_array)
         else:
             # Only the requested frame is decoded; other frames are never allocated.
-            decoded = (_compressed_pixels(ds, frames, frame_index) if compressed
+            decoded = (_compressed_pixels(ds, frames, frame_index, compressed_frames) if compressed
                        else pixel_array(ds, index=frame_index, raw=True))
         stored_pixels = np.array(decoded, copy=True)
     except DicomReadError:
@@ -593,7 +595,7 @@ def _inspect_dicom(data: bytes, frame_index: int | None = None, *, validate_all_
         modality_values = stored_pixels.astype(np.float64) * slope + intercept
     if not np.isfinite(modality_values).all():
         raise DicomInvalidValueError("Rescale 계산 결과가 유한한 숫자가 아닙니다.")
-    if sha256(data).hexdigest() != digest_before:
+    if parsed is None and sha256(data).hexdigest() != digest_before:
         raise DicomCorruptError("읽는 중 원본 바이트가 바뀌었습니다.")
     return ds, stored_pixels, modality_values, digest_before, slope, intercept, window
 
@@ -686,6 +688,21 @@ def read_dicom_frame(name: str, data: bytes, frame_index: int = 0) -> DicomImpor
     return _build_import(name, data, frame_index)
 
 
+def read_dicom_frames(name: str, data: bytes, frame_count: int) -> Iterator[DicomImport]:
+    """Decode frames from one immutable original, parsing the dataset and encapsulation once."""
+    parsed = _read_dataset(data)
+    ds, _ = parsed
+    yield _build_import(name, data, 0, parsed=parsed)
+    frames = None
+    if str(ds.file_meta.TransferSyntaxUID) in COMPRESSED_PLUGINS:
+        try:
+            frames = list(generate_frames(ds.PixelData, number_of_frames=int(ds.NumberOfFrames)))
+        except Exception as error:
+            raise DicomCorruptError("압축 픽셀 데이터를 해석하지 못했습니다. 파일 손상과 압축 형식을 확인하세요.") from error
+    for k in range(1, frame_count):
+        yield _build_import(name, data, k, parsed=parsed, compressed_frames=frames)
+
+
 def _compression_record(ds) -> dict | None:
     """Explicit lossy-compression facts (#49 B-D03). None for uncompressed files without the tag."""
     syntax = str(ds.file_meta.TransferSyntaxUID)
@@ -707,8 +724,11 @@ def _color_display(ds, stored_pixels: np.ndarray) -> np.ndarray:
     return np.asarray(convert_color_space(np.array(stored_pixels, copy=True), "YBR_FULL", "RGB"), dtype=np.uint8)
 
 
-def _build_import(name: str, data: bytes, frame_index: int | None) -> DicomImport:
-    ds, stored_pixels, modality_values, source_id, slope, intercept, window = _inspect_dicom(data, frame_index)
+def _build_import(name: str, data: bytes, frame_index: int | None, *, parsed: tuple[Dataset, str] | None = None,
+                  compressed_frames: list[bytes] | None = None) -> DicomImport:
+    ds, stored_pixels, modality_values, source_id, slope, intercept, window = _inspect_dicom(
+        data, frame_index, parsed=parsed, compressed_frames=compressed_frames,
+    )
     frame = 0 if frame_index is None else int(frame_index)
     photometric = _text(ds, "PhotometricInterpretation", required=True)
     if stored_pixels.ndim == 3:

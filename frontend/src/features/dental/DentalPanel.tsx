@@ -25,6 +25,7 @@ type Analyze = {
 };
 
 const MAX_LABEL_BYTES = 500_000;
+const AI_TIMEOUT_MS = 420_000;
 
 export function DentalPanel({
   source,
@@ -76,7 +77,7 @@ export function DentalPanel({
 
   const seriesUid = source.series.series_id;
   const noteOwner = api.getSession()?.uid;
-  const send: Send = async (path, body = {}) => {
+  const send: Send = async (path, body = {}, timeoutMs) => {
     const requestId = safeRandomHex32();
     const signal = alive.current.signal;
     const answer = await api.post<any>(
@@ -91,6 +92,7 @@ export function DentalPanel({
       },
       true,
       signal,
+      timeoutMs,
     );
     if (signal.aborted) throw new DOMException("취소된 요청", "AbortError");
     assertCurrent(answer.source ?? { ...answer, source_snapshot_id: "" }, {
@@ -152,11 +154,22 @@ export function DentalPanel({
         : `${added.length}개를 추가하고 이미 있는 ${cards.length - added.length}개는 건너뛰었습니다.`,
     );
   };
-  const analyze = (label: string, body: object) =>
+  const analyze = (
+    label: string,
+    body: { mode: "ai" | "manual" | "expert_label" } & Record<string, unknown>,
+  ) =>
     run(label, async () => {
-      const answer = await send<Analyze>("dental-measurement/analyze", body);
+      const answer = await send<Analyze>(
+        "dental-measurement/analyze",
+        body,
+        body.mode === "ai" ? AI_TIMEOUT_MS : undefined,
+      );
       if (answer.status === "unavailable") {
         setNotice(answer.fallback?.message ?? "AI 예측이 없습니다.");
+        return;
+      }
+      if (body.mode === "ai" && answer.cards.length === 0) {
+        setNotice("이 시리즈에서 표시 기준을 통과한 AI 상자가 없습니다.");
         return;
       }
       addCards(answer.cards);
@@ -357,7 +370,7 @@ export function DentalPanel({
           <button
             type="button"
             disabled={!!busy}
-            onClick={() => void analyze("AI 예측 확인 중", { mode: "ai" })}
+            onClick={() => void analyze("AI 추론 중. 큰 시리즈는 몇 분 걸릴 수 있습니다.", { mode: "ai" })}
           >
             {aiMode === "mock" ? "모의 예측 불러오기" : "AI 예측 불러오기"}
           </button>

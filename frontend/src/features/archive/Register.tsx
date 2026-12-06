@@ -45,12 +45,23 @@ export function Register({
       );
       if (version !== selection.current) return;
       const value = (tag: string) => ds.string(tag)?.trim() || "";
-      setForm({
+      const identity = {
         issuer: value("x00100021"),
         patient_id: value("x00100020"),
         study_id: value("x0020000d"),
         series_id: value("x0020000e"),
-      });
+      };
+      if (!identity.patient_id || !identity.issuer) {
+        throw new Error(
+          "DICOM 헤더에 환자 ID 또는 발급 주체가 없습니다. 비식별 환자 ID와 발급 주체가 포함된 DICOM을 다시 내보낸 뒤 선택하세요.",
+        );
+      }
+      if (!identity.study_id || !identity.series_id) {
+        throw new Error(
+          "DICOM 헤더에 검사 UID 또는 시리즈 UID가 없습니다. 검사와 시리즈 식별자가 포함된 원본을 다시 선택하세요.",
+        );
+      }
+      setForm(identity);
       setFiles(picked);
       if (picked.length > 1) {
         setMessage(`${picked.length}개 DICOM 파일이 선택되었습니다.`);
