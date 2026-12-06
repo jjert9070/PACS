@@ -24,14 +24,17 @@ from dataclasses import replace
 from io import BytesIO
 import math
 import json
+from itertools import chain
 from pathlib import Path
 from struct import pack
 from typing import TypeGuard
+import zlib
 
 import numpy as np
 from PIL import Image
 
-from src.pacs.domains.imaging.mpr_volume import Volume
+from src.pacs.domains.imaging import mpr_volume
+from src.pacs.domains.imaging.mpr_volume import Volume, VolumeSlice
 
 VTK_IMAGE_DATA_SCHEMA = "pacs_vtk_image_data_v1"
 VTK_SURFACE_POINTS_SCHEMA = "pacs_vtk_surface_points_v1"
@@ -346,21 +349,70 @@ def _extract_enhanced_multiframe_geometry(raw: bytes, frame_count: int) -> dict:
     return info
 
 
-def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> tuple[list, dict]:
+def _display_grid(first, count, allow_reduced):
+    rows, cols = first.rows, first.columns
+    shape = (rows, cols)
+    if allow_reduced:
+        factor = 1
+        while count * math.prod(shape) > mpr_volume.MAX_VOLUME_VOXELS:
+            factor += 1
+            shape = tuple(max(min(2, size), math.ceil(size / factor)) for size in (rows, cols))
+            if shape == tuple(min(2, size) for size in (rows, cols)):
+                break
+    mpr_volume.validate_volume_size(count, *shape)
+    if shape == (rows, cols):
+        return None, {}
+    step = tuple((size - 1) / (target - 1) if target > 1 else 1.0
+                 for size, target in zip((rows, cols), shape))
+    return shape, {"source_pixel_step": [step[1], step[0]], "source_dimensions": [cols, rows, count]}
+
+
+def _resize_plane(item, shape, first_shape):
+    from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, DicomUnsupportedError
+
+    if (item.rows, item.columns) != first_shape:
+        raise DicomInvalidValueError("슬라이스 크기가 서로 다릅니다.")
+    if item.stored_pixels.ndim != 2:
+        raise DicomUnsupportedError("컬러 영상으로는 볼륨을 만들지 않습니다.")
+    pixels = item.stored_pixels
+    steps = []
+    # Include both pixel-center endpoints, so changing view resolution preserves the LPS extent.
+    for axis, (size, target) in enumerate(zip(first_shape, shape)):
+        steps.append((size - 1) / (target - 1) if target > 1 else 1.0)
+        if target != size:
+            at = np.linspace(0, size - 1, target)
+            lo = at.astype(int)
+            fraction = (at - lo).reshape((-1, 1) if axis == 0 else (1, -1))
+            start = np.take(pixels, lo, axis=axis)
+            end = np.take(pixels, np.minimum(lo + 1, size - 1), axis=axis)
+            pixels = start * (1 - fraction) + end * fraction
+    geom = dict(item.plane_geometry or {})
+    if geom.get("pixel_spacing") is not None:
+        geom["pixel_spacing"] = [value * step for value, step in zip(geom["pixel_spacing"], steps)]
+    return VolumeSlice(pixels.astype(np.float32, copy=False), *shape,
+                       item.series_uid, item.sop_class_uid, item.sop_uid, item.frame_index,
+                       item.source_id, item.rescale_slope, item.rescale_intercept, geom)
+
+
+def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int, *, allow_reduced=False) -> tuple[list, dict]:
     from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, read_dicom_frames
-    from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE, validate_volume_size
+    from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE
 
     if frame_count > max_slices:
         raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
     decoded = read_dicom_frames(name, raw, frame_count)
     first = next(decoded)
-    validate_volume_size(frame_count, first.rows, first.columns)
-    frames = [first, *decoded]
+    shape, sampling = _display_grid(first, frame_count, allow_reduced)
+    frames = chain((first,), decoded)
     enhanced = _extract_enhanced_multiframe_geometry(raw, frame_count)
     if enhanced["per_frame_error"]:
         raise DicomInvalidValueError(enhanced["per_frame_error"])
 
-    base_geom = frames[0].plane_geometry or {}
+    base_geom = first.plane_geometry or {}
+
+    def place_frame(item, geom):
+        located = replace(item, plane_geometry=geom)
+        return _resize_plane(located, shape, (first.rows, first.columns)) if shape else located
     top_ori = base_geom.get("image_orientation_patient")
     shared_ori = enhanced["shared_orientation"]
     if top_ori is not None and shared_ori is not None:
@@ -408,8 +460,8 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
                     )
             if frame_ps is not None:
                 geom["pixel_spacing"] = list(frame_ps)
-            expanded.append(replace(item, plane_geometry=geom))
-        return expanded, {"z_spacing_source": "per_frame_position", "z_spacing_verified": True}
+            expanded.append(place_frame(item, geom))
+        return expanded, {"z_spacing_source": "per_frame_position", "z_spacing_verified": True, **sampling}
 
     pos = base_geom.get("image_position_patient")
     sbs = base_geom.get("spacing_between_slices")
@@ -448,8 +500,8 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
             geom["image_orientation_patient"] = list(ori)
         if geom.get("pixel_spacing") is None and pixel_spacing is not None:
             geom["pixel_spacing"] = list(pixel_spacing)
-        expanded.append(replace(item, plane_geometry=geom))
-    return expanded, z_meta
+        expanded.append(place_frame(item, geom))
+    return expanded, z_meta | sampling
 
 
 def _verified_series_instances(project_id, session, selected, series_uid, max_slices):
@@ -515,13 +567,15 @@ def load_native_stack_order(project_id, session, root, selected, series_uid):
 
 def load_series_volume_with_meta(
     project_id: str, session, root: Path, selected, series_uid: str, *, max_slices: int = MAX_SERIES_SLICES,
+    allow_reduced: bool = False,
 ) -> tuple[Volume, int, dict]:
     """Reopen an owner-verified series and reconstruct a checked volume."""
     from src.pacs.domains.dicom.dicom_input import (
-        DicomInvalidValueError, read_dicom, storage_metadata, storage_metadata_multiframe,
+        DicomInvalidValueError, read_dicom, storage_metadata_multiframe,
     )
-    from src.pacs.domains.dicom.dicom_instance_store import read_registered_dicom_original
-    from src.pacs.domains.imaging.mpr_volume import build_volume, validate_volume_size
+    from src.pacs.domains.dicom.dicom_instance_store import DicomMetadata, read_registered_dicom_original
+    from src.pacs.shared.patient_study_identity import PatientIdentity
+    from src.pacs.domains.imaging.mpr_volume import build_volume
 
     instances = _verified_series_instances(project_id, session, selected, series_uid, max_slices)
 
@@ -535,28 +589,42 @@ def load_series_volume_with_meta(
             raw,
             int(inst.metadata.frame_count),
             max_slices,
+            allow_reduced=allow_reduced,
         )
         return build_volume(slices), len(slices), z_meta
 
     def _load_one(inst):
-        raw = read_registered_dicom_original(root, session, inst, storage_metadata)
-        return read_dicom(inst.metadata.sop_uid + ".dcm", raw)
+        item = None
+
+        def decode(raw):
+            nonlocal item
+            item = read_dicom(inst.metadata.sop_uid + ".dcm", raw)
+            return DicomMetadata(PatientIdentity(item.patient_issuer, item.patient_id), item.study_uid,
+                                 item.series_uid, item.sop_uid, item.sop_class_uid, item.frame_count,
+                                 item.modality, item.body_region)
+
+        read_registered_dicom_original(root, session, inst, decode)
+        return item
 
     if len(instances) < 2:
         raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
     first = _load_one(instances[0])
-    validate_volume_size(len(instances), first.rows, first.columns)
+    shape, sampling = _display_grid(first, len(instances), allow_reduced)
+    first_shape = (first.rows, first.columns)
 
     def _load_matching(inst):
         item = _load_one(inst)
-        if (item.rows, item.columns) != (first.rows, first.columns):
+        if shape:
+            return _resize_plane(item, shape, first_shape)
+        if (item.rows, item.columns) != first_shape:
             raise DicomInvalidValueError("슬라이스 크기가 서로 다릅니다.")
         return item
 
     with ThreadPoolExecutor(max_workers=min(12, len(instances) - 1)) as pool:
-        slices = [first, *pool.map(_load_matching, instances[1:])]
+        slices = [_resize_plane(first, shape, first_shape) if shape else first,
+                  *pool.map(_load_matching, instances[1:])]
 
-    return build_volume(slices), len(slices), {"z_spacing_source": "slice_positions", "z_spacing_verified": True}
+    return build_volume(slices), len(slices), {"z_spacing_source": "slice_positions", "z_spacing_verified": True, **sampling}
 
 
 _load_series_volume_with_meta = load_series_volume_with_meta
@@ -590,6 +658,7 @@ def load_series_vtk_bundle(
     include_scalars: bool = True,
     max_slices: int = MAX_SERIES_SLICES,
     return_volume: bool = False,
+    allow_reduced: bool = False,
 ) -> dict | tuple[dict, Volume]:
     """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
     from src.pacs.domains.imaging.mpr_volume import surface_points
@@ -598,7 +667,7 @@ def load_series_vtk_bundle(
         raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
 
     volume, slice_count, z_meta = load_series_volume_with_meta(
-        project_id, session, root, selected, series_uid, max_slices=max_slices,
+        project_id, session, root, selected, series_uid, max_slices=max_slices, allow_reduced=allow_reduced,
     )
     image_data = volume_to_vtk_image_data(volume, dtype=dtype, include_scalars=include_scalars)
     image_data["derivation"].update(z_meta)
@@ -610,13 +679,14 @@ def load_series_vtk_bundle(
         "series_uid": volume.series_uid,
         "slice_count": slice_count,
         "source_frames": volume.source_frames if z_meta["z_spacing_verified"] else (),
+        **({"source_pixel_step": z_meta["source_pixel_step"]} if "source_pixel_step" in z_meta else {}),
         "vtk_image_data": image_data,
         "vtk_surface_points": surface_payload,
     }
     return (bundle, volume) if return_volume else bundle
 
 
-def _volume_preview(volume: Volume, preview_at: tuple | None) -> list[dict]:
+def _volume_preview(volume: Volume, preview_at: tuple | None, pixel_step=(1.0, 1.0)) -> list[dict]:
     from src.pacs.domains.dicom.dicom_input import DicomUnsupportedError
     from src.pacs.domains.imaging.mpr_volume import orthogonal_slice
 
@@ -628,8 +698,8 @@ def _volume_preview(volume: Volume, preview_at: tuple | None) -> list[dict]:
             return []
         selected[0] = volume.source_frames.index((uid, frame))
         if pixel is not None:
-            selected[1] = max(0, min(shape[1] - 1, pixel[1]))
-            selected[2] = max(0, min(shape[2] - 1, pixel[0]))
+            selected[1] = max(0, min(shape[1] - 1, round(pixel[1] / pixel_step[1])))
+            selected[2] = max(0, min(shape[2] - 1, round(pixel[0] / pixel_step[0])))
     point = volume.affine()[:3] @ [*selected, 1]
     previews = []
     directions = np.asarray([volume.normal, volume.column_direction, volume.row_direction])
@@ -654,7 +724,7 @@ def _volume_preview(volume: Volume, preview_at: tuple | None) -> list[dict]:
 
 def vtk_volume_stream(bundle: dict, volume: Volume, preview_at: tuple | None):
     """Send the checked preview before the x-fastest little-endian scalar bytes."""
-    preview = _volume_preview(volume, preview_at) if bundle["source_frames"] else []
+    preview = _volume_preview(volume, preview_at, bundle.get("source_pixel_step", (1.0, 1.0))) if bundle["source_frames"] else []
     header = json.dumps({"bundle": bundle, "preview": preview}, allow_nan=False).encode("utf-8")
     first_chunk = pack("<I", len(header)) + header
 
@@ -664,3 +734,14 @@ def vtk_volume_stream(bundle: dict, volume: Volume, preview_at: tuple | None):
         for offset in range(0, len(voxels), 262_144):
             yield voxels[offset:offset + 262_144].astype(_DTYPES["float32"]).tobytes()
     return chunks()
+
+
+def gzip_volume_stream(chunks):
+    """Flush the section preview independently, then compress the scalar stream without buffering the volume."""
+    compressor = zlib.compressobj(level=1, wbits=31)
+    yield compressor.compress(next(chunks)) + compressor.flush(zlib.Z_SYNC_FLUSH)
+    for chunk in chunks:
+        compressed = compressor.compress(chunk)
+        if compressed:
+            yield compressed
+    yield compressor.flush()

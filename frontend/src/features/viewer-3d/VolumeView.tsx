@@ -298,6 +298,8 @@ export function VolumeView({
           body: JSON.stringify({
             ...identity,
             stream: true,
+            gzip_stream: true,
+            allow_reduced: true,
             threshold: requestThreshold,
             preview: entry ? { sop_uid: source.instance.sop_uid, frame: entry.frame, pixel: entry.pixel } : undefined,
           }),
@@ -766,6 +768,7 @@ export function VolumeView({
     const body: any = {
       ...identity,
       mode: fallbackMode,
+      allow_reduced: true,
       plane: fallbackPlane,
       index: fallbackIndex,
     };
@@ -1042,6 +1045,7 @@ export function VolumeView({
       ? (bundle.vtk_image_data.derivation as {
           z_spacing_verified?: boolean;
           z_spacing_source?: string;
+          source_dimensions?: [number, number, number];
         })
       : null;
   const fallbackDeriv =
@@ -1049,6 +1053,7 @@ export function VolumeView({
       ? (fallbackInfo as {
           z_spacing_verified?: boolean;
           z_spacing_source?: string;
+          source_dimensions?: [number, number, number];
         })
       : null;
   const activeDeriv = bundleDeriv ?? fallbackDeriv;
@@ -1115,6 +1120,11 @@ export function VolumeView({
         {zSpacingUnverified && (
           <span className="badge warning" role="status" title={zWarningTitle}>
             {zWarningLabel}
+          </span>
+        )}
+        {activeDeriv?.source_dimensions && (
+          <span className="badge warning" role="status" title="2D에서 전체 해상도 원본을 확인할 수 있습니다. 이 크기의 원본에는 치과 AI 분석이 지원되지 않습니다.">
+            대용량 영상 표시용 축소 해상도
           </span>
         )}
         <span className="badge" role="status">

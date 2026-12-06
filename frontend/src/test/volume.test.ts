@@ -85,6 +85,10 @@ it("round trips a view centre to the correct native frame even when frame order 
   expect(volumeSourceFrame(bundle, point!)).toEqual({ frame: ["sop", 0], pixel: [1, 0] });
   expect(volumeEntryPoint(bundle, "unrelated", 0, [1, 0])).toBeNull();
   expect(volumeAxisSpacing(bundle.vtk_image_data, 0)).toBe(2.5);
+  bundle.source_pixel_step = [2.5, 2];
+  const reducedPoint = volumeEntryPoint(bundle, "sop", 0, [2, 0]);
+  expect(reducedPoint![1]).toBeCloseTo(-19.36);
+  expect(volumeSourceFrame(bundle, reducedPoint!)).toEqual({ frame: ["sop", 0], pixel: [2, 0] });
 });
 
 it("cuts the voxel displayed inside a rotated lasso and preserves the MPR source", () => {

@@ -29,7 +29,7 @@ from src.pacs.domains.review.review_sources import open_review_context
 from src.pacs.domains.imaging.roi import COORDINATE_SYSTEM, compare_roi, validate_roi
 from src.pacs.domains.imaging.vtk_handoff import (
     load_native_stack_order, load_series_volume_with_meta, load_series_vtk_bundle,
-    slice_to_2d_fallback, vtk_volume_stream,
+    gzip_volume_stream, slice_to_2d_fallback, vtk_volume_stream,
 )
 
 
@@ -161,15 +161,21 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
                 bundle, volume = load_series_vtk_bundle(
                     cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
                     threshold=body.threshold, include_scalars=False, return_volume=True,
+                    allow_reduced=body.allow_reduced,
                 )
                 preview = body.preview
                 target = (preview.sop_uid, preview.frame, preview.pixel) if preview else None
-                return StreamingResponse(vtk_volume_stream(bundle, volume, target), media_type="application/octet-stream",
-                                         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+                stream = vtk_volume_stream(bundle, volume, target)
+                headers = {"X-Accel-Buffering": "no", "Cache-Control": "no-store"}
+                if body.gzip_stream:
+                    stream = gzip_volume_stream(stream)
+                    headers["Content-Encoding"] = "gzip"
+                return StreamingResponse(stream, media_type="application/octet-stream", headers=headers)
             return load_series_vtk_bundle(
                 cfg.firebase_project_id, session, cfg.local_storage_dir,
                 selected, series_uid,
                 threshold=body.threshold, dtype=body.dtype, include_scalars=body.include_scalars,
+                allow_reduced=body.allow_reduced,
             )
         except Exception as error:
             raise http_from_error(error) from None
@@ -185,6 +191,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
             selected = StudyIdentity(study_id, PatientIdentity(body.issuer, body.patient_id))
             vol, _, z_meta = load_series_volume_with_meta(
                 cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
+                allow_reduced=body.allow_reduced,
             )
             if body.mode == "orthogonal":
                 sl = orthogonal_slice(vol, body.plane, body.index)

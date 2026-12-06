@@ -198,6 +198,26 @@ class ApiAuthTests(unittest.TestCase):
 
 
 class VtkHandoffBranchTests(unittest.TestCase):
+    def test_multiframe_large_display_preserves_all_frame_positions_and_plane_extent(self):
+        from src.pacs.domains.imaging import mpr_volume
+
+        raw = _make_enhanced_multiframe_bytes(
+            top_iop=[1, 0, 0, 0, 1, 0], top_pixel_spacing=[0.5, 0.75], per_frame_z=[0, 1, 2],
+        )
+        original, _ = _expand_multiframe_slices("original.dcm", raw, 3, 64)
+        rows, cols = original[0].rows, original[0].columns
+        full = mpr_volume.build_volume(original)
+        with patch.object(mpr_volume, "MAX_VOLUME_VOXELS", 3 * rows * cols - 1):
+            reduced, meta = _expand_multiframe_slices("original.dcm", raw, 3, 64, allow_reduced=True)
+            view = mpr_volume.build_volume(reduced)
+        self.assertEqual(meta["source_dimensions"], [cols, rows, 3])
+        self.assertEqual(view.source_frames, full.source_frames)
+        self.assertEqual(view.origin_mm, full.origin_mm)
+        self.assertLess(view.voxels.size, full.voxels.size)
+        np.testing.assert_allclose(view.affine() @ [*(np.array(view.voxels.shape) - 1), 1],
+                                   full.affine() @ [*(np.array(full.voxels.shape) - 1), 1])
+        np.testing.assert_array_equal(view.voxels[:, -1, -1], full.voxels[:, -1, -1])
+
     def test_multiframe_volume_limit_stops_after_first_frame(self):
         from src.pacs.domains.dicom import dicom_input
 

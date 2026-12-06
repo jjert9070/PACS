@@ -535,6 +535,17 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertEqual(meta["preview"][2]["position_mm"], 12.0)
             self.assertEqual(r_stream.content[4 + header_size:], b64decode(body["vtk_image_data"]["scalars_b64"]))
 
+            r_gzip = self.client.post(
+                f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/vtk-bundle",
+                headers=self.auth,
+                json={"issuer": first.patient_issuer, "patient_id": first.patient_id, "stream": True,
+                      "gzip_stream": True,
+                      "preview": {"sop_uid": ordered[1].sop_uid, "frame": 0, "pixel": [4, 2]}},
+            )
+            self.assertEqual(r_gzip.status_code, 200)
+            self.assertEqual(r_gzip.headers["content-encoding"], "gzip")
+            self.assertEqual(r_gzip.content, r_stream.content)
+
             from src.pacs.domains.dicom.dicom_input import read_dicom
 
             with (

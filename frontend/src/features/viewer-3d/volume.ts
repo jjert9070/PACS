@@ -93,9 +93,10 @@ export function volumeEntryPoint(
   const k = bundle.source_frames?.findIndex(([uid, frame]) => uid === sopUid && frame === frameIndex) ?? -1;
   if (k < 0 || k >= bundle.vtk_image_data.dimensions[2]) return null;
   const { dimensions } = bundle.vtk_image_data;
+  const [columnStep, rowStep] = bundle.source_pixel_step ?? [1, 1];
   const offset = [
-    Math.max(0, Math.min(dimensions[0] - 1, pixel?.[0] ?? (dimensions[0] - 1) / 2)),
-    Math.max(0, Math.min(dimensions[1] - 1, pixel?.[1] ?? (dimensions[1] - 1) / 2)),
+    Math.max(0, Math.min(dimensions[0] - 1, pixel ? pixel[0] / columnStep : (dimensions[0] - 1) / 2)),
+    Math.max(0, Math.min(dimensions[1] - 1, pixel ? pixel[1] / rowStep : (dimensions[1] - 1) / 2)),
     k,
   ];
   return vtkIndexToWorld(bundle.vtk_image_data, offset[0], offset[1], offset[2]);
@@ -104,9 +105,10 @@ export function volumeEntryPoint(
 export function volumeSourceFrame(bundle: VtkBundle, point: Vec3) {
   const data = bundle.vtk_image_data;
   const index = volumeVoxelIndex(data, point).map((value, axis) =>
-    Math.max(0, Math.min(data.dimensions[axis] - 1, Math.round(value))));
-  const frame = bundle.source_frames?.[index[2]];
-  return frame ? { frame, pixel: [index[0], index[1]] as Point } : null;
+    Math.max(0, Math.min(data.dimensions[axis] - 1, value)));
+  const [columnStep, rowStep] = bundle.source_pixel_step ?? [1, 1];
+  const frame = bundle.source_frames?.[Math.round(index[2])];
+  return frame ? { frame, pixel: [Math.round(index[0] * columnStep), Math.round(index[1] * rowStep)] as Point } : null;
 }
 
 export function volumeAxisSpacing(data: VtkImagePayload, axis: number) {

@@ -29,6 +29,21 @@ PLANES = ("axial", "coronal", "sagittal")
 
 
 @dataclass(frozen=True)
+class VolumeSlice:
+    stored_pixels: np.ndarray
+    rows: int
+    columns: int
+    series_uid: str
+    sop_class_uid: str
+    sop_uid: str
+    frame_index: int
+    source_id: str
+    rescale_slope: float
+    rescale_intercept: float
+    plane_geometry: dict
+
+
+@dataclass(frozen=True)
 class Volume:
     """Checked voxels (slice, row, column) and their mapping to patient millimetres."""
 
@@ -75,7 +90,7 @@ def build_volume(slices) -> Volume:
     """Sort and check one series into a volume. Never fills gaps or reorders ambiguous positions."""
     if not isinstance(slices, (list, tuple)) or len(slices) < 2:
         raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
-    if not all(isinstance(item, DicomImport) for item in slices):
+    if not all(isinstance(item, (DicomImport, VolumeSlice)) for item in slices):
         raise TypeError("슬라이스는 dicom_input.read_dicom 또는 read_dicom_frame의 결과여야 합니다.")
     first = slices[0]
     for item in slices:

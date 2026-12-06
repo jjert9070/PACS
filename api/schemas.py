@@ -102,6 +102,8 @@ class VtkBundleRequest(BaseModel):
     dtype: Literal["float32", "int16"] = "float32"
     include_scalars: bool = True
     stream: bool = False
+    allow_reduced: bool = False
+    gzip_stream: bool = False
     preview: VolumePreviewRequest | None = None
 
 
@@ -110,6 +112,7 @@ class MprFallbackRequest(BaseModel):
     issuer: str = Field(min_length=1, max_length=128)
     patient_id: str = Field(min_length=1, max_length=128)
     mode: Literal["orthogonal", "mip", "oblique"] = "orthogonal"
+    allow_reduced: bool = False
     plane: Literal["axial", "coronal", "sagittal"] = "axial"
     index: int = Field(default=0, ge=0)
     center_mm: list[float] | None = None
