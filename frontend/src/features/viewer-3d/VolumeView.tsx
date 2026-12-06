@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Maximize2, Minimize2, Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
 import { ApiClient, collectPages, query, seriesPath } from "../../shared/api";
 import { boxLines, type Vec3 } from "../../shared/lib/geometry3d";
@@ -51,6 +51,15 @@ const CAMERA_DIRECTIONS = [
   { label: "아래 (I)", from: [0, 0, -1], up: [0, -1, 0] },
 ];
 
+const CAMERA_STEPS = [
+  ["ArrowLeft", "3D 왼쪽 15도 회전", RotateCcw, "azimuth", -15],
+  ["ArrowRight", "3D 오른쪽 15도 회전", RotateCw, "azimuth", 15],
+  ["ArrowUp", "3D 위로 15도 회전", ChevronUp, "elevation", 15],
+  ["ArrowDown", "3D 아래로 15도 회전", ChevronDown, "elevation", -15],
+  ["+", "3D 확대", Plus, "zoom", 1.2],
+  ["-", "3D 축소", Minus, "zoom", 1 / 1.2],
+] as const;
+
 function mprCameraState(camera: any) {
   return {
     focalPoint: camera.getFocalPoint() as Vec3,
@@ -93,6 +102,7 @@ export function VolumeView({
   pending?: boolean;
   onReady?: (mode: "vtk" | "fallback") => void;
 }) {
+  const keyboardHelpId = useId();
   const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any; Renderer: any } | null>(null);
   const [sceneNonce, setSceneNonce] = useState(0);
   const [crossings, setCrossings] = useState<(MprCross | null)[]>([null, null, null]);
@@ -786,6 +796,15 @@ export function VolumeView({
     view.renderer.resetCamera();
     view.rw.getRenderWindow().render();
   };
+  const step3D = (action: (typeof CAMERA_STEPS)[number][3], value: number) => {
+    const view = views.current[3];
+    if (!view?.renderer || !view.rw) return;
+    const camera = view.renderer.getActiveCamera();
+    camera[action](value);
+    if (action === "elevation") camera.orthogonalizeViewUp();
+    view.renderer.resetCameraClippingRange();
+    view.rw.getRenderWindow().render();
+  };
   const focusCurrentPoint = () => {
     if (!bundle || !verifiedVolumeGeometry(bundle.vtk_image_data)) return;
     const point: Vec3 = [indices[0], indices[1], indices[2]];
@@ -922,6 +941,8 @@ export function VolumeView({
     for (let i = 0; i < 4; i++) views.current[i]?.rw?.getRenderWindow().render();
     setScissorsCutCount(0);
   };
+  const showVtkTools = Boolean(bundle && !loading && !fallback);
+  const showVolumeTools = showVtkTools && renderMode === "volume";
   const planeEdges = MPR_VIEWS.map((view) => view.edges);
   const bundleDeriv =
     bundle?.vtk_image_data?.derivation &&
@@ -1005,19 +1026,18 @@ export function VolumeView({
         <span className="badge" role="status">
           로드됨 {loadInfo.loaded}/{loadInfo.total || "확인 중"}
         </span>
-        <button
+        {showVtkTools && <button
           type="button"
           className={showCrosshairs ? "preset-pill active" : "preset-pill"}
           aria-pressed={showCrosshairs}
           onClick={() => setShowCrosshairs((v) => !v)}
         >
           교차선 {showCrosshairs ? "ON" : "OFF"}
-        </button>
-        <button
+        </button>}
+        {showVtkTools && <button
           type="button"
           className={pickPoint ? "preset-pill active" : "preset-pill"}
           aria-pressed={pickPoint}
-          disabled={!bundle || fallback}
           onClick={() => {
             setPointError("");
             setPickPoint((active) => !active);
@@ -1025,30 +1045,29 @@ export function VolumeView({
           }}
         >
           {pickPoint ? "관심점 선택 취소" : "MPR 관심점 선택"}
-        </button>
-        {pickPoint && <span role="status">단면에서 관심점을 클릭하세요.</span>}
-        {pointError && <span className="warning" role="status">{pointError}</span>}
-        <button
+        </button>}
+        {showVtkTools && pickPoint && <span role="status">단면에서 관심점을 클릭하세요.</span>}
+        {showVtkTools && pointError && <span className="warning" role="status">{pointError}</span>}
+        {showVtkTools && frames && <button
           type="button"
           className={show2DOverlays ? "preset-pill active" : "preset-pill"}
           aria-pressed={show2DOverlays}
           onClick={() => setShow2DOverlays((v) => !v)}
         >
           2D 주석 3D 투영 {show2DOverlays ? "ON" : "OFF"}
-        </button>
-        <button
+        </button>}
+        {showVolumeTools && <button
           type="button"
           className={showCrop ? "preset-pill active" : "preset-pill"}
           aria-pressed={showCrop}
-          disabled={!bundle || fallback || renderMode !== "volume"}
           onClick={() => {
             if (showCrop) resetClipPlanes();
             setShowCrop((v) => !v);
           }}
         >
           3D 절단 {showCrop ? "ON" : "OFF"}
-        </button>
-        {renderMode === "volume" && showCrop && bounds && (
+        </button>}
+        {showVolumeTools && showCrop && bounds && (
           <div className="clip-controls-bar" role="group" aria-label="3D 절단 상자">
             {(["X", "Y", "Z"] as const).map((axisLabel, axis) => {
               const [lo, hi] = crop[axis];
@@ -1084,7 +1103,7 @@ export function VolumeView({
             <button type="button" className="preset-pill" onClick={resetClipPlanes}>절단 범위 초기화</button>
           </div>
         )}
-        {bundle && !fallback && renderMode === "volume" && (
+        {showVolumeTools && (
           <label className="clip-opacity">
             3D 불투명도 {opacityPercent}%
             <input
@@ -1097,16 +1116,15 @@ export function VolumeView({
             />
           </label>
         )}
-        <button
+        {showVolumeTools && <button
           type="button"
           className={scissorsActive ? "preset-pill active" : "preset-pill"}
           aria-pressed={scissorsActive}
-          disabled={renderMode !== "volume"}
           onClick={() => setScissorsActive((v) => !v)}
         >
           3D 가위 {scissorsActive ? "ON" : "OFF"}
-        </button>
-        {scissorsActive && (
+        </button>}
+        {showVolumeTools && scissorsActive && (
           <button
             type="button"
             className="preset-pill active"
@@ -1115,7 +1133,7 @@ export function VolumeView({
             {scissorsCutInside ? "내부 자르기" : "외부 자르기"}
           </button>
         )}
-        {scissorsCutCount > 0 && (
+        {showVolumeTools && scissorsCutCount > 0 && (
           <button
             type="button"
             className="preset-pill"
@@ -1124,7 +1142,7 @@ export function VolumeView({
             가위 복원
           </button>
         )}
-        <select
+        {showVtkTools && <select
           aria-label="Thick-Slab MPR 투영 방식"
           className="preset-pill"
           value={slabMode}
@@ -1134,8 +1152,8 @@ export function VolumeView({
           <option value="mip">Slab: MIP</option>
           <option value="minip">Slab: MinIP</option>
           <option value="aip">Slab: AIP</option>
-        </select>
-        {slabMode !== "single" && (
+        </select>}
+        {showVtkTools && slabMode !== "single" && (
           <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
             두께 {slabThickness}
             <input
@@ -1150,7 +1168,7 @@ export function VolumeView({
             />
           </label>
         )}
-        <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+        {showVtkTools && <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
           사선 {crosshairAngle}°
           <input
             aria-label="Oblique 교차선 회전 각도"
@@ -1162,8 +1180,8 @@ export function VolumeView({
             onChange={(e) => setCrosshairAngle(Number(e.target.value))}
             style={{ width: 54 }}
           />
-        </label>
-        <select
+        </label>}
+        {showVtkTools && <select
           aria-label="3D 렌더링 프리셋"
           className="preset-pill"
           value={renderMode === "points" ? "points" : volumePreset}
@@ -1190,7 +1208,7 @@ export function VolumeView({
           <option value="ct_soft">3D: CT-Soft</option>
           <option value="default">3D: Full Range</option>
           <option value="points">3D: Surface</option>
-        </select>
+        </select>}
         <button
           type="button"
           onClick={() => {
@@ -1204,7 +1222,7 @@ export function VolumeView({
         >
           {fallback ? "WebGL 2 다시 시도" : "서버 2D"}
         </button>
-        {renderMode === "points" && (
+        {showVtkTools && renderMode === "points" && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1346,6 +1364,19 @@ export function VolumeView({
             <div
               className={`mpr-cell ${soloPane !== null && soloPane !== i ? "mpr-hidden" : ""} ${i === 3 && scissorsActive ? "mpr-scissors-active" : ""}`}
               key={i}
+              role={i === 3 ? "region" : undefined}
+              aria-label={i === 3 ? "3D 볼륨 조작" : undefined}
+              aria-describedby={i === 3 ? keyboardHelpId : undefined}
+              tabIndex={i === 3 ? 0 : undefined}
+              onKeyDown={i === 3 ? (e) => {
+                if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return;
+                const step = CAMERA_STEPS.find(([key]) => key === e.key);
+                if (e.key === "Home") fit3D();
+                else if (step) step3D(step[3], step[4]);
+                else return;
+                e.preventDefault();
+                e.stopPropagation();
+              } : undefined}
               onDoubleClick={(e) => {
                 if (pickPoint && i < 3) return;
                 if ((e.target as HTMLElement)?.closest("button,input,select"))
@@ -1369,12 +1400,11 @@ export function VolumeView({
                 );
               }}
               onPointerDown={(e) => {
-                if (
-                  i >= 3 ||
-                  e.button !== 0 ||
-                  (e.target as HTMLElement)?.closest("button,input,select")
-                )
+                if (e.button !== 0 || (e.target as HTMLElement)?.closest("button,input,select")) return;
+                if (i === 3) {
+                  e.currentTarget.focus({ preventScroll: true });
                   return;
+                }
                 const v = views.current[i];
                 const host = hosts.current[i];
                 if (!v?.actor || !v?.renderer || !host) return;
@@ -1567,6 +1597,9 @@ export function VolumeView({
               )}
               {i === 3 && (
                 <>
+                  <span id={keyboardHelpId} className="sr-only">
+                    방향키로 회전, 더하기와 빼기로 확대 및 축소, Home으로 전체 맞춤
+                  </span>
                   <div className="mpr-3d-controls" role="group" aria-label="3D 시점 조작">
                     <select
                       aria-label="3D 해부학 방향"
@@ -1589,38 +1622,22 @@ export function VolumeView({
                         <option value={index} key={label}>{label}</option>
                       ))}
                     </select>
-                    <button
+                    {bundle && verifiedVolumeGeometry(bundle.vtk_image_data) && <button
                       type="button"
                       onClick={focusCurrentPoint}
-                      disabled={!bundle || !verifiedVolumeGeometry(bundle.vtk_image_data)}
                       aria-pressed={!!orbitPoint}
                       title="현재 MPR 관심점을 회전 중심으로 이동"
                     >
                       관심점 중심
-                    </button>
+                    </button>}
                     <button type="button" onClick={fit3D}>전체 맞춤</button>
-                    {([
-                      ["3D 왼쪽 15도 회전", RotateCcw, "azimuth", -15],
-                      ["3D 오른쪽 15도 회전", RotateCw, "azimuth", 15],
-                      ["3D 위로 15도 회전", ChevronUp, "elevation", 15],
-                      ["3D 아래로 15도 회전", ChevronDown, "elevation", -15],
-                      ["3D 확대", Plus, "zoom", 1.2],
-                      ["3D 축소", Minus, "zoom", 1 / 1.2],
-                    ] as const).map(([label, Icon, action, value]) => (
+                    {CAMERA_STEPS.map(([, label, Icon, action, value]) => (
                       <button
                         key={label}
                         type="button"
                         aria-label={label}
                         title={label}
-                        onClick={() => {
-                          const view = views.current[3];
-                          if (!view?.renderer || !view.rw) return;
-                          const camera = view.renderer.getActiveCamera();
-                          camera[action](value);
-                          if (action === "elevation") camera.orthogonalizeViewUp();
-                          view.renderer.resetCameraClippingRange();
-                          view.rw.getRenderWindow().render();
-                        }}
+                        onClick={() => step3D(action, value)}
                       >
                         <Icon size={14} aria-hidden="true" />
                       </button>
@@ -1717,7 +1734,7 @@ export function VolumeView({
           ))}
         </div>
       )}
-      {contextMenu && (
+      {showVtkTools && contextMenu && (
         <div
           className="viewport-context-menu"
           role="menu"
@@ -1786,7 +1803,7 @@ export function VolumeView({
               >
                 교차선 {showCrosshairs ? "OFF" : "ON"}
               </button>
-              <button
+              {frames && <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
@@ -1795,18 +1812,17 @@ export function VolumeView({
                 }}
               >
                 2D 주석 투영 {show2DOverlays ? "OFF" : "ON"}
-              </button>
-              <button
+              </button>}
+              {showVolumeTools && <button
                 type="button"
                 role="menuitem"
-                disabled={renderMode !== "volume"}
                 onClick={() => {
                   setShowCrop((v) => !v);
                   setContextMenu(null);
                 }}
               >
                 3D 절단 {showCrop ? "OFF" : "ON"}
-              </button>
+              </button>}
               {onBackTo2D && (
                 <button
                   type="button"

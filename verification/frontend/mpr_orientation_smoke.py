@@ -148,7 +148,21 @@ def exercise_viewer_tools(page):
     direction = page.get_by_label("3D 해부학 방향")
     for option in range(6):
         direction.select_option(str(option))
-    page.get_by_role("button", name="전체 맞춤").click()
+    volume = page.get_by_role("region", name="3D 볼륨 조작")
+    volume_canvas = volume.locator("canvas")
+    volume.focus()
+    expect(volume).to_be_focused()
+    before_rotation = volume_canvas.screenshot()
+    for key in ("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"):
+        page.keyboard.press(key)
+        after_rotation = volume_canvas.screenshot()
+        assert after_rotation != before_rotation, f"3D camera did not rotate for {key}"
+        before_rotation = after_rotation
+    for key in ("+", "-"):
+        before_zoom = volume_canvas.screenshot()
+        page.keyboard.press(key)
+        assert volume_canvas.screenshot() != before_zoom, f"3D zoom did not change for {key}"
+    page.keyboard.press("Home")
     expect(page.get_by_role("button", name="관심점 중심")).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="3D 시점 초기화").click()
 
@@ -162,7 +176,7 @@ def exercise_viewer_tools(page):
     expect(lower).to_have_value("0")
     page.get_by_label("3D 불투명도").fill("40")
     expect(page.get_by_label("3D 불투명도")).to_have_value("40")
-    print("MPR pan and point pick, 3D camera, crop and opacity smoke passed.")
+    print("MPR pan and point pick, 3D keyboard camera, crop and opacity smoke passed.")
 
 
 def main():

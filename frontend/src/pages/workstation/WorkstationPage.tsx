@@ -1525,7 +1525,7 @@ export default function WorkstationPage() {
       },
     });
   };
-  const menuGroups: Record<
+  const workstationMenus: Record<
     string,
     { label: string; disabled?: boolean; run: () => void }[]
   > = {
@@ -1791,6 +1791,15 @@ export default function WorkstationPage() {
       { label: "단축키 안내 및 라이선스 고지", run: () => setDialog("help") },
     ],
   };
+  const menuGroups =
+    mode === "stack"
+      ? workstationMenus
+      : Object.fromEntries(
+          Object.entries(workstationMenus)
+            .filter(([name]) => name !== "비교")
+            .map(([name, items]) => [name, items.filter((item) => !item.disabled)] as const)
+            .filter(([, items]) => items.length > 0),
+        );
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1978,18 +1987,14 @@ export default function WorkstationPage() {
           >
             <ArrowLeft size={15} /> 목록
           </button>
+          {mode === "stack" && <>
           <label className="sr-only" htmlFor="layout">
             뷰어 레이아웃
           </label>
           <select
             id="layout"
             value={layout}
-            disabled={mode !== "stack"}
-            title={
-              mode !== "stack"
-                ? "2D 레이아웃 전용 (MPR/3D 해제 후 변경)"
-                : "2D 뷰어 레이아웃"
-            }
+            title="2D 뷰어 레이아웃"
             onChange={(e) => changeLayout(e.target.value)}
           >
             <option>1x1</option>
@@ -1998,16 +2003,18 @@ export default function WorkstationPage() {
           </select>
           <button
             type="button"
-            disabled={!pane || mode !== "stack"}
+            disabled={!pane}
             title="같은 환자 과거 검사 비교"
             onClick={() => void loadPrior()}
           >
             Prior
           </button>
           <span className="ribbon-sep" aria-hidden="true" />
+          </>}
           {primaryNavTools.map(([key, label, Icon]) => {
             const mprSupported =
               key === "window" || key === "zoom" || key === "pan";
+            if (mode === "volume" && (!mprSupported || volumeMode === "fallback")) return null;
             const selected = (mode === "stack" ? tool : mprTool) === key;
             return (
               <button
@@ -2017,7 +2024,7 @@ export default function WorkstationPage() {
                 aria-pressed={selected}
                 className={selected ? "selected" : ""}
                 key={key}
-                disabled={!pane || (mode !== "stack" && (!mprSupported || volumeMode === "fallback"))}
+                disabled={!pane}
                 onClick={() => {
                   if (mode === "stack") setTool(key);
                   else if (mprSupported) setMprTool(key);
@@ -2029,7 +2036,7 @@ export default function WorkstationPage() {
               </button>
             );
           })}
-          <div className="tool-flyout">
+          {volumeMode !== "fallback" && <div className="tool-flyout">
             <button
               type="button"
               disabled={!pane}
@@ -2056,7 +2063,7 @@ export default function WorkstationPage() {
                     {i + 1} {p[0]} (WL {p[1]} / WW {p[2]})
                   </button>
                 ))}
-                <button
+                {mode === "stack" && <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
@@ -2065,15 +2072,16 @@ export default function WorkstationPage() {
                   }}
                 >
                   <Sparkles size={13} /> Hanging Protocol 자동 배치
-                </button>
+                </button>}
               </div>
             )}
-          </div>
+          </div>}
+          {mode === "stack" && <>
           <span className="ribbon-sep" aria-hidden="true" />
           <div className="tool-flyout">
             <button
               type="button"
-              disabled={!pane || mode !== "stack"}
+              disabled={!pane}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "measure"}
               className={activeMeasureItem ? "selected" : ""}
@@ -2111,7 +2119,7 @@ export default function WorkstationPage() {
           <div className="tool-flyout">
             <button
               type="button"
-              disabled={!pane || mode !== "stack"}
+              disabled={!pane}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "draw"}
               className={activeDrawItem ? "selected" : ""}
@@ -2144,7 +2152,8 @@ export default function WorkstationPage() {
               </div>
             )}
           </div>
-          <div className="tool-flyout">
+          </>}
+          {volumeMode !== "fallback" && <div className="tool-flyout">
             <button
               type="button"
               disabled={!pane}
@@ -2251,12 +2260,13 @@ export default function WorkstationPage() {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
+          {mode === "stack" && <>
           <button
             type="button"
             title="실행 취소 (Ctrl+Z)"
             aria-label="실행 취소"
-            disabled={!frame || mode !== "stack"}
+            disabled={!frame}
             onClick={undoFrame}
           >
             <Undo2 size={14} />
@@ -2265,11 +2275,12 @@ export default function WorkstationPage() {
             type="button"
             title="다시 실행 (Ctrl+Y)"
             aria-label="다시 실행"
-            disabled={!frame || mode !== "stack"}
+            disabled={!frame}
             onClick={redoFrame}
           >
             <Redo2 size={14} />
           </button>
+          </>}
           <span className="ribbon-sep" aria-hidden="true" />
           <button
             type="button"
@@ -2281,6 +2292,7 @@ export default function WorkstationPage() {
               setMode(mode === "volume" ? "stack" : "volume");
             }}
             aria-pressed={mode === "volume"}
+            title={mode === "volume" ? "2D 뷰어로 복귀" : "MPR/3D 열기"}
           >
             <LayoutGrid size={15} /> MPR/3D
           </button>
@@ -2300,14 +2312,11 @@ export default function WorkstationPage() {
           >
             <FileCode2 size={14} /> 태그
           </button>
-          <button
-            type="button"
-            disabled={!pane}
-            title="보기 초기화 (0)"
-            onClick={reset}
-          >
-            초기화
-          </button>
+          {volumeMode !== "fallback" && (
+            <button type="button" disabled={!pane} title="보기 초기화 (0)" onClick={reset}>
+              초기화
+            </button>
+          )}
           <span className="ribbon-sep" aria-hidden="true" />
           <button
             type="button"
@@ -2605,6 +2614,7 @@ export default function WorkstationPage() {
               <button className="full" onClick={() => setDialog("register")}>
                 원본 / 검사 등록
               </button>
+              {mode === "stack" && <>
               <button
                 className="full"
                 disabled={!pane}
@@ -2657,7 +2667,6 @@ export default function WorkstationPage() {
                       <input
                         type="number"
                         step="1"
-                        disabled={mode !== "stack"}
                         value={
                           frame.view.center ??
                           frame.context?.window_center ??
@@ -2683,7 +2692,6 @@ export default function WorkstationPage() {
                         type="number"
                         min="1"
                         step="1"
-                        disabled={mode !== "stack"}
                         value={
                           frame.view.width ?? frame.context?.window_width ?? 400
                         }
@@ -2705,7 +2713,7 @@ export default function WorkstationPage() {
                 )}
                 <div className="actions wrap">
                   <button
-                    disabled={!frame || mode !== "stack"}
+                    disabled={!frame}
                     onClick={() =>
                       frame &&
                       viewChange({
@@ -2717,7 +2725,7 @@ export default function WorkstationPage() {
                     <RotateCw size={14} /> 90°
                   </button>
                   <button
-                    disabled={!frame || mode !== "stack"}
+                    disabled={!frame}
                     onClick={() =>
                       frame &&
                       viewChange({ ...frame.view, flipH: !frame.view.flipH })
@@ -2726,7 +2734,7 @@ export default function WorkstationPage() {
                     좌우 반전
                   </button>
                   <button
-                    disabled={!frame || mode !== "stack"}
+                    disabled={!frame}
                     onClick={() =>
                       frame &&
                       viewChange({ ...frame.view, flipV: !frame.view.flipV })
@@ -2735,7 +2743,7 @@ export default function WorkstationPage() {
                     상하 반전
                   </button>
                   <button
-                    disabled={!frame || mode !== "stack"}
+                    disabled={!frame}
                     onClick={() =>
                       frame &&
                       viewChange({ ...frame.view, invert: !frame.view.invert })
@@ -2766,6 +2774,7 @@ export default function WorkstationPage() {
                   스냅샷 도구를 상단 리본에서 바로 사용할 수 있습니다.
                 </p>
               </details>
+              </>}
             </aside>
           )}
           <section
@@ -2777,7 +2786,7 @@ export default function WorkstationPage() {
               <div className="tool-guide-bar" role="status">
                 <span tabIndex={0}>
                   {volumeMode === "vtk"
-                    ? `MPR 단면 드래그: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"} | 3D 화면 드래그: 회전 | 휠: 확대 및 축소`
+                    ? `MPR 단면 드래그: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"} | 3D: 드래그 또는 방향키로 회전, 휠 또는 +/−로 확대 및 축소, Home으로 전체 맞춤`
                     : volumeMode === "fallback"
                       ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
                       : toolGuideText[tool]}
