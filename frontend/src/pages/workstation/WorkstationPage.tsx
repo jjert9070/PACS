@@ -46,7 +46,7 @@ import {
 } from "lucide-react";
 import { captureElementSnapshot } from "../../entities/measurement/snapshot";
 import { download } from "../../shared/lib/download";
-import { navigateFrames } from "../../features/viewer-2d/frameNavigation";
+import { navigateFrames, sameDicomSource } from "../../features/viewer-2d/frameNavigation";
 import {
   exportMeasurementsCsv,
   exportStructuredReportJson,
@@ -138,7 +138,9 @@ export default function WorkstationPage() {
     [active, setActive] = useState(0),
     [layout, setLayout] = useState("1x1"),
     [tool, setTool] = useState<Tool>("window"),
+    [mprTool, setMprTool] = useState<"window" | "zoom" | "pan">("window"),
     [mode, setMode] = useState("stack"),
+    [volumeReady, setVolumeReady] = useState<{ key: string; mode: "vtk" | "fallback" } | null>(null),
     [rightTab, setRightTab] = useState("report"),
     [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
@@ -257,6 +259,20 @@ export default function WorkstationPage() {
     frame = pane?.frames[pane.frame],
     dirty = panes.some(paneDirty),
     count = layout === "2x2" ? 4 : layout === "1x2" ? 2 : 1;
+  const volumeKey = mode === "volume" && pane
+    ? `${active}:${pane.generation}:${pane.source.hash}`
+    : null;
+  const volumeMode = volumeReady?.key === volumeKey ? volumeReady.mode : undefined;
+  const volumeVisible = Boolean(volumeMode);
+  const onVolumeReady = useCallback((readyMode: "vtk" | "fallback") => {
+    if (volumeKey) setVolumeReady({ key: volumeKey, mode: readyMode });
+  }, [volumeKey]);
+  useEffect(() => {
+    if (!volumeKey) setVolumeReady(null);
+  }, [volumeKey]);
+  const hasLinkSource = Boolean(pane && panes.some(
+    (item, index) => index !== active && index < count && item && sameDicomSource(item.source, pane.source),
+  ));
   const dental = useDental(
     api,
     session?.uid ?? null,
@@ -469,7 +485,7 @@ export default function WorkstationPage() {
             },
           };
         }
-        if (paneSync) {
+        if (paneSync && sameDicomSource(p.source, pane.source)) {
           const curF = p.frames[p.frame];
           if (!curF) return p;
           return {
@@ -546,6 +562,7 @@ export default function WorkstationPage() {
     setMode("stack");
     setCine(false);
     setLinked(false);
+    setPaneSync(false);
     setPrior(null);
     setProfile(null);
     setActive(0);
@@ -956,7 +973,7 @@ export default function WorkstationPage() {
     );
   }
   function removeAnnotation() {
-    if (!pane || !frame || !pane.selected) return;
+    if (!pane || !frame || !pane.selected || annotationsHidden) return;
     eraseById(pane.selected);
   }
   function toggleKeyImage() {
@@ -1383,7 +1400,7 @@ export default function WorkstationPage() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active, mode, tool, annotationsLocked]);
+  }, [frame, pane, active, mode, tool, annotationsLocked, annotationsHidden]);
   useEffect(() => {
     const closeMenus = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -1559,7 +1576,7 @@ export default function WorkstationPage() {
       },
       {
         label: "선택한 주석 삭제 (Delete)",
-        disabled: !pane?.selected || mode !== "stack",
+        disabled: !pane?.selected || mode !== "stack" || annotationsHidden,
         run: () => removeAnnotation(),
       },
       {
@@ -1991,17 +2008,19 @@ export default function WorkstationPage() {
           {primaryNavTools.map(([key, label, Icon]) => {
             const mprSupported =
               key === "window" || key === "zoom" || key === "pan";
+            const selected = (mode === "stack" ? tool : mprTool) === key;
             return (
               <button
                 type="button"
                 title={label}
                 aria-label={`${label} 도구`}
-                aria-pressed={tool === key}
-                className={tool === key ? "selected" : ""}
+                aria-pressed={selected}
+                className={selected ? "selected" : ""}
                 key={key}
-                disabled={!pane || (mode !== "stack" && !mprSupported)}
+                disabled={!pane || (mode !== "stack" && (!mprSupported || volumeMode === "fallback"))}
                 onClick={() => {
-                  setTool(key);
+                  if (mode === "stack") setTool(key);
+                  else if (mprSupported) setMprTool(key);
                   setOpenToolMenu("");
                 }}
               >
@@ -2131,16 +2150,18 @@ export default function WorkstationPage() {
               disabled={!pane}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "advanced"}
-              className={activeAdvancedItem ? "selected" : ""}
+              className={mode === "stack" && activeAdvancedItem ? "selected" : ""}
               onClick={() =>
                 setOpenToolMenu((cur) => (cur === "advanced" ? "" : "advanced"))
               }
             >
               <Sparkles size={15} />
               <span>
-                {activeAdvancedItem
-                  ? activeAdvancedItem[1].split(" (")[0]
-                  : "고급 PACS"}
+                {mode === "volume"
+                  ? "MPR 색상"
+                  : activeAdvancedItem
+                    ? activeAdvancedItem[1].split(" (")[0]
+                    : "고급 PACS"}
               </span>
               <ChevronDown size={13} />
             </button>
@@ -2148,60 +2169,67 @@ export default function WorkstationPage() {
               <div
                 className="flyout-panel"
                 role="menu"
-                aria-label="고급 PACS 도구 및 화면 제어"
+                aria-label={
+                  mode === "stack" ? "고급 PACS 도구 및 화면 제어" : "MPR 단면 색상"
+                }
               >
-                {advancedTools.map(([key, label, Icon]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="menuitem"
-                    className={tool === key ? "selected" : ""}
-                    onClick={() => {
-                      setTool(key);
-                      setOpenToolMenu("");
-                    }}
-                  >
-                    <Icon size={14} /> {label}
-                  </button>
-                ))}
-                <hr className="flyout-sep" />
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={paneSync}
-                  className={paneSync ? "selected" : ""}
-                  onClick={() => {
-                    setPaneSync((v) => !v);
-                    setOpenToolMenu("");
-                  }}
-                >
-                  멀티페인 동기화 링크 {paneSync ? "ON" : "OFF"}
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={annotationsHidden}
-                  className={annotationsHidden ? "selected" : ""}
-                  onClick={() => {
-                    setAnnotationsHidden((v) => !v);
-                    setOpenToolMenu("");
-                  }}
-                >
-                  주석 일괄 숨기기 (Shift+H) {annotationsHidden ? "ON" : "OFF"}
-                </button>
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={annotationsLocked}
-                  className={annotationsLocked ? "selected" : ""}
-                  onClick={() => {
-                    setAnnotationsLocked((v) => !v);
-                    setOpenToolMenu("");
-                  }}
-                >
-                  주석 잠금 {annotationsLocked ? "ON" : "OFF"}
-                </button>
-                <hr className="flyout-sep" />
+                {mode === "stack" && (
+                  <>
+                    {advancedTools.map(([key, label, Icon]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="menuitem"
+                        className={tool === key ? "selected" : ""}
+                        onClick={() => {
+                          setTool(key);
+                          setOpenToolMenu("");
+                        }}
+                      >
+                        <Icon size={14} /> {label}
+                      </button>
+                    ))}
+                    <hr className="flyout-sep" />
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      disabled={!hasLinkSource}
+                      aria-checked={paneSync && hasLinkSource}
+                      className={paneSync && hasLinkSource ? "selected" : ""}
+                      onClick={() => {
+                        setPaneSync((v) => !v);
+                        setOpenToolMenu("");
+                      }}
+                    >
+                      동일 원본 보기 동기화 {paneSync && hasLinkSource ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={annotationsHidden}
+                      className={annotationsHidden ? "selected" : ""}
+                      onClick={() => {
+                        setAnnotationsHidden((v) => !v);
+                        setOpenToolMenu("");
+                      }}
+                    >
+                      주석 일괄 숨기기 (Shift+H) {annotationsHidden ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={annotationsLocked}
+                      className={annotationsLocked ? "selected" : ""}
+                      onClick={() => {
+                        setAnnotationsLocked((v) => !v);
+                        setOpenToolMenu("");
+                      }}
+                    >
+                      주석 잠금 {annotationsLocked ? "ON" : "OFF"}
+                    </button>
+                    <hr className="flyout-sep" />
+                  </>
+                )}
                 {COLOR_LUT_PRESETS.map((lut) => (
                   <button
                     key={lut.id}
@@ -2722,7 +2750,7 @@ export default function WorkstationPage() {
                     disabled={
                       !panes[0] ||
                       !panes[1] ||
-                      panes[0]?.source.hash !== panes[1]?.source.hash
+                      !sameDicomSource(panes[0].source, panes[1].source)
                     }
                     aria-pressed={linked}
                     onClick={() => setLinked((n) => !n)}
@@ -2731,9 +2759,9 @@ export default function WorkstationPage() {
                   </button>
                 </div>
                 <p className="hint">
-                  멀티페인 링크는 확대, 이동, W/L과 색상 보기를 맞춥니다.
-                  프레임 이동은 동일 원본끼리만 연동합니다. 서로 다른 원본의
-                  물리 위치는 대응시키지 않습니다. ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서
+                  동일 원본끼리 보기 설정과 프레임 이동을 연결할 수 있습니다.
+                  서로 다른 검사나 시리즈는 창마다 프레임과 보기 설정을 조절합니다.
+                  ROI 통계와 처리 결과 저장은 검토 / 처리 탭에서
                   사용할 수 있습니다. 자유 회전, 각도기, 펜, 원/타원, 메모,
                   스냅샷 도구를 상단 리본에서 바로 사용할 수 있습니다.
                 </p>
@@ -2748,11 +2776,14 @@ export default function WorkstationPage() {
             {pane && (
               <div className="tool-guide-bar" role="status">
                 <span tabIndex={0}>
-                  {mode === "volume"
-                    ? "MPR/3D: 3D 화면 드래그 자유 회전 | 휠 확대 및 축소 | 상단 절단(Crop) 버튼으로 내부 단면 보기"
-                    : toolGuideText[tool]}
+                  {volumeMode === "vtk"
+                    ? `MPR 단면 드래그: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"} | 3D 화면 드래그: 회전 | 휠: 확대 및 축소`
+                    : volumeMode === "fallback"
+                      ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
+                      : toolGuideText[tool]}
                 </span>
-                {mode === "stack" && (
+                {volumeKey && !volumeVisible && <span>3D 볼륨 준비 중</span>}
+                {!volumeKey && (
                   <div className="guide-quick">
                     {pane.source.frameCount > 1 && (
                       <button
@@ -2775,21 +2806,21 @@ export default function WorkstationPage() {
                 )}
               </div>
             )}
-            {mode === "volume" && pane ? (
+            {volumeKey && pane && (
               <ErrorBoundary
                 title="3D / MPR 렌더링 안전 복구"
                 description="3D 볼륨 렌더링 중 메모리 또는 그래픽 오류가 발생했습니다. 2D 워크스테이션과 저장된 데이터는 안전하게 유지됩니다."
                 fallbackActionLabel="2D 뷰어로 복귀"
                 onFallbackAction={() => setMode("stack")}
-                resetKey={pane.source.hash}
+                resetKey={volumeKey}
               >
-                <Suspense fallback={<div className="empty">VTK.js 로드 중…</div>}>
+                <Suspense fallback={null}>
                   <VolumeView
-                    key={pane.source.hash}
+                    key={volumeKey}
                     source={pane.source}
-                    frames={pane.frames}
+                    frames={annotationsHidden ? undefined : pane.frames}
                     api={api}
-                    activeTool={tool}
+                    activeTool={mprTool}
                     windowLevel={{
                       center: frame?.view.center ?? null,
                       width: frame?.view.width ?? null,
@@ -2802,10 +2833,13 @@ export default function WorkstationPage() {
                     boxLabel={dental.boxLabel}
                     target={dental.target}
                     onPosition={dental.onPosition}
+                    pending={!volumeVisible}
+                    onReady={onVolumeReady}
                   />
                 </Suspense>
               </ErrorBoundary>
-            ) : (
+            )}
+            {!volumeVisible && (
               <div className={`viewport-grid layout-${layout}`}>
                 {Array.from({ length: count }, (_, index) => (
                   <div
@@ -2872,7 +2906,8 @@ export default function WorkstationPage() {
                           count > 1 &&
                           index !== active &&
                           pane &&
-                          panes[index]?.source.hash === pane.source.hash &&
+                          panes[index] &&
+                          sameDicomSource(panes[index]!.source, pane.source) &&
                           pane.source.frameCount > 1
                             ? pane.frame / (pane.source.frameCount - 1)
                             : null
@@ -3560,7 +3595,7 @@ export default function WorkstationPage() {
                     );
                   })()}
                   <div className="actions wrap">
-                    <button disabled={!pane?.selected} onClick={removeAnnotation}>
+                    <button disabled={!pane?.selected || annotationsHidden} onClick={removeAnnotation}>
                       선택한 주석 삭제
                     </button>
                     <button

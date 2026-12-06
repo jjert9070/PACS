@@ -745,12 +745,13 @@ it("edits contour vertices without deleting fixed-shape control points or locked
   let locked = false;
   let allHidden = false;
   let isActive = true;
+  let tool: React.ComponentProps<typeof Viewport>["tool"] = "select";
   const props = () => (
     <Viewport
       pane={pane}
       api={api}
       active={isActive}
-      tool="select"
+      tool={tool}
       overlays
       annotationsHidden={allHidden}
       annotationsLocked={locked}
@@ -1218,6 +1219,66 @@ it("edits contour vertices without deleting fixed-shape control points or locked
     expect(onToggleAnnotationsHidden).toHaveBeenCalledOnce();
     allHidden = false;
     rerender(props());
+    expect(container.querySelector('[data-overlay-id="ellipse"]')).not.toBeNull();
+
+    tool = "pen";
+    rerender(props());
+    const drag = (x: number, y: number, button = 0) => ({
+      button, clientX: x, clientY: y, pointerId: 7,
+    });
+    fireEvent.pointerDown(area, drag(30, 30));
+    fireEvent.pointerMove(area, drag(65, 60));
+    expect(container.querySelector(".canvas-overlay path")).not.toBeNull();
+    onDrawing.mockClear();
+
+    allHidden = true;
+    rerender(props());
+    expect(container.querySelector(".canvas-overlay path")).toBeNull();
+    fireEvent.pointerUp(area, drag(65, 60));
+    fireEvent.pointerDown(area, drag(35, 35));
+    fireEvent.pointerMove(area, drag(70, 65));
+    fireEvent.pointerUp(area, drag(70, 65));
+    expect(onDrawing).not.toHaveBeenCalled();
+
+    tool = "stamp";
+    rerender(props());
+    click(50, 50);
+    expect(onDrawing).not.toHaveBeenCalled();
+
+    tool = "pan";
+    rerender(props());
+    handler.mockClear();
+    fireEvent.pointerDown(area, drag(30, 30));
+    fireEvent.pointerMove(area, drag(65, 60));
+    fireEvent.pointerUp(area, drag(65, 60));
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ pan: [35, 30] }));
+
+    tool = "pen";
+    allHidden = false;
+    rerender(props());
+    expect(container.querySelector(".canvas-overlay path")).toBeNull();
+    fireEvent.pointerDown(area, drag(30, 30));
+    fireEvent.pointerMove(area, drag(65, 60));
+    fireEvent.pointerUp(area, drag(65, 60));
+    expect(onDrawing).toHaveBeenCalledWith(expect.objectContaining({ kind: "pen" }));
+
+    tool = "select";
+    frame.drawings = [{
+      id: "pen-transform",
+      kind: "pen",
+      points: [[20, 20], [80, 20]],
+      color: "#fff",
+      label: "QA pen",
+    }];
+    pane.selected = "pen-transform";
+    rerender(props());
+    fireEvent.click(within(container).getByRole("button", { name: "도형 오른쪽 15°" }));
+    expect(acceptUpdate().points).toEqual([[21, 12], [79, 28]]);
+    fireEvent.click(within(container).getByRole("button", { name: "도형 확대" }));
+    expect(acceptUpdate().points).toEqual([[18, 11], [82, 29]]);
+    locked = true;
+    rerender(props());
+    expect(within(container).queryByRole("button", { name: "도형 확대" })).toBeNull();
   } finally {
     window.removeEventListener("keydown", bubbledDelete);
     unmount();

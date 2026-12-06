@@ -971,21 +971,6 @@ tr:hover td {
   top: 50%;
   transform: translateY(-50%);
 }
-.orient-cube {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid #334155;
-  color: #e2e8f0;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  pointer-events: none;
-  z-index: 2;
-}
 .menu-item-wrap {
   position: relative;
   display: inline-flex;
@@ -2131,6 +2116,7 @@ dialog > header button {
 }
 
 .viewer-stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2194,6 +2180,12 @@ dialog > header button {
 /* AutoCAD / 3ds Max + Sectra IDS7 inspired Right-Click Quick Toolbox & Tool Cursors */
 .volume-view {
   position: relative;
+}
+
+.volume-view.volume-pending {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 
 .image-area[data-tool="select"] {
@@ -2920,6 +2912,34 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   gap: 5px;
 }
 
+.clip-controls-bar,
+.clip-axis,
+.clip-axis label,
+.clip-opacity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.clip-axis {
+  padding: 3px 6px;
+  border: 1px solid #334155;
+  border-radius: 5px;
+}
+
+.clip-axis input {
+  width: 54px;
+}
+
+.mpr-cell:not(:last-child) .vtk-host {
+  touch-action: none;
+}
+
+.mpr-pick-point {
+  cursor: crosshair;
+}
+
 .mpr-grid.mpr-solo {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
@@ -2946,7 +2966,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .mpr-cell:last-child .mpr-label {
-  max-width: calc(100% - 122px);
+  max-width: calc(100% - 20px);
 }
 
 .mpr-label.mpr-box-label {
@@ -3005,27 +3025,42 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .mpr-3d-controls {
   position: absolute;
-  top: 6px;
+  bottom: 6px;
+  left: 6px;
   right: 6px;
   z-index: 16;
-  display: inline-flex;
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  pointer-events: none;
 }
 
-.mpr-3d-controls button {
-  min-height: 22px;
-  padding: 2px 6px;
+.mpr-3d-controls button,
+.mpr-3d-controls select {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 3px 5px;
   font-size: 11px;
   border-radius: 5px;
   background: rgba(11, 18, 32, 0.85);
   border: 1px solid #334155;
   color: #e2e8f0;
+  pointer-events: auto;
 }
 
-.mpr-3d-controls button:hover {
+.mpr-3d-controls button:enabled:hover,
+.mpr-3d-controls button:focus-visible,
+.mpr-3d-controls button[aria-pressed="true"],
+.mpr-3d-controls select:focus-visible {
   background: #0369a1;
   border-color: #38bdf8;
   color: #ffffff;
+}
+
+.mpr-3d-controls button:disabled {
+  opacity: 0.65;
 }
 
 /* Unified typography across top menu bar, flyout menus, and right-panel tabs */

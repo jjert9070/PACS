@@ -121,6 +121,50 @@ def block_pixels(page, pane):
     return int((image[40:-60, 40:-40] > 100).sum())
 
 
+def exercise_viewer_tools(page):
+    axial = page.locator(".mpr-cell").nth(2)
+    canvas = axial.locator("canvas")
+    crosshair_line = axial.locator(".mpr-crosshair-v")
+    before = crosshair_line.evaluate("line => parseFloat(line.style.left)")
+    page.get_by_role("button", name="이동 도구", exact=True).click()
+    box = canvas.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 35, y + 15, steps=4)
+    page.mouse.up()
+    page.wait_for_function(
+        "x => Math.abs(parseFloat(document.querySelectorAll('.mpr-crosshair-v')[2].style.left) - x) < 2",
+        arg=before + 35,
+    )
+
+    page.get_by_role("button", name="MPR 관심점 선택").click()
+    x = crosshair_line.evaluate("line => parseFloat(line.style.left)")
+    y = axial.locator(".mpr-crosshair-h").evaluate("line => parseFloat(line.style.top)")
+    canvas.click(position={"x": x + 12, "y": y})
+    expect(page.get_by_role("button", name="MPR 관심점 선택")).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("button", name="관심점 중심").click()
+    expect(page.get_by_role("button", name="관심점 중심")).to_have_attribute("aria-pressed", "true")
+    direction = page.get_by_label("3D 해부학 방향")
+    for option in range(6):
+        direction.select_option(str(option))
+    page.get_by_role("button", name="전체 맞춤").click()
+    expect(page.get_by_role("button", name="관심점 중심")).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("button", name="3D 시점 초기화").click()
+
+    page.get_by_role("button", name="3D 절단 OFF").click()
+    lower = page.get_by_label("3D 절단 X축 시작")
+    lower.fill("0.1")
+    page.get_by_label("3D 절단 X축 끝").fill("0.8")
+    page.get_by_label("3D 절단 X축 이동").fill("0.25")
+    expect(lower).to_have_value("0.25")
+    page.get_by_role("button", name="절단 범위 초기화").click()
+    expect(lower).to_have_value("0")
+    page.get_by_label("3D 불투명도").fill("40")
+    expect(page.get_by_label("3D 불투명도")).to_have_value("40")
+    print("MPR pan and point pick, 3D camera, crop and opacity smoke passed.")
+
+
 def main():
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     with TemporaryDirectory() as root, ComparisonFixture(root) as fixture, sync_playwright() as playwright:
@@ -165,6 +209,7 @@ def main():
             assert grown > 1.2, "The zoom did not change the image"
             page.set_viewport_size({"width": 1180, "height": 820})
             expect_crosshair(page, "window resized")
+            exercise_viewer_tools(page)
         browser.close()
     assert seen == [("A", "S"), ("R", "S"), ("R", "A")], "An MPR pane is mirrored against its letters"
     assert all(abs(t - 30) < 2 for t in turned), "The panes do not turn the same way"

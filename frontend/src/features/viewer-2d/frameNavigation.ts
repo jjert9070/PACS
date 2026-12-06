@@ -1,4 +1,13 @@
-import type { FrameDraft, Pane } from "../../entities";
+import type { DicomSource, FrameDraft, Pane } from "../../entities";
+
+export function sameDicomSource(first: DicomSource, second: DicomSource): boolean {
+  return first.hash === second.hash &&
+    first.study.issuer === second.study.issuer &&
+    first.study.patient_id === second.study.patient_id &&
+    first.study.study_id === second.study.study_id &&
+    first.series.series_id === second.series.series_id &&
+    first.instance.sop_uid === second.instance.sop_uid;
+}
 
 /** Navigate a stack without treating unrelated source indexes as registered positions. */
 export function navigateFrames(
@@ -20,7 +29,7 @@ export function navigateFrames(
   return panes.map((pane, i) => {
     if (
       !pane ||
-      (i !== index && (!linked || pane.source.hash !== current.source.hash))
+      (i !== index && (!linked || !sameDicomSource(pane.source, current.source)))
     )
       return pane;
     const next =
