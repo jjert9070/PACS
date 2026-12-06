@@ -8,6 +8,7 @@ import {
   mprScreenOffset,
   mprViewUp,
   type MprCross,
+  cutVolumeScalars,
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
@@ -27,7 +28,6 @@ import {
   captureElementSnapshot,
   COLOR_LUT_PRESETS,
   computeThickSlabImage,
-  pointInPolygon2D,
   type SlabMode,
 } from "../../entities/measurement";
 import type {
@@ -110,8 +110,8 @@ export function VolumeView({
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
     volumeControls = useRef<{ mapper: any; planes: any[]; opacity: any } | null>(null),
-    vtkImageRef = useRef<any>(null),
     originalScalarsRef = useRef<Float32Array | null>(null),
+    cutScalarsRef = useRef<Float32Array | null>(null),
     slabApplied = useRef(false),
     scissorsPointsRef = useRef<Point[] | null>(null),
     mprDragRef = useRef<{
@@ -229,6 +229,8 @@ export function VolumeView({
     let cancelled = false;
     const controller = new AbortController();
     originalScalarsRef.current = null;
+    cutScalarsRef.current = null;
+    setScissorsCutCount(0);
     setBundle(null);
     setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
@@ -339,25 +341,29 @@ export function VolumeView({
         if (disposed || contextLost) return;
         const decoded = originalScalarsRef.current;
         if (!decoded) return;
-        const p = bundle.vtk_image_data,
-          image = Image.newInstance();
-        image.setDimensions(...p.dimensions);
-        image.setSpacing(...p.spacing);
-        image.setOrigin(...p.origin);
-        image.setDirection(...p.direction);
-        slabApplied.current = false;
-        vtkImageRef.current = image;
-        image.getPointData().setScalars(
-          ArrayType.newInstance({
+        const p = bundle.vtk_image_data;
+        const makeImage = (values: Float32Array) => {
+          const image = Image.newInstance();
+          image.setDimensions(...p.dimensions);
+          image.setSpacing(...p.spacing);
+          image.setOrigin(...p.origin);
+          image.setDirection(...p.direction);
+          const scalars = ArrayType.newInstance({
             name: "B verified scalars",
-            values: new Float32Array(decoded),
+            values,
             numberOfComponents: 1,
-          }),
-        );
-        cleanups.push(() => {
-          vtkImageRef.current = null;
-          image.delete();
-        });
+          });
+          image.getPointData().setScalars(scalars);
+          cleanups.push(() => {
+            image.delete();
+            scalars.delete();
+          });
+          return image;
+        };
+        // The three images share read-only scalars until a view replaces its own data.
+        const image = makeImage(decoded);
+        const axialImage = makeImage(decoded);
+        slabApplied.current = false;
         for (let i = 0; i < 4; i++) {
           const element = hosts.current[i];
           if (!element) continue;
@@ -367,7 +373,7 @@ export function VolumeView({
           if (i < 3) {
             rw.getInteractor().unbindEvents();
             const mapper = ImageMapper.newInstance();
-            mapper.setInputData(image);
+            mapper.setInputData(i === 2 ? axialImage : image);
             mapper.setSlicingMode(i + 3);
             const bounds = volumeBounds(p);
             mapper.setSlice((bounds[i][0] + bounds[i][1]) / 2);
@@ -430,7 +436,7 @@ export function VolumeView({
             });
           } else {
             const mapper = VolumeMapper.newInstance();
-            mapper.setInputData(image);
+            mapper.setInputData(makeImage(cutScalarsRef.current ?? decoded));
             mapper.setSampleDistance(Math.min(...p.spacing) / 2);
             const planes = AXES.flatMap((axis) => [1, -1].map((sign) => {
               const plane = Plane.newInstance();
@@ -705,39 +711,35 @@ export function VolumeView({
   ]);
   const bounds = bundle ? volumeBounds(bundle.vtk_image_data) : null;
   useEffect(() => {
-    const img = vtkImageRef.current;
+    const axial = views.current[2];
+    const img = axial?.mapper.getInputData();
     const orig = originalScalarsRef.current;
     if (!img || !orig || !bundle) return;
     const p = bundle.vtk_image_data;
     const scalars = img.getPointData()?.getScalars();
     if (!scalars) return;
     if (slabMode === "single" || slabThickness <= 1) {
-      if (slabApplied.current && scissorsCutCount === 0) {
-        scalars.setData(new Float32Array(orig), 1);
+      if (slabApplied.current) {
+        scalars.setData(orig, 1);
         img.modified();
-        for (let i = 0; i < 3; i++) views.current[i]?.rw?.getRenderWindow().render();
+        axial.rw.getRenderWindow().render();
       }
       slabApplied.current = false;
       return;
     }
-    const curBounds = volumeBounds(p);
-    const zRatio =
-      (indices[2] - curBounds[2][0]) /
-      Math.max(1e-6, curBounds[2][1] - curBounds[2][0]);
-    const zIdx = Math.round(zRatio * (p.dimensions[2] - 1));
     const projected = computeThickSlabImage(
       orig,
       p.dimensions,
-      2,
-      zIdx,
+      axial.mapper.getClosestIJKAxis().ijkMode,
+      Math.round(axial.mapper.getSliceAtPosition(indices[2])),
       slabThickness,
       slabMode,
     );
     scalars.setData(projected, 1);
     slabApplied.current = true;
     img.modified();
-    for (let i = 0; i < 3; i++) views.current[i]?.rw?.getRenderWindow().render();
-  }, [slabMode, slabThickness, indices[2], bundle, scissorsCutCount, sceneNonce]);
+    axial.rw.getRenderWindow().render();
+  }, [slabMode, slabThickness, indices[2], bundle, sceneNonce]);
   useEffect(() => {
     if (!bundle) return;
     const p = bundle.vtk_image_data;
@@ -757,7 +759,7 @@ export function VolumeView({
         v.rw.getRenderWindow().render();
       }
     }
-  }, [windowLevel?.center, windowLevel?.width, bundle]);
+  }, [windowLevel?.center, windowLevel?.width, bundle, sceneNonce]);
   const resetClipPlanes = () => {
     setCrop(FULL_CROP);
   };
@@ -884,61 +886,42 @@ export function VolumeView({
     };
   }, [indices, sceneNonce, bundle, fallback]);
   const apply3DScissorsLasso = (lassoPx: Point[], boxW: number, boxH: number) => {
-    const img = vtkImageRef.current;
+    const img = volumeControls.current?.mapper.getInputData();
     const v3 = views.current[3];
-    if (!img || !v3?.renderer || !v3?.rw || !bundle || lassoPx.length < 3) return;
+    const orig = originalScalarsRef.current;
+    if (
+      !img || !v3?.renderer || !v3?.rw || !bundle || !orig ||
+      lassoPx.length < 3 || boxW <= 0 || boxH <= 0
+    ) return;
     const p = bundle.vtk_image_data;
     const scalarsObj = img.getPointData()?.getScalars();
-    const data: Float32Array | undefined = scalarsObj?.getData();
-    if (!data) return;
-    const [nx, ny, nz] = p.dimensions;
-    const [sx, sy, sz] = p.spacing;
-    const [ox, oy, oz] = p.origin;
-    const renderer = v3.renderer;
-    const bgVal = p.data_range[0];
-    const lassoNorm: Point[] = lassoPx.map(([x, y]) => [
-      x / Math.max(1, boxW),
-      1 - y / Math.max(1, boxH),
-    ]);
-    let cutVoxels = 0;
-    const strideZ = nx * ny;
-    for (let iz = 0; iz < nz; iz++) {
-      const wz = oz + iz * sz;
-      const zOff = iz * strideZ;
-      for (let iy = 0; iy < ny; iy++) {
-        const wy = oy + iy * sy;
-        const rowOff = zOff + iy * nx;
-        for (let ix = 0; ix < nx; ix++) {
-          const idx = rowOff + ix;
-          if (data[idx] <= bgVal) continue;
-          const wx = ox + ix * sx;
-          const nd = renderer.worldToNormalizedDisplay(wx, wy, wz, 1);
-          if (nd) {
-            const inside = pointInPolygon2D([nd[0], nd[1]], lassoNorm);
-            if (scissorsCutInside ? inside : !inside) {
-              data[idx] = bgVal;
-              cutVoxels++;
-            }
-          }
-        }
-      }
-    }
-    if (cutVoxels > 0) {
-      scalarsObj.modified();
+    if (!scalarsObj) return;
+    const data = cutVolumeScalars(
+      p,
+      orig,
+      cutScalarsRef.current,
+      lassoPx.map(([x, y]) => [x / boxW, 1 - y / boxH]),
+      scissorsCutInside,
+      (world) => v3.renderer.worldToNormalizedDisplay(...world, boxW / boxH),
+    );
+    if (data) {
+      scalarsObj.setData(data, 1);
+      cutScalarsRef.current = data;
       img.modified();
       v3.rw.getRenderWindow().render();
       setScissorsCutCount((c) => c + 1);
     }
   };
   const reset3DScissors = () => {
-    const img = vtkImageRef.current;
+    const img = volumeControls.current?.mapper.getInputData();
     const orig = originalScalarsRef.current;
     if (!img || !orig) return;
     const scalarsObj = img.getPointData()?.getScalars();
     if (!scalarsObj) return;
-    scalarsObj.setData(new Float32Array(orig), 1);
+    cutScalarsRef.current = null;
+    scalarsObj.setData(orig, 1);
     img.modified();
-    for (let i = 0; i < 4; i++) views.current[i]?.rw?.getRenderWindow().render();
+    views.current[3]?.rw.getRenderWindow().render();
     setScissorsCutCount(0);
   };
   const showVtkTools = Boolean(bundle && !loading && !fallback);
@@ -1148,10 +1131,10 @@ export function VolumeView({
           value={slabMode}
           onChange={(e) => setSlabMode(e.target.value as SlabMode)}
         >
-          <option value="single">Slab: 단일</option>
-          <option value="mip">Slab: MIP</option>
-          <option value="minip">Slab: MinIP</option>
-          <option value="aip">Slab: AIP</option>
+          <option value="single">Axial Slab: 단일</option>
+          <option value="mip">Axial Slab: MIP</option>
+          <option value="minip">Axial Slab: MinIP</option>
+          <option value="aip">Axial Slab: AIP</option>
         </select>}
         {showVtkTools && slabMode !== "single" && (
           <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -1817,6 +1800,7 @@ export function VolumeView({
                 type="button"
                 role="menuitem"
                 onClick={() => {
+                  if (showCrop) resetClipPlanes();
                   setShowCrop((v) => !v);
                   setContextMenu(null);
                 }}

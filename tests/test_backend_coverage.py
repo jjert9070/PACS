@@ -441,11 +441,16 @@ class VtkHandoffBranchTests(unittest.TestCase):
 
         # Repeated page token & max_slices exceeded
         fake_inst = unittest.mock.MagicMock()
-        with patch("dicom_instance_store.list_series_instances", return_value=([fake_inst], "same-tok")):
-            with self.assertRaises(ValueError):
+        with patch("patient_study_store.get_study", return_value=dummy_selected):
+            with (
+                patch("dicom_instance_store.list_series_instances", return_value=([fake_inst], "same-tok")),
+                self.assertRaisesRegex(ValueError, "페이지"),
+            ):
                 load_series_volume("p", session, root, dummy_selected, "ser", max_slices=5)
-        with patch("dicom_instance_store.list_series_instances", return_value=([fake_inst, fake_inst, fake_inst], "")):
-            with self.assertRaises(ValueError):
+            with (
+                patch("dicom_instance_store.list_series_instances", return_value=([fake_inst] * 3, "")),
+                self.assertRaisesRegex(ValueError, "슬라이스"),
+            ):
                 load_series_volume("p", session, root, dummy_selected, "ser", max_slices=2)
 
         # Single multi-frame DICOM through C storage -> load_series_vtk_bundle sets z_spacing_verified=False

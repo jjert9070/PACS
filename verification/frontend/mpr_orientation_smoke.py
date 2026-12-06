@@ -178,6 +178,59 @@ def exercise_viewer_tools(page):
     expect(page.get_by_label("3D 불투명도")).to_have_value("40")
     print("MPR pan and point pick, 3D keyboard camera, crop and opacity smoke passed.")
 
+    def volume_luminance():
+        with Image.open(BytesIO(volume_canvas.screenshot())) as rendered:
+            pixels = np.asarray(rendered.convert("L"))
+            height, width = pixels.shape
+            return float(pixels[height // 4 : 3 * height // 4, width // 4 : 3 * width // 4].mean())
+
+    page.get_by_role("button", name="3D 절단 ON").click()
+    page.get_by_label("3D 불투명도").fill("100")
+    preset = page.get_by_label("3D 렌더링 프리셋")
+    preset.select_option("default")
+    expect(volume.get_by_text("3D Volume (Full)", exact=True)).to_be_visible()
+    slab = page.get_by_label("Thick-Slab MPR 투영 방식")
+    slab.select_option("mip")
+    page.get_by_role("button", name="3D 가위 OFF").click()
+    page.get_by_role("button", name="3D 시점 초기화").click()
+    axial_before_cut = canvas.screenshot()
+    original = volume_luminance()
+    overlay = page.get_by_label("3D 볼륨 가위 자유곡선 영역")
+    rect = overlay.bounding_box()
+    x, y, width, height = (rect[key] for key in ("x", "y", "width", "height"))
+    page.mouse.move(x + 5, y + 5)
+    page.mouse.down()
+    for px, py in ((width - 5, 5), (width - 5, height - 5), (5, height - 5), (5, 5)):
+        page.mouse.move(x + px, y + py, steps=5)
+    page.mouse.up()
+    restore = page.get_by_role("button", name="가위 복원")
+    expect(restore).to_be_visible()
+    assert canvas.screenshot() == axial_before_cut, "3D cut changed the Axial Slab image"
+
+    cut = volume_luminance()
+    assert cut < original, f"3D scissors did not clear voxels ({original} to {cut})"
+    tolerance = (original - cut) * 0.1
+    slab.select_option("aip")
+    volume.focus()
+    page.keyboard.press("Home")
+    after_slab = volume_luminance()
+    assert abs(after_slab - cut) <= tolerance, (
+        f"Changing the slab altered 3D voxels ({cut} to {after_slab})"
+    )
+    preset.select_option("ct_soft")
+    expect(volume.get_by_text("3D Volume (CT-Soft)", exact=True)).to_be_visible()
+    preset.select_option("default")
+    expect(volume.get_by_text("3D Volume (Full)", exact=True)).to_be_visible()
+    page.get_by_role("button", name="3D 시점 초기화").click()
+    after_preset = volume_luminance()
+    assert abs(after_preset - cut) <= tolerance, (
+        f"Changing the preset altered 3D voxels ({cut} to {after_preset}, original {original})"
+    )
+    restore.click()
+    restored = volume_luminance()
+    assert abs(restored - original) <= tolerance, f"Restoring scissors produced {restored}, expected {original}"
+    print("3D scissors are independent of Axial Slab and survive a 3D preset change.")
+
 
 def main():
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"

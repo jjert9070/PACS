@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         "/api": {
-          target: env.PACS_API_PROXY_TARGET || "http://s.jedutools.io:20203",
+          target: env.PACS_API_PROXY_TARGET || "http://127.0.0.1:8000",
           changeOrigin: true,
         },
       },

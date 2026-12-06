@@ -10,7 +10,7 @@ Node.js 24 LTS와 npm을 사용합니다. 저장소 루트의 Git 제외 `.env`�
 ```dotenv
 PACS_FIREBASE_PROJECT_ID=pacs-3f4f6
 PACS_FIREBASE_API_KEY=팀에서_제공한_값
-PACS_API_PROXY_TARGET=http://s.jedutools.io:20203
+PACS_API_PROXY_TARGET=http://127.0.0.1:8000
 ```
 
 ```sh
@@ -24,7 +24,7 @@ npm audit
 
 개발 주소는 `http://127.0.0.1:5173`입니다. 개발/preview 프록시만 `PACS_API_PROXY_TARGET`을 사용합니다. 배포 빌드는 `/api/v1` 동일 출처 API를 필요로 합니다. 로그인 계정은 해당 Firebase 프로젝트의 이메일/비밀번호 계정이어야 합니다. 브라우저의 Google 로그인 상태는 Firebase ID token을 대신하지 않습니다.
 
-`deploy/nginx.example.conf`는 별도 포트에 정적 빌드와 API를 함께 제공하는 검토용 예시입니다. 현재 JCloud 설정에 자동 적용하지 않습니다. API 토큰과 로그인 비밀번호는 메모리에만 보관합니다. 401은 토큰과 영상 작업 공간을 즉시 비우고, 보고서·주석 초안은 계정/프로젝트/환자/검사/시리즈/원본 해시/프레임별로 기기에 보존합니다. 명시적 로그아웃은 해당 계정의 기기 초안도 지웁니다.
+`deploy/nginx.example.conf`는 HTTPS에서 정적 빌드와 API를 함께 제공하는 예시입니다. 운영 DNS와 일치하는 호스트명, 발급받은 인증서, 외부 TLS 포트를 설정한 뒤 `nginx -t`로 검증합니다. API 토큰과 로그인 비밀번호는 메모리에만 보관합니다. 401은 토큰과 영상 작업 공간을 즉시 비우고, 보고서·주석 초안은 계정/프로젝트/환자/검사/시리즈/원본 해시/프레임별로 기기에 보존합니다. 명시적 로그아웃은 해당 계정의 기기 초안도 지웁니다.
 
 ## 연결한 흐름
 

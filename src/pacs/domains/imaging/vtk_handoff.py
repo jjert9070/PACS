@@ -458,12 +458,17 @@ def load_series_volume_with_meta(
 ) -> tuple[Volume, int, dict]:
     """Reopen every page of an owner-verified DICOM series and build a validated mpr_volume.Volume with Z-spacing metadata."""
     from src.pacs.domains.dicom.dicom_input import read_dicom, storage_metadata, storage_metadata_multiframe
-    from src.pacs.domains.dicom.dicom_instance_store import list_series_instances, open_dicom_original
+    from src.pacs.domains.dicom.dicom_instance_store import (
+        DicomInstanceConflict, list_series_instances, read_registered_dicom_original,
+    )
     from src.pacs.domains.imaging.mpr_volume import build_volume
+    from src.pacs.domains.study.patient_study_store import get_study
+    from src.pacs.shared.patient_study_identity import validate_study_patient
 
     if type(max_slices) is not int or not 2 <= max_slices <= MAX_SERIES_SLICES:
         raise ValueError(f"max_slices는 2 이상 {MAX_SERIES_SLICES} 이하의 정수여야 합니다.")
 
+    validate_study_patient(get_study(project_id, session, selected.study_id), selected)
     instances = []
     token = ""
     seen_tokens: set[str] = set()
@@ -479,17 +484,16 @@ def load_series_volume_with_meta(
         seen_tokens.add(next_token)
         token = next_token
 
+    if any(
+        (item.metadata.patient, item.metadata.study_uid, item.metadata.series_uid)
+        != (selected.patient, selected.study_id, series_uid)
+        for item in instances
+    ):
+        raise DicomInstanceConflict("선택한 환자와 검사, 시리즈가 원본과 일치하지 않습니다.")
+
     if len(instances) == 1 and getattr(instances[0].metadata, "frame_count", 1) >= 2:
         inst = instances[0]
-        raw = open_dicom_original(
-            project_id,
-            session,
-            root,
-            selected,
-            series_uid,
-            inst.metadata.sop_uid,
-            storage_metadata_multiframe,
-        )
+        raw = read_registered_dicom_original(root, session, inst, storage_metadata_multiframe)
         slices, z_meta = _expand_multiframe_slices(
             inst.metadata.sop_uid + ".dcm",
             raw,
@@ -499,9 +503,7 @@ def load_series_volume_with_meta(
         return build_volume(slices), len(slices), z_meta
 
     def _load_one(inst):
-        raw = open_dicom_original(
-            project_id, session, root, selected, series_uid, inst.metadata.sop_uid, storage_metadata,
-        )
+        raw = read_registered_dicom_original(root, session, inst, storage_metadata)
         return read_dicom(inst.metadata.sop_uid + ".dcm", raw)
 
     workers = min(12, max(1, len(instances)))
