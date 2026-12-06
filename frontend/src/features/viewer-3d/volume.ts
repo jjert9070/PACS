@@ -1,4 +1,5 @@
-import type { FrameDraft, VtkImagePayload } from "../../entities";
+import type { FrameDraft, Point, VtkImagePayload } from "../../entities";
+import { pointInPolygon2D } from "../../entities/measurement";
 import type { Vec3 } from "../../shared/lib/geometry3d";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
@@ -265,15 +266,46 @@ export function vtkIndexToWorld(
   i: number,
   j: number,
   k: number,
+  world: Vec3 = [0, 0, 0],
 ): [number, number, number] {
   const [ox, oy, oz] = data.origin;
   const [sx, sy, sz] = data.spacing;
   const d = data.direction;
-  return [
-    ox + d[0] * i * sx + d[3] * j * sy + d[6] * k * sz,
-    oy + d[1] * i * sx + d[4] * j * sy + d[7] * k * sz,
-    oz + d[2] * i * sx + d[5] * j * sy + d[8] * k * sz,
-  ];
+  world[0] = ox + d[0] * i * sx + d[3] * j * sy + d[6] * k * sz;
+  world[1] = oy + d[1] * i * sx + d[4] * j * sy + d[7] * k * sz;
+  world[2] = oz + d[2] * i * sx + d[5] * j * sy + d[8] * k * sz;
+  return world;
+}
+
+export function cutVolumeScalars(
+  payload: VtkImagePayload,
+  original: Float32Array,
+  edited: Float32Array | null,
+  polygon: Point[],
+  cutInside: boolean,
+  project: (world: Vec3) => ArrayLike<number>,
+): Float32Array | null {
+  const [nx, ny, nz] = payload.dimensions;
+  const background = payload.data_range[0];
+  const world: Vec3 = [0, 0, 0];
+  let values = edited ?? original;
+  let changed = false;
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const index = i + nx * (j + ny * k);
+        if (values[index] <= background) continue;
+        const screen = project(vtkIndexToWorld(payload, i, j, k, world));
+        if (!Number.isFinite(screen[0]) || !Number.isFinite(screen[1])) continue;
+        if (pointInPolygon2D([screen[0], screen[1]], polygon) !== cutInside) continue;
+        // Copy-on-write keeps the original scalars available to MPR and to Undo.
+        if (values === original) values = new Float32Array(original);
+        values[index] = background;
+        changed = true;
+      }
+    }
+  }
+  return changed ? values : null;
 }
 
 export type Projected3DOverlays = {

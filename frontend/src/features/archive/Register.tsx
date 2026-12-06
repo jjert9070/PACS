@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import dicomParser from "dicom-parser";
 import { ApiClient, assertUpload, seriesPath } from "../../shared/api";
 import { Dialog } from "../../shared/ui";
@@ -20,16 +20,22 @@ export function Register({
       series_id: "",
     }),
     [files, setFiles] = useState<File[]>([]),
+    [uploadedCount, setUploadedCount] = useState(0),
+    [checkingFile, setCheckingFile] = useState(false),
     [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [complete, setComplete] = useState(false);
+  const selection = useRef(0);
   async function choose(nextList: FileList | null) {
+    const version = ++selection.current;
     setMessage("");
     setComplete(false);
     setFiles([]);
+    setUploadedCount(0);
     setRejectedFile(false);
     const picked = nextList ? Array.from(nextList) : [];
+    setCheckingFile(picked.length > 0);
     if (picked.length === 0) return;
     try {
       for (const f of picked) assertUpload(f);
@@ -37,6 +43,7 @@ export function Register({
         new Uint8Array(await picked[0].arrayBuffer()),
         { untilTag: "x7fe00010" },
       );
+      if (version !== selection.current) return;
       const value = (tag: string) => ds.string(tag)?.trim() || "";
       setForm({
         issuer: value("x00100021"),
@@ -49,6 +56,7 @@ export function Register({
         setMessage(`${picked.length}개 DICOM 파일이 선택되었습니다.`);
       }
     } catch (error) {
+      if (version !== selection.current) return;
       setRejectedFile(true);
       const raw =
         error instanceof Error
@@ -61,6 +69,8 @@ export function Register({
           ? raw
           : "올바른 DICOM (.dcm) 파일이 아닙니다. 파일 형식을 확인하세요.",
       );
+    } finally {
+      if (version === selection.current) setCheckingFile(false);
     }
   }
   return (
@@ -68,20 +78,23 @@ export function Register({
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy || checkingFile || rejectedFile) return;
           setBusy(true);
           setMessage("");
           setComplete(false);
           try {
-            await api.post("/patients", {
-              issuer: form.issuer,
-              patient_id: form.patient_id,
-            });
-            await api.post("/studies", {
-              issuer: form.issuer,
-              patient_id: form.patient_id,
-              study_id: form.study_id,
-            });
-            for (let i = 0; i < files.length; i++) {
+            if (uploadedCount === 0) {
+              await api.post("/patients", {
+                issuer: form.issuer,
+                patient_id: form.patient_id,
+              });
+              await api.post("/studies", {
+                issuer: form.issuer,
+                patient_id: form.patient_id,
+                study_id: form.study_id,
+              });
+            }
+            for (let i = uploadedCount; i < files.length; i++) {
               const currentFile = files[i];
               if (files.length > 1) {
                 setMessage(
@@ -103,6 +116,7 @@ export function Register({
                 );
                 return;
               }
+              setUploadedCount(i + 1);
             }
             setComplete(true);
             setMessage(
@@ -144,11 +158,12 @@ export function Register({
             {label}
             <input
               required={key !== "series_id" || files.length > 0}
-              disabled={busy}
+              disabled={busy || checkingFile}
               maxLength={128}
               value={form[key as keyof typeof form]}
               onChange={(e) => {
                 setComplete(false);
+                setUploadedCount(0);
                 setForm({ ...form, [key]: e.target.value });
               }}
             />
@@ -158,8 +173,14 @@ export function Register({
           기존 검사와 다른 환자를 연결하면 서버가 거절합니다. 동일 이름으로
           환자를 합치지 않습니다.
         </p>
-        <button className="primary" disabled={busy || rejectedFile}>
-          {busy ? "등록 중…" : "검사 및 선택한 원본 등록"}
+        <button className="primary" disabled={busy || checkingFile || rejectedFile}>
+          {busy
+            ? "등록 중…"
+            : checkingFile
+              ? "DICOM 헤더 확인 중…"
+              : uploadedCount > 0 && uploadedCount < files.length
+                ? "실패한 파일부터 이어서 등록"
+                : "검사 및 선택한 원본 등록"}
         </button>
         {message && (
           <p role="status" className={complete ? "good" : "warning"}>

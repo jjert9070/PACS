@@ -207,10 +207,17 @@ def open_dicom_original_with_instance(
     validate_study_patient(get_study(project_id, session, m.study_uid), selected)
     if get_series(project_id, session, m.series_uid).study_id != m.study_uid:
         raise DicomInstanceConflict("시리즈가 선택한 검사에 속하지 않습니다.")
+    return instance, read_registered_dicom_original(root, session, instance, decoder)
+
+
+def read_registered_dicom_original(
+    root: Path, session: Session, instance: DicomInstance, decoder: Decoder,
+) -> bytes:
+    """Verify a registered record already looked up within the caller's authorized series."""
     data = read_dicom_original(root, session.uid, instance.original_key)
-    if _inspect(data, decoder) != m:
+    if _inspect(data, decoder) != instance.metadata:
         raise DicomInstanceConflict("원본 해석 결과가 저장된 정보와 다릅니다.")
-    return instance, data
+    return data
 
 
 def open_dicom_original(

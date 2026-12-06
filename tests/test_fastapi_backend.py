@@ -490,7 +490,13 @@ class FastApiBackendTests(unittest.TestCase):
             )
             return [{"document": d} for d in docs]
 
-        with patch("storage_query.request_json", side_effect=fake_query):
+        with (
+            patch("storage_query.request_json", side_effect=fake_query),
+            patch(
+                "src.pacs.domains.dicom.dicom_instance_store.get_dicom_instance",
+                side_effect=AssertionError("volume loading must reuse the verified series listing"),
+            ),
+        ):
             r_vtk = self.client.post(
                 f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/vtk-bundle",
                 headers=self.auth,
@@ -515,6 +521,12 @@ class FastApiBackendTests(unittest.TestCase):
             )
             self.assertEqual(r_fb.status_code, 200)
             self.assertEqual(r_fb.json()["schema"], "pacs_vtk_fallback_slice_v1")
+            wrong_patient = self.client.post(
+                f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/mpr-fallback",
+                headers=self.auth,
+                json={"issuer": first.patient_issuer, "patient_id": "unrelated-synthetic-patient"},
+            )
+            self.assertEqual(wrong_patient.status_code, 409)
 
     def test_dicomweb_orthanc_bridge_qido_wado_stow_and_import(self):
         import json

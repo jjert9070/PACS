@@ -4,6 +4,7 @@ import {
   mprCross,
   mprScreenOffset,
   mprViewUp,
+  cutVolumeScalars,
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
@@ -33,6 +34,23 @@ function payload(): VtkImagePayload {
 }
 it("decodes little endian data without transposing the x-fastest B handoff", () => {
   expect([...decodeVolume(payload())]).toEqual(values);
+});
+
+it("cuts the voxel displayed inside a rotated lasso and preserves the MPR source", () => {
+  const rotated = {
+    ...payload(),
+    origin: [10, 20, 30],
+    spacing: [1, 1, 1],
+    direction: [0, 1, 0, -1, 0, 0, 0, 0, 1],
+  } satisfies VtkImagePayload;
+  const source = Float32Array.from(values);
+  const result = cutVolumeScalars(
+    rotated, source, null,
+    [[9.5, 20.5], [10.5, 20.5], [10.5, 21.5], [9.5, 21.5]],
+    true, ([x, y]) => [x, y],
+  );
+  expect(result && [...result]).toEqual([-1024, -1024, 0, 1, 256, -1024, 2048, 7]);
+  expect([...source]).toEqual(values);
 });
 it("rejects truncated, nonfinite, incompatible geometry and overlarge payloads before allocation", () => {
   const source = payload();
