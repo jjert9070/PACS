@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { navigateFrames } from "../features/viewer-2d/frameNavigation";
+import { navigateFrames, sameDicomSource } from "../features/viewer-2d/frameNavigation";
 import { frameFor, makeRef, newFrame } from "../entities/report";
 import type { DicomSource, Pane } from "../entities";
 
@@ -33,6 +33,15 @@ function pane(hash: string): Pane {
   };
 }
 const restore = (p: Pane, n: number) => frameFor(p, n, "owner", "project");
+
+it("keeps prior studies independent even if their input hash is identical", () => {
+  const current = pane("a");
+  const prior = pane("a");
+  prior.source.study.study_id = "prior-study";
+  expect(sameDicomSource(current.source, prior.source)).toBe(false);
+  const result = navigateFrames([current, prior], 0, 2, true, restore);
+  expect(result.map((p) => p?.frame)).toEqual([2, 0]);
+});
 
 it("keeps four different sources independent even when the pane link is enabled", () => {
   const panes = [pane("a"), pane("b"), pane("c"), pane("d")];

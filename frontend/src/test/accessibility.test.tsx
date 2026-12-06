@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import App from "../app/App";
+
+let finishVolumeRequest: (() => void) | undefined;
 
 function relativeLuminance(hex: string): number {
   const clean = hex.replace("#", "");
@@ -49,6 +51,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  finishVolumeRequest = undefined;
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {
       status,
@@ -86,6 +89,11 @@ beforeEach(() => {
         next_page_token: "",
       });
     if (path.endsWith("/raw")) return new Response(new Blob(["DICOM"]));
+    if (path.endsWith("/vtk-bundle"))
+      return new Promise<Response>((resolve) => {
+        finishVolumeRequest = () => resolve(json({ detail: "Test volume unavailable" }, 503));
+      });
+    if (path.endsWith("/mpr-fallback")) return json({ png_b64: "AA==", derivation: {} });
     if (path.endsWith("/overlays/load")) return json({ exists: false, drawings: [], key_image: false });
     if (path.endsWith("/context"))
       return json({
@@ -183,4 +191,22 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   expect(screen.getByLabelText("뷰어 레이아웃")).toBeDisabled();
   expect(screen.getByRole("button", { name: "그리기" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "W/L 도구" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("button", { name: "고급 PACS" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "MPR 색상" }));
+  expect(screen.getByRole("menu", { name: "MPR 단면 색상" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "영역 확대 (Box Zoom)" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "확대 도구" }));
+  expect(screen.getByText("3D 볼륨 준비 중")).toBeVisible();
+  expect(screen.getByRole("region", { name: "시험 뷰포트" })).toBeVisible();
+  await waitFor(() => expect(finishVolumeRequest).toBeDefined());
+  finishVolumeRequest?.();
+  expect(await screen.findByText(/서버 2D MPR에서/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "확대 도구" })).toBeDisabled();
+  expect(screen.queryByRole("region", { name: "시험 뷰포트" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "MPR/3D" }));
+  expect(screen.getByText(/각도기 \(A\): 영상 위 3점/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "고급 PACS" }));
+  expect(screen.getByRole("menuitem", { name: "영역 확대 (Box Zoom)" })).toBeVisible();
 });

@@ -2,11 +2,14 @@ import { expect, it } from "vitest";
 import {
   MPR_VIEWS,
   mprCross,
+  mprScreenOffset,
   mprViewUp,
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
   volumePresetTransfer,
+  verifiedVolumeGeometry,
+  volumeContainsPoint,
   vtkIndexToWorld,
 } from "../features/viewer-3d/volume";
 import { computeAngleDegrees, newFrame } from "../entities/report";
@@ -194,4 +197,29 @@ it.each([0, 1, 2])("turns image and crosshair the same way in pane %i", (pane) =
       Math.atan2(turned.y - 200, turned.x - 300) - Math.atan2(rest.y - 200, rest.x - 300);
     expect(Math.cos(clockwise - (degrees * Math.PI) / 180)).toBeCloseTo(1, 9);
   }
+});
+
+it.each([0, 1, 2])("resolves a rotated, panned and zoomed MPR click back to the same LPS point in pane %i", (pane) => {
+  const point = [15, 22, 37] as const;
+  const camera = { ...mprCamera(pane, 31), focalPoint: [21, -8, 29] as const, parallelScale: 23 };
+  const shown = mprCross(pane, camera, pane400, point)!;
+  const offset = mprScreenOffset(camera, pane400, shown.x - 300, shown.y - 200)!;
+  point.forEach((expected, axis) => {
+    if (axis !== pane) expect(camera.focalPoint[axis] + offset[axis]).toBeCloseTo(expected);
+  });
+  expect(offset[pane]).toBeCloseTo(0);
+});
+
+it("requires verified geometry for 3D links and checks oblique volume limits in voxel space", () => {
+  const diagonal = Math.SQRT1_2;
+  const data = {
+    ...payload(),
+    direction: [diagonal, diagonal, 0, -diagonal, diagonal, 0, 0, 0, 1],
+  };
+  expect(verifiedVolumeGeometry(data)).toBe(false);
+  expect(verifiedVolumeGeometry({ ...data, derivation: { z_spacing_verified: true } })).toBe(true);
+  expect(verifiedVolumeGeometry({ ...data, dimensions: [2, 2, 1], derivation: { z_spacing_verified: true } })).toBe(false);
+  expect(volumeContainsPoint(data, vtkIndexToWorld(data, 1, 1, 1))).toBe(true);
+  expect(volumeContainsPoint(data, vtkIndexToWorld(data, 1.6, 1.6, 1))).toBe(false);
+  expect(volumeContainsPoint(data, [NaN, 0, 0])).toBe(false);
 });

@@ -55,6 +55,9 @@ export {
   type MouseProfile,
 } from "./viewportHelpers";
 
+const isViewTool = (tool: Tool) =>
+  ["window", "zoom", "pan", "rotate", "loupe"].includes(tool);
+
 export function Viewport({
   pane,
   active,
@@ -599,8 +602,7 @@ export function Viewport({
     };
   }, [pane.source.hash, pane.generation, pane.id, processed, enhanced]);
 
-  useLayoutEffect(() => {
-    gesture.current = null;
+  const clearAnnotationDrafts = () => {
     setDraw(null);
     setPenDraft(null);
     setAngleDraft([]);
@@ -614,14 +616,28 @@ export function Viewport({
     setCalibrateDraft(null);
     setFreehandDraft(null);
     setHandlePreview(null);
+    setAnnotationPreview(null);
     setBoxDraft(null);
     setLassoDraft(null);
     setMultiSelected([]);
     setHoveredObjectId(null);
     setCalloutEditor(null);
+    setSelectedControl(null);
+  };
+  useLayoutEffect(() => {
+    gesture.current = null;
+    clearAnnotationDrafts();
     setDisplayedFrame(null);
     setProbe(null);
   }, [frameKey]);
+  useLayoutEffect(() => {
+    if (!annotationsHidden) return;
+    if (gesture.current && !isViewTool(gesture.current.tool)) {
+      gesture.current = null;
+    }
+    clearAnnotationDrafts();
+    setPointSelectionMode(false);
+  }, [annotationsHidden]);
   useEffect(() => {
     if (tool !== "angle") {
       setAngleDraft([]);
@@ -904,6 +920,38 @@ export function Viewport({
       return [d.points[0], d.points[1], d.points[2], d.points[3]];
     if (d.kind === "polyline" || d.kind === "polygon") return d.points;
     return [];
+  };
+  const transformDrawing = (
+    drawing: Extract<DrawingOverlay, { kind: "arrow" | "pen" }>,
+    degrees: number,
+    scale: number,
+  ) => {
+    const [x0, y0, x1, y1] = drawing.points.reduce(
+      ([minX, minY, maxX, maxY], [x, y]) =>
+        [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)],
+      [Infinity, Infinity, -Infinity, -Infinity],
+    );
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const angle = (degrees * Math.PI) / 180;
+    const cos = Math.cos(angle) * scale;
+    const sin = Math.sin(angle) * scale;
+    const transform = ([x, y]: Point): Point => [
+      Math.round(cx + (x - cx) * cos - (y - cy) * sin),
+      Math.round(cy + (x - cx) * sin + (y - cy) * cos),
+    ];
+    const updated: DrawingOverlay = drawing.kind === "arrow"
+      ? { ...drawing, points: [transform(drawing.points[0]), transform(drawing.points[1])] }
+      : { ...drawing, points: drawing.points.map(transform) };
+    if (
+      !updated.points.every((p) => pointInImage(p, frame.ref.width, frame.ref.height)) ||
+      !updated.points.some(([x, y], i) => i > 0 && (x !== updated.points[0][0] || y !== updated.points[0][1]))
+    ) {
+      onError("도형이 영상 범위를 벗어나거나 너무 작아 변환할 수 없습니다.");
+      return;
+    }
+    if (updated.points.some(([x, y], i) => x !== drawing.points[i][0] || y !== drawing.points[i][1]))
+      onUpdateDrawing?.(updated);
   };
   const annotationControlPoints = (a: Annotation): Point[] => {
     if (a.kind === "line") return [a.points[0], a.points[1]];
@@ -1514,26 +1562,14 @@ export function Viewport({
         return;
       }
       if (e.key === "Escape") {
-        setSelectedControl(null);
         gesture.current = null;
-        setDraw(null);
-        setPenDraft(null);
+        clearAnnotationDrafts();
         setContextMenu(null);
-        setAngleDraft([]);
-        setAngleHover(null);
-        setQuadDraft([]);
-        setQuadHover(null);
-        setPolyDraft([]);
-        setPolyHover(null);
-        setFreehandDraft(null);
-        setCalloutEditor(null);
-        setHandlePreview(null);
-        setBoxDraft(null);
-        setLassoDraft(null);
-        setMultiSelected([]);
-        setHoveredObjectId(null);
         if (active && tool === "select") current.current.onSelect("");
-      } else if (
+        return;
+      }
+      if (annotationsHidden) return;
+      if (
         e.key === "Enter" &&
         (tool === "polygon" || tool === "polyline") &&
         polyDraft.length >= (tool === "polygon" ? 3 : 2) &&
@@ -1865,6 +1901,15 @@ export function Viewport({
           : event.button === 0 && event.shiftKey
             ? "pan"
             : tool;
+    const isViewNavTool =
+      effective === "window" ||
+      effective === "zoom" ||
+      effective === "pan" ||
+      effective === "rotate";
+    if (annotationsHidden && !isViewTool(effective)) {
+      event.preventDefault();
+      return;
+    }
     const strictPoint = original(event, "strict");
     const isSinglePointInsideOnlyTool =
       event.button === 0 &&
@@ -1886,11 +1931,6 @@ export function Viewport({
       (isSinglePointInsideOnlyTool
         ? null
         : original(event, effective === "select" ? "unbounded" : "clamp"));
-    const isViewNavTool =
-      effective === "window" ||
-      effective === "zoom" ||
-      effective === "pan" ||
-      effective === "rotate";
     if (!rawPoint) {
       if (isViewNavTool || event.button === 2) {
         let startAngle: number | undefined;
@@ -4106,6 +4146,7 @@ export function Viewport({
       </>
     );
   const renderLiveDrafts = () => {
+    if (annotationsHidden) return null;
     const convert =
       status === "ready" && !processed ? canvasPoint : (p: Point) => p;
     return (
@@ -4652,7 +4693,7 @@ export function Viewport({
       <div
         ref={wrapper}
         className="image-area"
-        data-tool={tool}
+        data-tool={annotationsHidden && !isViewTool(tool) ? "select" : tool}
         data-hover-hit={hoveredObjectId ? "true" : undefined}
         onPointerDown={pointerDown}
         onPointerMove={pointerMove}
@@ -4665,12 +4706,12 @@ export function Viewport({
             )
           )
             return;
-          if (tool === "polygon" && polyDraft.length >= 3) {
+          if (!annotationsHidden && tool === "polygon" && polyDraft.length >= 3) {
             finishPolyDraft(polyDraft, "polygon");
             e.preventDefault();
             return;
           }
-          if (tool === "polyline" && polyDraft.length >= 2) {
+          if (!annotationsHidden && tool === "polyline" && polyDraft.length >= 2) {
             finishPolyDraft(polyDraft, "polyline");
             e.preventDefault();
             return;
@@ -4874,6 +4915,7 @@ export function Viewport({
           </svg>
         )}
         {frameReady &&
+          !annotationsHidden &&
           calloutEditor &&
           createPortal(
             <form
@@ -5073,7 +5115,7 @@ export function Viewport({
             </form>,
             document.body,
           )}
-        {frameReady && calibrateDraft && (
+        {frameReady && !annotationsHidden && calibrateDraft && (
           <form
             className="inline-note-box callout-editor"
             style={{
@@ -5783,10 +5825,15 @@ export function Viewport({
               ✕ 명령 취소 (선택 모드 / Esc)
             </button>
           )}
-          {allFrameObjects.length > 0 && onToggleAnnotationsHidden && (
-            <button type="button" onClick={() => onToggleAnnotationsHidden()}>
+          {(annotationsHidden || allFrameObjects.length > 0) &&
+            onToggleAnnotationsHidden && (
+            <button
+              type="button"
+              title={annotationsHidden ? "주석을 다시 표시하면 편집할 수 있습니다." : undefined}
+              onClick={() => onToggleAnnotationsHidden()}
+            >
               {annotationsHidden
-                ? `주석 숨김 중 (${allFrameObjects.length}개 다시 표시)`
+                ? "주석 숨김 중 (편집하려면 다시 표시)"
                 : visibleObjectCount > 0
                   ? `주석 잠시 숨기기 (${visibleObjectCount}개)`
                   : `주석 모두 숨김 (${allFrameObjects.length}개)`}
@@ -5965,6 +6012,23 @@ export function Viewport({
               {selectedControl && (
                 <span>{selectedControl.indices.length}개 점 선택됨</span>
               )}
+              {tool === "select" &&
+                selectedDrawing &&
+                (selectedDrawing.kind === "arrow" || selectedDrawing.kind === "pen") &&
+                onUpdateDrawing &&
+                !annotationsLocked &&
+                !pointSelectionMode &&
+                multiSelected.length <= 1 &&
+                ([
+                  ["도형 왼쪽 15°", -15, 1],
+                  ["도형 오른쪽 15°", 15, 1],
+                  ["도형 확대", 0, 1.1],
+                  ["도형 축소", 0, 1 / 1.1],
+                ] as const).map(([label, angle, scale]) => (
+                  <button key={label} type="button" onClick={() => transformDrawing(selectedDrawing, angle, scale)}>
+                    {label}
+                  </button>
+                ))}
 
               {selectedDrawing &&
                 onUpdateDrawing &&

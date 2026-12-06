@@ -1,4 +1,5 @@
 import type { FrameDraft, VtkImagePayload } from "../../entities";
+import type { Vec3 } from "../../shared/lib/geometry3d";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
 export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {
@@ -189,6 +190,38 @@ const unit = (a: Axis3): Axis3 => {
   return [a[0] / n, a[1] / n, a[2] / n];
 };
 
+type MprCamera = { focalPoint: Axis3; direction: Axis3; viewUp: Axis3; parallelScale: number };
+type PaneSize = { width: number; height: number };
+
+function mprScreenBasis(camera: MprCamera, size: PaneSize) {
+  if (!(size.width > 0 && size.height > 0 && camera.parallelScale > 0)) return null;
+  const direction = unit(camera.direction);
+  const right = unit(cross(direction, camera.viewUp));
+  return { right, up: cross(right, direction), pixelsPerMm: size.height / (2 * camera.parallelScale) };
+}
+
+export function mprScreenOffset(camera: MprCamera, size: PaneSize, dx: number, dy: number): Vec3 | null {
+  const basis = mprScreenBasis(camera, size);
+  if (!basis) return null;
+  const { right, up, pixelsPerMm } = basis;
+  return [0, 1, 2].map((axis) => (right[axis] * dx - up[axis] * dy) / pixelsPerMm) as Vec3;
+}
+
+export function volumeContainsPoint(data: VtkImagePayload, point: Axis3): boolean {
+  if (!point.every(Number.isFinite)) return false;
+  const offset = point.map((value, axis) => value - data.origin[axis]) as Vec3;
+  return data.dimensions.every((size, axis) => {
+    const [x, y, z] = data.direction.slice(axis * 3, axis * 3 + 3);
+    const index = dot(offset, [x, y, z]) / data.spacing[axis];
+    return index >= -0.5 && index <= size - 0.5;
+  });
+}
+
+export function verifiedVolumeGeometry(data: VtkImagePayload): boolean {
+  return data.dimensions.every((size) => size > 1) &&
+    (data.derivation as { z_spacing_verified?: boolean } | null)?.z_spacing_verified === true;
+}
+
 /** View-up of a pane whose image is turned clockwise on screen, the same way in all three panes. */
 export function mprViewUp(pane: number, degrees: number): Axis3 {
   const { from, up } = MPR_VIEWS[pane];
@@ -205,15 +238,13 @@ export type MprCross = { x: number; y: number; vertical: number; horizontal: num
  */
 export function mprCross(
   pane: number,
-  camera: { focalPoint: Axis3; direction: Axis3; viewUp: Axis3; parallelScale: number },
-  size: { width: number; height: number },
+  camera: MprCamera,
+  size: PaneSize,
   point: Axis3,
 ): MprCross | null {
-  if (!(size.width > 0 && size.height > 0 && camera.parallelScale > 0)) return null;
-  const direction = unit(camera.direction);
-  const right = unit(cross(direction, camera.viewUp)),
-    up = cross(right, direction);
-  const pixelsPerMm = size.height / (2 * camera.parallelScale);
+  const basis = mprScreenBasis(camera, size);
+  if (!basis) return null;
+  const { right, up, pixelsPerMm } = basis;
   const offset: Axis3 = [0, 1, 2].map((n) => point[n] - camera.focalPoint[n]) as unknown as Axis3;
   const [v, h] = MPR_VIEWS[pane].lines;
   // A line has no head or tail, so each angle is kept within a quarter turn of its rest position.
