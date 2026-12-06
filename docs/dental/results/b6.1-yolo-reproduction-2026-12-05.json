@@ -1,0 +1,229 @@
+{
+ "issue": "#113 B6.1 (CT-08)",
+ "model_version": "yoloworld-m-916793303af1-ta4ff4825",
+ "zip_sha256": "9a60370ae9d72c141c46298cc72b115f706c8257f2fb04c2757ca7d58c12c269",
+ "package_files_checked": 19,
+ "package_hashes_match": true,
+ "environment": {
+  "python": "3.12",
+  "torch": "2.15.0+cpu",
+  "torchvision": "0.29.2+cpu",
+  "ultralytics": "8.4.225",
+  "device": "cpu"
+ },
+ "settings": {
+  "imgsz": 640,
+  "rect": false,
+  "conf": 0.001,
+  "iou": 0.7,
+  "max_det": 300,
+  "service_score": 0.4
+ },
+ "patients": 12,
+ "minutes": 23.2,
+ "rows_all_scores": {
+  "c_rows": 54554,
+  "b_rows": 54546,
+  "paired": 54529,
+  "unpaired_c": 25,
+  "unpaired_b": 17,
+  "max_coordinate_px": 3.25518,
+  "max_score": 0.004137
+ },
+ "rows_at_service_score_0.4": {
+  "c_rows": 314,
+  "b_rows": 314,
+  "paired": 314,
+  "unpaired_c": 0,
+  "unpaired_b": 0,
+  "max_coordinate_px": 0.005024,
+  "max_score": 0.000407
+ },
+ "per_case_at_0.4": [
+  {
+   "case": "K10",
+   "slices": 224,
+   "c_rows": 21,
+   "b_rows": 21,
+   "paired": 21,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.001892,
+   "max_score": 0.000141
+  },
+  {
+   "case": "K11",
+   "slices": 200,
+   "c_rows": 81,
+   "b_rows": 81,
+   "paired": 81,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.003723,
+   "max_score": 0.000407
+  },
+  {
+   "case": "M02",
+   "slices": 160,
+   "c_rows": 21,
+   "b_rows": 21,
+   "paired": 21,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.00106,
+   "max_score": 0.000263
+  },
+  {
+   "case": "M04",
+   "slices": 160,
+   "c_rows": 18,
+   "b_rows": 18,
+   "paired": 18,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.001358,
+   "max_score": 0.000158
+  },
+  {
+   "case": "M05",
+   "slices": 160,
+   "c_rows": 31,
+   "b_rows": 31,
+   "paired": 31,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.002365,
+   "max_score": 0.000275
+  },
+  {
+   "case": "M10",
+   "slices": 160,
+   "c_rows": 31,
+   "b_rows": 31,
+   "paired": 31,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.005024,
+   "max_score": 0.000257
+  },
+  {
+   "case": "M12",
+   "slices": 160,
+   "c_rows": 8,
+   "b_rows": 8,
+   "paired": 8,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.001648,
+   "max_score": 0.00028
+  },
+  {
+   "case": "M13",
+   "slices": 160,
+   "c_rows": 1,
+   "b_rows": 1,
+   "paired": 1,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.000671,
+   "max_score": 5.9e-05
+  },
+  {
+   "case": "M27",
+   "slices": 160,
+   "c_rows": 41,
+   "b_rows": 41,
+   "paired": 41,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.004623,
+   "max_score": 0.000295
+  },
+  {
+   "case": "M37",
+   "slices": 160,
+   "c_rows": 32,
+   "b_rows": 32,
+   "paired": 32,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.001862,
+   "max_score": 0.000281
+  },
+  {
+   "case": "M47",
+   "slices": 160,
+   "c_rows": 0,
+   "b_rows": 0,
+   "paired": 0,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.0,
+   "max_score": 0.0
+  },
+  {
+   "case": "N09",
+   "slices": 255,
+   "c_rows": 29,
+   "b_rows": 29,
+   "paired": 29,
+   "unpaired_c": 0,
+   "unpaired_b": 0,
+   "max_coordinate_px": 0.002533,
+   "max_score": 0.000248
+  }
+ ],
+ "three_d_at_0.4": {
+  "b_cpu": {
+   "true_positive": 9,
+   "false_positive": 17,
+   "false_negative": 6,
+   "precision": 0.346,
+   "recall": 0.6,
+   "f1": 0.439,
+   "mean_iou": 0.43,
+   "size_mae_mm": 1.871,
+   "recall_95_patient_bootstrap": [
+    0.4,
+    0.833
+   ],
+   "predictions_per_patient": 2.17
+  },
+  "c_reference": {
+   "true_positive": 9,
+   "false_positive": 17,
+   "false_negative": 6,
+   "precision": 0.346,
+   "recall": 0.6,
+   "f1": 0.439,
+   "mean_iou": 0.43,
+   "size_mae_mm": 1.871,
+   "recall_95_patient_bootstrap": [
+    0.4,
+    0.833
+   ],
+   "predictions_per_patient": 2.17
+  },
+  "b_by_vendor": {
+   "Kavo": {
+    "patients": 2,
+    "expert_boxes": 5,
+    "found": 2,
+    "false_positive": 8
+   },
+   "Meyer": {
+    "patients": 9,
+    "expert_boxes": 9,
+    "found": 6,
+    "false_positive": 8
+   },
+   "Newtom": {
+    "patients": 1,
+    "expert_boxes": 1,
+    "found": 1,
+    "false_positive": 1
+   }
+  }
+ },
+ "note": "Counts and differences only; no coordinates. Rows below 0.4 differ only in a few dozen near-zero-score boxes (GPU vs CPU)."
+}

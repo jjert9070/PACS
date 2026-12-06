@@ -13,6 +13,21 @@ const vec = (v: unknown): v is Vec3 =>
   Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** No range unless a calibration gave one; a kept range must come with its version and patient count (#105 B3.1). */
+function validRange(m: any): boolean {
+  if (m.error_mm === null) return m.reliability === "not_computed";
+  return (
+    vec(m.error_mm) &&
+    m.error_mm.every((v: number) => v >= 0) &&
+    ["calibrated", "low", "mock"].includes(m.reliability) &&
+    typeof m.calibration_version === "string" &&
+    m.calibration_version.length > 0 &&
+    (m.reliability === "mock") === m.calibration_version.startsWith("mock-") &&
+    Number.isInteger(m.calibration_samples) &&
+    m.calibration_samples > 0
+  );
+}
+
 function validCard(card: any, draft: any): card is DentalCard {
   const f = card?.finding,
     m = card?.measurement;
@@ -32,7 +47,7 @@ function validCard(card: any, draft: any): card is DentalCard {
     (f.detector_score === null || Number.isFinite(f.detector_score)) &&
     (f.model_version === null || typeof f.model_version === "string") &&
     same(m.axis_lengths_mm, f.size_mm) &&
-    m.error_mm === null &&
+    validRange(m) &&
     ["inside", "partial"].includes(card.placement) &&
     card.simulated === (f.model_version ?? "").startsWith("mock-") &&
     Array.isArray(card.corners_lps) &&

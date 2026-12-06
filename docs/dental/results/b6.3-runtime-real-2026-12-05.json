@@ -1,0 +1,86 @@
+{
+ "cases": [
+  "N09",
+  "K11"
+ ],
+ "models": {
+  "faster_rcnn": {
+   "model_version": "frcnn-r18fpn-scratch-9bbbca1ce379",
+   "score": 0.3,
+   "per_case": [
+    {
+     "case": "N09",
+     "seconds": 21.0,
+     "cached_seconds": 0.02,
+     "cache_same": true,
+     "served": 1,
+     "reference": 1,
+     "max_center_mm": 0.0,
+     "max_size_mm": 0.0,
+     "max_score": 0.0
+    },
+    {
+     "case": "K11",
+     "seconds": 13.2,
+     "cached_seconds": 0.018,
+     "cache_same": true,
+     "served": 1,
+     "reference": 1,
+     "max_center_mm": 0.0,
+     "max_size_mm": 0.0,
+     "max_score": 0.0
+    }
+   ],
+   "other_originals_refused": "prediction_invalid",
+   "short_limit": "inference_timeout",
+   "short_limit_seconds": 2.6,
+   "stray_processes_after_timeout": 0,
+   "missing_environment": "worker_missing",
+   "changed_weights": "model_mismatch",
+   "manual_after_failure": [
+    4.0,
+    3.0,
+    5.0
+   ]
+  },
+  "yolo_world": {
+   "model_version": "yoloworld-m-916793303af1-ta4ff4825",
+   "score": 0.4,
+   "per_case": [
+    {
+     "case": "N09",
+     "seconds": 182.4,
+     "cached_seconds": 0.145,
+     "cache_same": true,
+     "served": 2,
+     "reference": 2,
+     "max_center_mm": 0.0001783087758582269,
+     "max_size_mm": 0.0002460425896764207,
+     "max_score": 2.2898117701175558e-05
+    },
+    {
+     "case": "K11",
+     "seconds": 123.7,
+     "cached_seconds": 0.182,
+     "cache_same": true,
+     "served": 7,
+     "reference": 7,
+     "max_center_mm": 0.00020251106542445996,
+     "max_size_mm": 0.0004270734704903134,
+     "max_score": 0.00010106960932421138
+    }
+   ],
+   "other_originals_refused": "prediction_invalid",
+   "short_limit": "inference_timeout",
+   "short_limit_seconds": 2.8,
+   "stray_processes_after_timeout": 0,
+   "missing_environment": "worker_missing",
+   "changed_weights": "model_mismatch",
+   "manual_after_failure": [
+    4.0,
+    3.0,
+    5.0
+   ]
+  }
+ }
+}

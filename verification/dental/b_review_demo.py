@@ -1,4 +1,7 @@
-"""#105 B4.2/B4.3: the whole plan 1 flow in Chrome with mock and precomputed predictions, panorama on and off.
+"""#105 B4.2/B4.3, #113 B6.4: the whole plan 1 flow in Chrome, mock and precomputed, panorama on and off.
+
+B6.4 adds: the card says the error range is not computed and the score is not a measurement error, and a stale
+window that saves after another window is refused (409 stale_version) without losing the first save.
 
 Run after `npm run build` (frontend built with PACS_FIREBASE_PROJECT_ID=p):
 PACS_E2E_BROWSER_CHANNEL=chrome uv run --locked --with playwright==1.65.2 python -m verification.dental.b_review_demo OUT.json
@@ -123,6 +126,25 @@ def review(page, label):
             "manual_card": " ".join(page.get_by_label("계측 카드 수동").inner_text().split())}
 
 
+def start(page):
+    """A second window that opens the review before the first window saves."""
+    page.get_by_role("tab", name="치과").click()
+    page.get_by_role("button", name="이 시리즈로 시작").click()
+    expect(page.get_by_text("계측 결과가 없습니다.")).to_be_visible(timeout=30000)
+
+
+def stale_save(page):
+    """That window now saves its own box: the server must refuse it as stale."""
+    page.get_by_role("button", name="현재 MPR 위치를 중심으로").click()
+    page.get_by_role("button", name="박스 추가").click()
+    expect(page.get_by_label("계측 카드 수동")).to_be_visible(timeout=30000)
+    page.get_by_label("수정 사유").fill("시연: 늦은 저장")
+    with page.expect_response(re.compile("findings/save$")) as answer:
+        page.get_by_role("button", name="검토 후 저장").click()
+    expect(page.get_by_text("다른 창에서 먼저 저장했습니다")).to_be_visible(timeout=30000)
+    return {"stale_save_status": answer.value.status, "stale_save_code": answer.value.json()["detail"]["code"]}
+
+
 def reopened(page, label):
     page.get_by_role("tab", name="치과").click()
     page.get_by_role("button", name="이 시리즈로 시작").click()
@@ -147,6 +169,11 @@ def main(out):
                         write_prediction(Path(predictions), opened_source(url, fixture))
                         errors = []
                         result = {"mode": mode, "panorama_on": "dental-panorama" in plugins}
+                        stale_context = browser.new_context(viewport={"width": 1440, "height": 950})
+                        stale = stale_context.new_page()
+                        stale.on("pageerror", lambda e: errors.append(str(e)))
+                        smoke.open_volume(stale, url)
+                        start(stale)
                         for step in (review, reopened):
                             context = browser.new_context(viewport={"width": 1440, "height": 950})
                             page = context.new_page()
@@ -154,6 +181,9 @@ def main(out):
                             smoke.open_volume(page, url)
                             result.update(step(page, label))
                             context.close()
+                            if step is review:
+                                result.update(stale_save(stale))
+                                stale_context.close()
                         result["page_errors"] = errors
                 runs.append(result)
                 print(json.dumps(result, ensure_ascii=False), flush=True)
@@ -165,6 +195,8 @@ def main(out):
         assert ("모의값" in run["box_label"]) == (run["mode"] == "mock"), run
         assert (DEMO_VERSION in run["card_text"]) == (run["mode"] == "precomputed"), run
         assert math.isclose(float(re.search(r"축1 ([\d.]+) mm", run["manual_card"]).group(1)), 4.0), run
+        assert "오차 범위 미산출" in run["card_text"] and "(계측 오차 아님)" in run["card_text"], run
+        assert (run["stale_save_status"], run["stale_save_code"]) == (409, "stale_version"), run
     Path(out).write_text(json.dumps({"runs": runs, "data": "synthetic jaw, local fake storage",
                                      "precomputed_file": "written from a known box, not a model result"},
                                     ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

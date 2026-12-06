@@ -719,3 +719,26 @@ it("names box axes from the arch curve only when every axis lines up (#105 B2.2)
   render(<Host start={draftOf([at([-10, 1, 0], 0)], { arch })} />);
   expect(screen.getByText("근원심 8.0 mm · 협설 6.0 mm · 높이 10.0 mm (치열 곡선 기준)")).toBeInTheDocument();
 });
+
+it("keeps calibrated cards on the device only with their calibration (#113 B6.2, #105 B3.1)", () => {
+  const calibrated = card("c", { source: "ai_prediction", model_version: "m1", detector_score: 0.8 });
+  calibrated.measurement = {
+    ...calibrated.measurement, error_mm: [1.2, 1.1, 1.6], reliability: "low",
+    calibration_version: "cal-v1", calibration_samples: 41,
+  } as DentalCard["measurement"];
+  const good = draftOf([calibrated]);
+  saveDentalDraft(KEY, good);
+  expect(loadDentalDraft(KEY)?.cards[0].measurement.error_mm).toEqual([1.2, 1.1, 1.6]);
+  const bad = (change: (m: any) => void) => {
+    const copy = structuredClone(good) as any;
+    change(copy.cards[0].measurement);
+    saveDentalDraft(KEY, copy);
+    return loadDentalDraft(KEY);
+  };
+  expect(bad((m) => (m.error_mm = [-1, 1, 1]))).toBeNull();
+  expect(bad((m) => (m.calibration_version = ""))).toBeNull();
+  expect(bad((m) => (m.calibration_samples = 0))).toBeNull();
+  expect(bad((m) => (m.reliability = "mock"))).toBeNull(); // mock needs a mock- version
+  expect(bad((m) => (m.reliability = "not_computed"))).toBeNull();
+  expect(bad((m) => ((m.error_mm = null), (m.reliability = "low")))).toBeNull();
+});
