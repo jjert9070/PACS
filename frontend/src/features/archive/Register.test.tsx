@@ -80,3 +80,15 @@ it("blocks an oversized DICOM before parsing or any patient/study write and allo
     screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }),
   ).toBeEnabled();
 });
+
+it("reports a missing DICOM issuer before writing patient or study records", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  render(<Register api={new ApiClient()} onClose={vi.fn()} onDone={vi.fn()} />);
+  const fixture = Uint8Array.from(readFileSync("../samples/dicom/missing_issuer.dcm"));
+  const file = new File([fixture], "missing-issuer.dcm", { type: "application/dicom" });
+  Object.defineProperty(file, "arrayBuffer", { value: async () => fixture.buffer });
+  await userEvent.setup().upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), file);
+  expect(await screen.findByText(/DICOM 헤더에 환자 ID 또는 발급 주체가 없습니다/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" })).toBeDisabled();
+  expect(fetch).not.toHaveBeenCalled();
+});

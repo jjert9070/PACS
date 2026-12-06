@@ -345,15 +345,15 @@ def _extract_enhanced_multiframe_geometry(raw: bytes, frame_count: int) -> dict:
 
 
 def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int) -> tuple[list, dict]:
-    from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, read_dicom_frame
+    from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, read_dicom_frames
     from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE, validate_volume_size
 
     if frame_count > max_slices:
         raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
-    first = read_dicom_frame(name, raw, 0)
+    decoded = read_dicom_frames(name, raw, frame_count)
+    first = next(decoded)
     validate_volume_size(frame_count, first.rows, first.columns)
-    frames = [first]
-    frames.extend(read_dicom_frame(name, raw, k) for k in range(1, frame_count))
+    frames = [first, *decoded]
     enhanced = _extract_enhanced_multiframe_geometry(raw, frame_count)
     if enhanced["per_frame_error"]:
         raise DicomInvalidValueError(enhanced["per_frame_error"])

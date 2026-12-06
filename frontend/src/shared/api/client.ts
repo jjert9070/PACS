@@ -72,6 +72,7 @@ export class ApiClient {
     path: string,
     init: RequestInit = {},
     authenticated = true,
+    timeoutMs = 120_000,
   ): Promise<Response> {
     const epoch = this.epoch;
     const session = this.session;
@@ -85,7 +86,7 @@ export class ApiClient {
         ...init,
         signal: AbortSignal.any([
           this.sessionController.signal,
-          AbortSignal.timeout(120000),
+          AbortSignal.timeout(timeoutMs),
           ...(init.signal ? [init.signal] : []),
         ]),
         headers,
@@ -139,6 +140,7 @@ export class ApiClient {
     data: unknown,
     authenticated = true,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ): Promise<T> {
     const epoch = this.epoch;
     const response = await this.response(
@@ -150,6 +152,7 @@ export class ApiClient {
         signal,
       },
       authenticated,
+      timeoutMs,
     );
     return this.consume<T>(response, epoch, "json");
   }

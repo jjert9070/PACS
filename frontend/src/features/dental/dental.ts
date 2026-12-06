@@ -21,6 +21,7 @@ export type DentalSource = {
 export type Send = <T extends { source?: DentalSource; request_id?: string; series_uid?: string }>(
   path: string,
   body?: object,
+  timeoutMs?: number,
 ) => Promise<T>;
 export type SpatialFinding = {
   finding_id: string;

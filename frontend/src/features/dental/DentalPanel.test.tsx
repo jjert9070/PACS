@@ -208,6 +208,14 @@ it("keeps manual measurement usable when AI is unavailable", async () => {
   expect(screen.getByRole("button", { name: "박스 추가" })).toBeEnabled();
 });
 
+it("gives CPU inference time and explains an empty result", async () => {
+  handlers["dental-measurement/analyze"] = () => ({ status: "ok", fallback: null, cards: [] });
+  render(<Host start={draftOf([])} aiMode="runtime" />);
+  await click("AI 예측 불러오기");
+  expect(await screen.findByText("이 시리즈에서 표시 기준을 통과한 AI 상자가 없습니다.")).toBeVisible();
+  expect(calls("dental-measurement/analyze")[0][4]).toBe(420_000);
+});
+
 it.each([
   ["another request", { request_id: "old" }],
   ["another series", { series_uid: "9.9" }],
