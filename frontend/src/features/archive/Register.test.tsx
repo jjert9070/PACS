@@ -29,7 +29,7 @@ function originals(count: number) {
   });
 }
 
-it("resumes a DICOM upload at the failed file without sending completed originals again", async () => {
+it("automatically retries only the rate-limited file after the requested wait", async () => {
   const api = new ApiClient();
   api.setSession({ uid: "owner", email: "synthetic@example.com", id_token: "memory" });
   const uploaded: string[] = [];
@@ -50,7 +50,7 @@ it("resumes a DICOM upload at the failed file without sending completed original
       updateTransfer = progress!;
       await new Promise<void>((resolve) => { finishUpload = resolve; });
     }
-    if (uploaded.length === 2) throw new ApiError(429, null, "12");
+    if (uploaded.length === 2) throw new ApiError(429, null, "1");
     received.push(files.find((item) => item.file.name === file.name)!.uid);
     return { completed: true } as never;
   });
@@ -67,10 +67,9 @@ it("resumes a DICOM upload at the failed file without sending completed original
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.getByText(/서버에서 DICOM을 검증하고 저장하는 중/)).toBeVisible();
   act(finishUpload);
-  expect(await screen.findByText(/12초 뒤 등록을 다시 시도하세요/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeEnabled();
-  await user.click(await screen.findByRole("button", { name: "실패한 파일부터 이어서 등록" }));
-  expect(await screen.findByText("환자·검사와 원본 3장 일괄 등록 완료")).toBeVisible();
+  expect(await screen.findByText(/1초 뒤 이 파일부터 자동으로 이어서 등록합니다/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeDisabled();
+  expect(await screen.findByText("환자·검사와 원본 3장 일괄 등록 완료", {}, { timeout: 3000 })).toBeVisible();
   expect(uploaded).toEqual(["1.dcm", "2.dcm", "2.dcm", "3.dcm"]);
   expect(registrations).toBe(2);
 });

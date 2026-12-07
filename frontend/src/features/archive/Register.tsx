@@ -8,6 +8,11 @@ import type { Study } from "../../entities";
 type Original = { file: File; uid: string; digest: string };
 type ImportStatus = { total: number; received: string[] };
 
+function retryAfterSeconds(error: unknown) {
+  const seconds = error instanceof ApiError && error.status === 429 ? Number(error.retryAfter) : 0;
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
+}
+
 export function Register({
   api,
   onClose,
@@ -143,11 +148,21 @@ export function Register({
               data.set("patient_id", form.patient_id);
               data.set("allow_multiframe", "true");
               data.set("file", file);
-              const result = await api.upload<any>(
+              const send = () => api.upload<{ completed: boolean; stage: string; error_code?: string; status?: string; message?: string }>(
                 base + "/instances",
                 data,
                 (percent) => setTransfer({ index, percent }),
               );
+              const result = await send().catch(async (error) => {
+                const seconds = retryAfterSeconds(error);
+                if (!seconds || seconds > 120) throw error;
+                setTransfer(null);
+                setMessage(`서버의 요청 한도에 도달했습니다. ${seconds}초 뒤 이 파일부터 자동으로 이어서 등록합니다.`);
+                await new Promise<void>((resolve) => window.setTimeout(resolve, seconds * 1000));
+                setMessage("");
+                setTransfer({ index, percent: 0 });
+                return send();
+              });
               if (!result.completed) {
                 setMessage(
                   `등록 보류 / 부분 실패 (${index + 1}/${status.total}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`,
@@ -181,10 +196,8 @@ export function Register({
                   : "환자와 검사 등록 완료 · 연결된 영상은 아직 없습니다.",
             );
           } catch (error) {
-            const retrySeconds = error instanceof ApiError && error.status === 429
-              ? Number(error.retryAfter)
-              : 0;
-            setMessage(Number.isSafeInteger(retrySeconds) && retrySeconds > 0
+            const retrySeconds = retryAfterSeconds(error);
+            setMessage(retrySeconds
               ? `서버의 요청 한도에 도달했습니다. ${retrySeconds}초 뒤 등록을 다시 시도하세요. 저장이 끝난 파일은 다시 전송하지 않습니다.`
               : (error as Error).message);
           } finally {
