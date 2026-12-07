@@ -236,7 +236,9 @@ summary {
   z-index: 100;
 }
 .skip-link:focus {
-  top: 10px;
+  top: 6px;
+  left: 6px;
+  z-index: 30;
 }
 .empty {
   padding: 60px 25px;
@@ -1162,6 +1164,9 @@ dialog > header button {
 .dialog-body .actions {
   flex-wrap: wrap;
 }
+.login-shell {
+  position: relative;
+}
 .login-page {
   position: relative;
   min-height: 100dvh;
@@ -1225,6 +1230,9 @@ dialog > header button {
   display: flex;
   flex-wrap: wrap;
   gap: 20px;
+  list-style: none;
+  padding-left: 0;
+  margin-bottom: 0;
   border-top: 1px solid #47607870;
   padding-top: 22px;
   margin-top: 45px;
@@ -1282,7 +1290,7 @@ dialog > header button {
   display: flex;
   justify-content: space-between;
   color: #8296b0;
-  font-size: 10px;
+  font-size: 11px;
   z-index: 1;
 }
 .particles {
@@ -1427,7 +1435,10 @@ dialog > header button {
   .page-heading {
     flex-wrap: wrap;
   }
-  .login-page {
+  .login-shell {
+  position: relative;
+}
+.login-page {
     padding-left: 5%;
     padding-right: 5%;
     gap: 5%;
@@ -1553,7 +1564,10 @@ dialog > header button {
   .pagination span {
     width: 100%;
   }
-  .login-page {
+  .login-shell {
+  position: relative;
+}
+.login-page {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1783,19 +1797,22 @@ dialog > header button {
 .login-card .check-label {
   flex-direction: row;
   align-items: center;
-  font-size: 10px;
+  min-height: 28px;
+  font-size: 12px;
   font-weight: 400;
 }
 .login-card .check-label input {
   width: auto;
+  min-width: 16px;
+  min-height: 16px;
 }
 .motion-toggle {
-  font-size: 9px;
+  font-size: 11px;
   background: none;
   border: 0;
   color: #a7bad0;
   margin-top: 8px;
-  min-height: 25px;
+  min-height: 28px;
 }
 @media (prefers-reduced-motion: reduce) {
   .login-particles {

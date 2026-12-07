@@ -2,7 +2,7 @@
 
 팀원 세 명(A, B, C)이 설계서(`병원영상검사시스템_팀공유_설계서`)와 공통 개발 계약, 그리고 국제 의료기기 소프트웨어 표준(IEC 62366-1, ISO 14971, IEC 81001-5-1, DICOM PS3.15, IHE BIR/KIN/ATNA, WCAG 2.1 AA)을 기준으로 개발하고 실서버에서 검증한 웹 PACS 워크스테이션 저장소입니다.
 
-- **라이브 데모 (JCloud)**: `http://s.jedutools.io:20203/`
+- **라이브 데모 (JCloud)**: `http://s.jedutools.io:23042/` (`202446129-pacs` 운영 웹서버, [하드웨어 토폴로지 설계서](docs/architecture/hardware-topology.md))
 - **아키텍처**: React + TypeScript + Cornerstone3D + VTK.js (`frontend/`, 6계층 FSD) / FastAPI REST API (`api/`, 9개 도메인 라우터) / Python 백엔드 코어 (`src/pacs/`, 4계층 단방향 아키텍처) / Orthanc DICOMweb / Cloud Firestore + Firebase Auth
 
 ---
@@ -150,7 +150,8 @@ lake build
 
 | 검증 영역 | 범위 및 결과 | 상세 문서 |
 |---|---|---|
-| **소프트웨어 아키텍처 경계 검증** | 백엔드 4계층(`src/pacs/`, `api/`) 794개 테스트 및 경계 테스트 **PASS**, 프론트엔드 6계층 FSD(60개 모듈) 0 위반/0 순환 및 152개 테스트 **PASS** | [test_architecture_boundaries.py](tests/test_architecture_boundaries.py), [check-boundaries.mjs](frontend/scripts/check-boundaries.mjs) |
+| **소프트웨어 아키텍처 경계 검증** | 백엔드 4계층(`src/pacs/`, `api/`) 회귀 및 경계 테스트 **PASS**, 프론트엔드 6계층 FSD(62개 모듈) 0 위반/0 순환 및 178개 테스트 **PASS** | [test_architecture_boundaries.py](tests/test_architecture_boundaries.py), [check-boundaries.mjs](frontend/scripts/check-boundaries.mjs) |
+| **JCloud 2서버 하드웨어 토폴로지 및 포트 보안** | 운영 웹서버(`202446129-pacs`, 4 vCPU/4 GiB/20 GiB)와 고용량 처리 서버(`202446129`, 16 vCPU/32 GiB/20+10 GiB) 분리, 양 서버 `ufw` 기본 차단 적용 및 백엔드 89개 테스트 통과 | [hardware-topology.md](docs/architecture/hardware-topology.md) |
 | **라이브 실사 QA 및 국제표준 검증** | 2D/3D 전 기능, IEC 62366-1 uFMEA(U-01~U-07), WCAG 2.1 AA, 정전 및 서버 다운 복구(RTO `966 ms`), DoS `429` 차단, DICOM PS3.15 비식별화, IHE ATNA 감사 로그, PDF `pdfcraft` 검수, Orthanc QIDO/STOW/WADO 전 항목 **PASS** (실전 결함 13건 발견 및 수정) | [live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md) |
 | **뷰어 편집과 내보내기** | 로컬 합성 Enhanced CT에서 Alt 올가미 부분 삭제와 실행 취소, 3D 가위 절단 입력과 복원, CSV/SR JSON과 2D/3D PNG 파일을 확인했다. 실기기와 JCloud 로그인 후 재검증은 인수인계 체크리스트를 참조한다. | [뷰어 검증 기록 및 인수인계](docs/verification/viewer-object-editing-2026-11-29.md) |
 | **IEC 62366-1 사용적합성 및 uFMEA** | 의료기기 사용 오류 7대 시나리오 정의 및 UI 위험 통제 적용 | [PACS_IEC62366_1_Usability_and_uFMEA.md](docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md) |
@@ -165,7 +166,7 @@ lake build
 - **국제표준, 재난 복구, 취약점 라이브 검증 보고서**: [docs/usability/live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md)
 - **IEC 62366-1 사용적합성 및 ISO 14971 uFMEA 보고서**: [docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md](docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md)
 - **상용 PACS 뷰어 도구 공식 근거**: [docs/design/pacs-viewer-tools-evidence.md](docs/design/pacs-viewer-tools-evidence.md)
-- **상용 웹 PACS 아키텍처 및 JCloud 배포 가이드**: [docs/architecture/commercial-web-pacs.md](docs/architecture/commercial-web-pacs.md), [docs/deploy/jcloud-deployment.md](docs/deploy/jcloud-deployment.md)
+- **상용 웹 PACS 아키텍처, 하드웨어 토폴로지 및 JCloud 배포 가이드**: [docs/architecture/commercial-web-pacs.md](docs/architecture/commercial-web-pacs.md), [docs/architecture/hardware-topology.md](docs/architecture/hardware-topology.md), [docs/deploy/jcloud-deployment.md](docs/deploy/jcloud-deployment.md)
 - **측정, 보정 및 영상 처리 문서**: [docs/image-processing/measurement.md](docs/image-processing/measurement.md), [docs/image-processing/profile-export-mpr.md](docs/image-processing/profile-export-mpr.md)
 - **검토 및 보고서 저장 계약**: [docs/review-storage.md](docs/review-storage.md), [docs/comparison-annotation-ui.md](docs/comparison-annotation-ui.md)
 
