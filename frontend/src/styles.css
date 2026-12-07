@@ -759,7 +759,32 @@ tr:hover td {
   padding: 0;
   height: 16px;
   flex: 1;
+  min-width: 48px;
   accent-color: #38bdf8;
+}
+.frame-control details {
+  position: relative;
+  flex-shrink: 0;
+}
+.frame-control details summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.frame-control details[open] p {
+  position: absolute;
+  right: 0;
+  bottom: 26px;
+  z-index: 20;
+  margin: 0;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 6px 8px;
+  background: #0b1420;
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+  color: #e2e8f0;
+  white-space: normal;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
 }
 .empty-viewport {
   border: 1px dashed #203349;

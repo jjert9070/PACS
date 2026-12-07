@@ -102,6 +102,7 @@ import {
   resolveShortcutKey,
   resolveVolumeShortcut,
   SHORTCUT_2D_TOOLS,
+  VOLUME_PANE_LABELS,
 } from "./shortcuts";
 import type {
   Annotation,
@@ -2158,7 +2159,7 @@ export default function WorkstationPage() {
           </>}
           {mode === "volume" && volumeMode === "vtk" && (
             <span className="volume-pane-badge" aria-live="polite">
-              선택: {volumePane === 3 ? "3D Volume" : ["Axial", "Coronal", "Sagittal"][volumePane]}
+              선택: {VOLUME_PANE_LABELS[volumePane]}
             </span>
           )}
           {mode === "volume" && volumeMode === "vtk" && volumePane === 3 ? (
@@ -3050,7 +3051,7 @@ export default function WorkstationPage() {
                   {volumeMode === "vtk"
                     ? volumePane === 3
                       ? `3D Volume 선택됨 | 단축키 Q: 회전, W: 확대, E: 이동, R: 전체 맞춤, 1~4: 뷰 선택 | 현재: ${volumeTool3D === "rotate" ? "회전" : volumeTool3D === "zoom" ? "확대 및 축소" : "이동"}`
-                      : `${["Axial", "Coronal", "Sagittal"][volumePane]} 선택됨 | 단축키 Q: W/L, W: 확대, E: 이동, R: 초기화, 1~4: 뷰 선택 | 현재: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"}`
+                      : `${VOLUME_PANE_LABELS[volumePane]} 선택됨 | 단축키 Q: W/L, W: 확대, E: 이동, R: 초기화, 1~4: 뷰 선택 | 현재: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"}`
                     : volumeMode === "fallback"
                       ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
                       : volumeMode === "preview"

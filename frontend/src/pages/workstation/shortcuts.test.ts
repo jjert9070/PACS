@@ -5,6 +5,7 @@ import {
   resolveShortcutKey,
   resolveVolumeShortcut,
   SHORTCUT_2D_TOOLS,
+  VOLUME_PANE_LABELS,
 } from "./shortcuts";
 
 describe("workstation shortcut helpers", () => {
@@ -28,6 +29,7 @@ describe("workstation shortcut helpers", () => {
   });
 
   it("resolves 3D Volume and MPR shortcuts cleanly by active pane", () => {
+    expect(VOLUME_PANE_LABELS).toEqual(["Sagittal", "Coronal", "Axial", "3D Volume"]);
     expect(resolveVolumeShortcut("1", 3)).toEqual({ type: "selectPane", pane: 0 });
     expect(resolveVolumeShortcut("4", 0)).toEqual({ type: "selectPane", pane: 3 });
 
