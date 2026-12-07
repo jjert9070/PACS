@@ -36,7 +36,7 @@ export function Dialog({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <button aria-label="대화 상자 닫기" disabled={closeDisabled} onClick={onClose}>
+        <button type="button" aria-label="대화 상자 닫기" disabled={closeDisabled} onClick={onClose}>
           ×
         </button>
       </header>
