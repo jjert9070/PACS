@@ -1655,6 +1655,7 @@ export default function WorkstationPage() {
       },
       {
         label: "검사 목록으로 이동",
+        disabled: !study,
         run: () => protect("검사 목록으로 이동할까요?", clearWorkspace),
       },
       { label: "로그아웃", run: () => logout() },
@@ -1846,7 +1847,7 @@ export default function WorkstationPage() {
     ],
     보고서: [
       {
-        label: "판독 보고서 패널 열기",
+        label: frame ? "판독 보고서 패널 열기" : "보고서 양식 미리보기",
         run: () => {
           if (!frame) {
             setDialog("report-template");
@@ -1895,11 +1896,11 @@ export default function WorkstationPage() {
     ],
   };
   const menuGroups =
-    mode === "stack"
+    study && mode === "stack"
       ? workstationMenus
       : Object.fromEntries(
           Object.entries(workstationMenus)
-            .filter(([name]) => name !== "비교")
+            .filter(([name]) => study ? name !== "비교" : ["파일", "보고서", "감사", "도움말"].includes(name))
             .map(([name, items]) => [name, items.filter((item) => !item.disabled)] as const)
             .filter(([, items]) => items.length > 0),
         );
@@ -2081,7 +2082,7 @@ export default function WorkstationPage() {
             </button>
           </div>
         </div>
-        <div className="ribbon ribbon-compact" role="toolbar" aria-label="워크스테이션 도구 모음">
+        {study && <div className="ribbon ribbon-compact" role="toolbar" aria-label="워크스테이션 도구 모음">
           <button
             type="button"
             onClick={() =>
@@ -2452,8 +2453,8 @@ export default function WorkstationPage() {
           >
             <PanelRightClose size={15} />
           </button>
-        </div>
-        <div className="patient-banner">
+        </div>}
+        {study && <div className="patient-banner">
           {pane ? (
             <>
               <strong>{pane.source.metadata.name || "이름 미상"}</strong>
@@ -2480,16 +2481,12 @@ export default function WorkstationPage() {
             </>
           ) : (
             <>
-              <strong>{study?.patient_id || "선택한 환자 없음"}</strong>
-              <span>{study?.issuer || "환자와 검사를 선택하세요"}</span>
-              <span>
-                {study
-                  ? "검사 " + study.study_id
-                  : "Firebase · " + __PACS_PROJECT_ID__}
-              </span>
+              <strong>{study.patient_id}</strong>
+              <span>{study.issuer}</span>
+              <span>검사 {study.study_id}</span>
             </>
           )}
-        </div>
+        </div>}
       </header>
       {(notice || storageWarning || busy) && (() => {
         const msg = busy || notice || storageWarning;

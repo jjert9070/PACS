@@ -156,12 +156,16 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
 
   const openBtn = await screen.findByRole("button", { name: "검사 열기 →" });
   expect(container.querySelector("#main-content")).toHaveAttribute("tabindex", "-1");
+  expect(screen.queryByRole("toolbar", { name: "워크스테이션 도구 모음" })).toBeNull();
+  expect(container.querySelector(".patient-banner")).toBeNull();
+  expect(screen.getByRole("button", { name: /DICOM 등록/ })).toBeVisible();
   const ths = Array.from(container.querySelectorAll("table th"));
   expect(ths.length).toBe(5);
   ths.forEach((th) => expect(th).toHaveAttribute("scope", "col"));
 
   // Menubar roving tabindex: only first menuitem has tabIndex=0
   const menubar = screen.getByRole("menubar", { name: "메뉴" });
+  expect(screen.queryByRole("menuitem", { name: "MPR/3D" })).toBeNull();
   const topItems = Array.from(menubar.querySelectorAll(":scope > .menu-item-wrap > button[role='menuitem']"));
   expect(topItems.filter((el) => el.getAttribute("tabindex") === "0")).toHaveLength(1);
 
