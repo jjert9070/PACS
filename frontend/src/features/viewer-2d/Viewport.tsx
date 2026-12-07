@@ -1554,8 +1554,9 @@ export function Viewport({
   useEffect(() => {
     if (!contextMenu) return;
     const closeOutside = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest(".viewport-context-menu")) setContextMenu(null);
+      if (!(e.target instanceof Element) || !e.target.closest(".viewport-context-menu")) {
+        setContextMenu(null);
+      }
     };
     window.addEventListener("pointerdown", closeOutside);
     return () => window.removeEventListener("pointerdown", closeOutside);

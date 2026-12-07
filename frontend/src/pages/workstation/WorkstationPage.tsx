@@ -1434,8 +1434,9 @@ export default function WorkstationPage() {
     const key = (event: KeyboardEvent) => {
       if (document.querySelector("dialog[open]") || !state.current.session)
         return;
-      const target = event.target as HTMLElement;
+      const target = event.target as HTMLElement | null;
       if (
+        target instanceof HTMLElement &&
         target.closest(
           'textarea,select,[contenteditable="true"],input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"])',
         )
@@ -1560,8 +1561,9 @@ export default function WorkstationPage() {
   }, [notice, session, busy]);
   useEffect(() => {
     const closeMenus = (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest(".tool-flyout")) setOpenToolMenu("");
+      if (!(e.target instanceof Element) || !e.target.closest(".tool-flyout")) {
+        setOpenToolMenu("");
+      }
     };
     const closeOnEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpenToolMenu("");
