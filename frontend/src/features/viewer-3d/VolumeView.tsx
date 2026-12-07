@@ -326,6 +326,8 @@ export function VolumeView({
           }),
           signal: controller.signal,
         },
+        true,
+        420_000,
       );
       return readVolumeResponse(response, source.series.series_id,
         (parts) => { if (!cancelled) setPreview(parts); },
