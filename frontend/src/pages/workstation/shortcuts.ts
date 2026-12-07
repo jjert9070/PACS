@@ -4,6 +4,14 @@ export type VolumePaneIndex = 0 | 1 | 2 | 3;
 export type VolumeTool3D = "rotate" | "pan" | "zoom";
 export type MprTool = "window" | "zoom" | "pan";
 
+/** Matches VolumeView LPS axis order: 0=X(Sagittal), 1=Y(Coronal), 2=Z(Axial), 3=3D Volume. */
+export const VOLUME_PANE_LABELS: readonly [string, string, string, string] = [
+  "Sagittal",
+  "Coronal",
+  "Axial",
+  "3D Volume",
+];
+
 export type VolumeShortcutAction =
   | { type: "selectPane"; pane: VolumePaneIndex }
   | { type: "setVolumeTool3D"; tool: VolumeTool3D }

@@ -15,7 +15,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       </p>
       <h3>MPR 및 3D 뷰어 단축키</h3>
       <p>
-        1 Axial, 2 Coronal, 3 Sagittal, 4 3D Volume 활성 패인 선택.
+        1 Sagittal, 2 Coronal, 3 Axial, 4 3D Volume 활성 패인 선택.
         MPR 단면 선택 시 Q W/L, W 확대, E 이동, R/0 초기화.
         3D Volume 선택 시 Q 회전, W 확대, E 이동, R 전체 맞춤, 0 시점 초기화.
         3D 영역에 포커스가 있을 때 방향키로 회전, +/-로 확대 및 축소, Home으로 전체 맞춤을 실행합니다.
