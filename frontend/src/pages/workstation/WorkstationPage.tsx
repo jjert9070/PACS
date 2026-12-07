@@ -96,6 +96,13 @@ import { PaneSourcePicker, SourceThumbnail } from "../../features/viewer-2d/Sour
 import { Administration } from "../../features/admin/Administration";
 import { Archive } from "../../features/archive/Archive";
 import { Register } from "../../features/archive/Register";
+import {
+  isAutoDismissNotice,
+  isHelpShortcut,
+  resolveShortcutKey,
+  resolveVolumeShortcut,
+  SHORTCUT_2D_TOOLS,
+} from "./shortcuts";
 import type {
   Annotation,
   DicomSource,
@@ -1443,31 +1450,8 @@ export default function WorkstationPage() {
         )
       )
         return;
-      const codeMap: Record<string, string> = {
-        KeyQ: "q",
-        KeyW: "w",
-        KeyE: "e",
-        KeyR: "r",
-        KeyS: "s",
-        KeyZ: "z",
-        KeyY: "y",
-        KeyH: "h",
-        KeyV: "v",
-        KeyP: "p",
-        KeyO: "o",
-        Digit0: "0",
-        Digit1: "1",
-        Digit2: "2",
-        Digit3: "3",
-        Digit4: "4",
-      };
-      const k = codeMap[event.code] ?? event.key.toLowerCase();
-      if (
-        !event.ctrlKey &&
-        !event.metaKey &&
-        !event.altKey &&
-        (event.key === "?" || (event.shiftKey && event.code === "Slash"))
-      ) {
+      const k = resolveShortcutKey(event);
+      if (isHelpShortcut(event)) {
         event.preventDefault();
         setDialog("help");
         return;
@@ -1477,21 +1461,20 @@ export default function WorkstationPage() {
           if (k === "s" && pane) {
             void takeSnapshot();
           } else if (volumeMode === "vtk") {
-            if (k === "1" || k === "2" || k === "3" || k === "4") {
-              setVolumePane((Number(k) - 1) as 0 | 1 | 2 | 3);
-            } else if (volumePane === 3) {
-              if (k === "q") setVolumeTool3D("rotate");
-              else if (k === "w") setVolumeTool3D("zoom");
-              else if (k === "e") setVolumeTool3D("pan");
-              else if (k === "r")
-                setVolumeCommand3D((cur) => ({ type: "fit3d", nonce: (cur?.nonce ?? 0) + 1 }));
-              else if (k === "0")
-                setVolumeCommand3D((cur) => ({ type: "reset3d", nonce: (cur?.nonce ?? 0) + 1 }));
-            } else {
-              if (k === "q") setMprTool("window");
-              else if (k === "w") setMprTool("zoom");
-              else if (k === "e") setMprTool("pan");
-              else if (k === "r" || k === "0") reset();
+            const action = resolveVolumeShortcut(k, volumePane);
+            if (action?.type === "selectPane") {
+              setVolumePane(action.pane);
+            } else if (action?.type === "setVolumeTool3D") {
+              setVolumeTool3D(action.tool);
+            } else if (action?.type === "command3D") {
+              setVolumeCommand3D((cur) => ({
+                type: action.command,
+                nonce: (cur?.nonce ?? 0) + 1,
+              }));
+            } else if (action?.type === "setMprTool") {
+              setMprTool(action.tool);
+            } else if (action?.type === "resetMpr") {
+              reset();
             }
           }
         }
@@ -1525,32 +1508,7 @@ export default function WorkstationPage() {
         }
         return;
       }
-      const tools: Record<string, Tool> = {
-        q: "select",
-        v: "select",
-        w: "window",
-        e: "zoom",
-        z: "zoom",
-        r: "pan",
-        p: "pan",
-        o: "rotate",
-        m: "loupe",
-        l: "line",
-        b: "bidirectional",
-        u: "probe",
-        y: "polygon",
-        d: "freehand_roi",
-        n: "polyline",
-        a: "angle",
-        c: "cobb",
-        k: "ctr",
-        g: "arrow",
-        f: "pen",
-        t: "note",
-        x: "eraser",
-        h: "profile",
-      };
-      if (tools[k]) selectTool(tools[k]);
+      if (SHORTCUT_2D_TOOLS[k]) selectTool(SHORTCUT_2D_TOOLS[k]);
       else if (k === "s" && pane) void takeSnapshot();
       else if (k === "0") reset();
       else if (k === "i" && frame)
@@ -1585,8 +1543,7 @@ export default function WorkstationPage() {
     return () => window.removeEventListener("keydown", key);
   }, [frame, pane, active, mode, volumeMode, volumePane, tool, annotationsLocked, annotationsHidden]);
   useEffect(() => {
-    if (!notice || !session || busy) return;
-    if (/실패|오류|거절|차단|충돌|만료|다릅니다|초과|불일치|없습니다|권한/.test(notice)) return;
+    if (!session || busy || !isAutoDismissNotice(notice)) return;
     const timer = window.setTimeout(() => setNotice(""), 4500);
     return () => window.clearTimeout(timer);
   }, [notice, session, busy]);
