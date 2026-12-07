@@ -208,6 +208,64 @@ class FastApiBackendTests(unittest.TestCase):
         self.assertEqual(loaded.json()["drawings"], drawings)
         self.assertEqual(loaded.json()["version_token"], saved["version_token"])
 
+    def test_import_manifest_resumes_from_registered_originals_after_restart(self):
+        from io import BytesIO
+        from pydicom import dcmread, dcmwrite
+        from dicom_input import read_dicom_frame
+        from tests.test_patient_study_integration import ScreenFirestore
+
+        cloud = ScreenFirestore()
+
+        def query(request, array_response=False):
+            cloud.documents = self.store._load()
+            return cloud.http(request, array_response)
+
+        query_patch = patch("storage_query.request_json", side_effect=query)
+        query_patch.start()
+        self.addCleanup(query_patch.stop)
+
+        first = read_dicom_frame("first.dcm", CT, 0)
+        dataset = dcmread(BytesIO(CT))
+        dataset.SOPInstanceUID = dataset.file_meta.MediaStorageSOPInstanceUID = "2.25.12345"
+        buffer = BytesIO()
+        dcmwrite(buffer, dataset, enforce_file_format=True)
+        second = buffer.getvalue()
+        identity = {"issuer": first.patient_issuer, "patient_id": first.patient_id}
+        base = f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}"
+        manifest = base + "/import-manifest"
+        def upload(client, raw):
+            reply = client.post(base + "/instances", headers=self.auth, data=identity,
+                                files={"file": ("original.dcm", raw, "application/dicom")})
+            self.assertEqual(reply.status_code, 200, reply.text)
+            self.assertTrue(reply.json()["completed"], reply.text)
+
+        self.assertEqual(self.client.post("/api/v1/patients", headers=self.auth, json=identity).status_code, 201)
+        self.assertEqual(self.client.post("/api/v1/studies", headers=self.auth,
+                                         json={**identity, "study_id": first.study_uid}).status_code, 201)
+        self.assertIsNone(self.client.get(manifest, headers=self.auth, params=identity).json())
+        expected = {first.sop_uid: sha256(CT).hexdigest(), str(dataset.SOPInstanceUID): sha256(second).hexdigest()}
+        started = self.client.post(manifest, headers=self.auth, json={**identity, "files": expected})
+        self.assertEqual(started.json(), {"total": 2, "received": []})
+        upload(self.client, CT)
+
+        new_app = create_app(settings=self.settings,
+                             token_verifier=lambda _key, token: Session("owner", "owner@example.com", token, float("inf")))
+        with TestClient(new_app) as reopened:
+            self.assertEqual(reopened.get(manifest, headers=self.auth, params=identity).json(),
+                             {"total": 2, "received": [first.sop_uid]})
+            same_job = reopened.post(manifest, headers=self.auth, json={**identity, "files": {
+                str(dataset.SOPInstanceUID): sha256(second).hexdigest(),
+            }})
+            self.assertEqual(same_job.json(), {"total": 2, "received": [first.sop_uid]})
+            conflict = reopened.post(manifest, headers=self.auth, json={**identity, "files": {first.sop_uid: "a" * 64}})
+            self.assertEqual(conflict.status_code, 409)
+            upload(reopened, second)
+            finished = reopened.get(manifest, headers=self.auth, params=identity).json()
+            self.assertEqual(finished["total"], 2)
+            self.assertEqual(set(finished["received"]), set(expected))
+        self.assertIsNone(self.client.get(manifest, headers=self.viewer_auth, params=identity).json())
+        self.assertEqual(self.client.get(manifest, params=identity).status_code, 401)
+
     def test_multiframe_upload_raw_frame_measure_profile_report_pdf_and_anonymize(self):
         from dicom_input import read_dicom_frame
 

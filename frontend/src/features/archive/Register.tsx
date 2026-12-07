@@ -1,8 +1,17 @@
 import { useRef, useState } from "react";
 import dicomParser from "dicom-parser";
-import { ApiClient, ApiError, assertUpload, seriesPath } from "../../shared/api";
+import { ApiClient, ApiError, assertUpload, query, seriesPath } from "../../shared/api";
 import { Dialog } from "../../shared/ui";
+import { sha256Hex } from "../../shared/lib";
 import type { Study } from "../../entities";
+
+type Original = { file: File; uid: string; digest: string };
+type ImportStatus = { total: number; received: string[] };
+
+function retryAfterSeconds(error: unknown) {
+  const seconds = error instanceof ApiError && error.status === 429 ? Number(error.retryAfter) : 0;
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0;
+}
 
 export function Register({
   api,
@@ -19,8 +28,9 @@ export function Register({
       study_id: "",
       series_id: "",
     }),
-    [files, setFiles] = useState<File[]>([]),
+    [files, setFiles] = useState<Original[]>([]),
     [uploadedCount, setUploadedCount] = useState(0),
+    [expectedCount, setExpectedCount] = useState(0),
     [checkingFile, setCheckingFile] = useState(false),
     [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
@@ -34,24 +44,22 @@ export function Register({
     setComplete(false);
     setFiles([]);
     setUploadedCount(0);
+    setExpectedCount(0);
     setRejectedFile(false);
     const picked = nextList ? Array.from(nextList) : [];
     setCheckingFile(picked.length > 0);
     if (picked.length === 0) return;
     try {
       for (const f of picked) assertUpload(f);
-      const ds = dicomParser.parseDicom(
-        new Uint8Array(await picked[0].arrayBuffer()),
-        { untilTag: "x7fe00010" },
-      );
-      if (version !== selection.current) return;
-      const value = (tag: string) => ds.string(tag)?.trim() || "";
-      const identity = {
-        issuer: value("x00100021"),
-        patient_id: value("x00100020"),
-        study_id: value("x0020000d"),
-        series_id: value("x0020000e"),
-      };
+      const read = (bytes: ArrayBuffer) => dicomParser.parseDicom(new Uint8Array(bytes), { untilTag: "x7fe00010" });
+      const identify = (ds: ReturnType<typeof read>) => ({
+        issuer: ds.string("x00100021")?.trim() || "",
+        patient_id: ds.string("x00100020")?.trim() || "",
+        study_id: ds.string("x0020000d")?.trim() || "",
+        series_id: ds.string("x0020000e")?.trim() || "",
+      });
+      const firstBytes = await picked[0].arrayBuffer();
+      const identity = identify(read(firstBytes));
       if (!identity.patient_id || !identity.issuer) {
         throw new Error(
           "DICOM 헤더에 환자 ID 또는 발급 주체가 없습니다. 비식별 환자 ID와 발급 주체가 포함된 DICOM을 다시 내보낸 뒤 선택하세요.",
@@ -62,10 +70,27 @@ export function Register({
           "DICOM 헤더에 검사 UID 또는 시리즈 UID가 없습니다. 검사와 시리즈 식별자가 포함된 원본을 다시 선택하세요.",
         );
       }
+      const originals = new Map<string, Original>();
+      for (const [index, file] of picked.entries()) {
+        const bytes = index === 0 ? firstBytes : await file.arrayBuffer();
+        if (version !== selection.current) return;
+        const ds = read(bytes);
+        if (JSON.stringify(identify(ds)) !== JSON.stringify(identity)) {
+          throw new Error("같은 환자, 검사, 시리즈의 DICOM 파일만 함께 선택하세요.");
+        }
+        const uid = ds.string("x00080018")?.trim();
+        if (!uid) throw new Error("SOP Instance UID가 없는 DICOM 파일이 포함돼 있습니다.");
+        const digest = await sha256Hex(bytes);
+        if (originals.has(uid) && originals.get(uid)?.digest !== digest) {
+          throw new Error("같은 SOP Instance UID를 가진 서로 다른 원본이 선택됐습니다.");
+        }
+        originals.set(uid, { file, uid, digest });
+      }
+      if (version !== selection.current) return;
       setForm(identity);
-      setFiles(picked);
+      setFiles([...originals.values()]);
       if (picked.length > 1) {
-        setMessage(`${picked.length}개 DICOM 파일이 선택되었습니다.`);
+        setMessage(`${originals.size}개 DICOM 파일이 선택되었습니다.`);
       }
     } catch (error) {
       if (version !== selection.current) return;
@@ -106,40 +131,73 @@ export function Register({
                 study_id: form.study_id,
               });
             }
-            for (let i = uploadedCount; i < files.length; i++) {
-              const currentFile = files[i];
-              setTransfer({ index: i, percent: 0 });
+            const base = seriesPath(form.study_id, form.series_id);
+            const status = files.length ? await api.post<ImportStatus>(base + "/import-manifest", {
+              issuer: form.issuer, patient_id: form.patient_id,
+              files: Object.fromEntries(files.map(({ uid, digest }) => [uid, digest])),
+            }) : { total: 0, received: [] };
+            const received = new Set(status.received);
+            setUploadedCount(received.size);
+            setExpectedCount(status.total);
+            for (const { file, uid } of files) {
+              if (received.has(uid)) continue;
+              const index = received.size;
+              setTransfer({ index, percent: 0 });
               const data = new FormData();
               data.set("issuer", form.issuer);
               data.set("patient_id", form.patient_id);
               data.set("allow_multiframe", "true");
-              data.set("file", currentFile);
-              const result = await api.upload<any>(
-                seriesPath(form.study_id, form.series_id) + "/instances",
+              data.set("file", file);
+              const send = () => api.upload<{ completed: boolean; stage: string; error_code?: string; status?: string; message?: string }>(
+                base + "/instances",
                 data,
-                (percent) => setTransfer({ index: i, percent }),
+                (percent) => setTransfer({ index, percent }),
               );
+              const result = await send().catch(async (error) => {
+                const seconds = retryAfterSeconds(error);
+                if (!seconds || seconds > 120) throw error;
+                setTransfer(null);
+                setMessage(`서버의 요청 한도에 도달했습니다. ${seconds}초 뒤 이 파일부터 자동으로 이어서 등록합니다.`);
+                await new Promise<void>((resolve) => window.setTimeout(resolve, seconds * 1000));
+                setMessage("");
+                setTransfer({ index, percent: 0 });
+                return send();
+              });
               if (!result.completed) {
                 setMessage(
-                  `등록 보류 / 부분 실패 (${i + 1}/${files.length}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`,
+                  `등록 보류 / 부분 실패 (${index + 1}/${status.total}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`,
                 );
                 return;
               }
-              setUploadedCount(i + 1);
+              received.add(uid);
+              setUploadedCount(received.size);
+            }
+            let total = 0;
+            if (files.length) {
+              setTransfer(null);
+              const confirmed = await api.get<ImportStatus | null>(base + "/import-manifest" + query({
+                issuer: form.issuer, patient_id: form.patient_id,
+              }));
+              if (!confirmed) throw new Error("서버의 등록 목록을 확인하지 못했습니다. 같은 원본을 다시 선택해 확인하세요.");
+              total = confirmed.total;
+              setUploadedCount(confirmed.received.length);
+              setExpectedCount(total);
+              if (confirmed.received.length < total) {
+                setMessage("등록할 나머지 원본 파일을 선택하세요.");
+                return;
+              }
             }
             setComplete(true);
             setMessage(
-              files.length > 1
-                ? `환자·검사와 원본 ${files.length}장 일괄 등록 완료`
+              total > 1
+                ? `환자·검사와 원본 ${total}장 일괄 등록 완료`
                 : files.length === 1
                   ? "환자·검사와 원본 등록 완료"
                   : "환자와 검사 등록 완료 · 연결된 영상은 아직 없습니다.",
             );
           } catch (error) {
-            const retrySeconds = error instanceof ApiError && error.status === 429
-              ? Number(error.retryAfter)
-              : 0;
-            setMessage(Number.isSafeInteger(retrySeconds) && retrySeconds > 0
+            const retrySeconds = retryAfterSeconds(error);
+            setMessage(retrySeconds
               ? `서버의 요청 한도에 도달했습니다. ${retrySeconds}초 뒤 등록을 다시 시도하세요. 저장이 끝난 파일은 다시 전송하지 않습니다.`
               : (error as Error).message);
           } finally {
@@ -173,7 +231,7 @@ export function Register({
             {label}
             <input
               required={key !== "series_id" || files.length > 0}
-              disabled={busy || checkingFile}
+              disabled={busy || checkingFile || files.length > 0}
               maxLength={128}
               value={form[key as keyof typeof form]}
               onChange={(e) => {
@@ -193,7 +251,7 @@ export function Register({
             ? "등록 중…"
             : checkingFile
               ? "DICOM 헤더 확인 중…"
-              : uploadedCount > 0 && uploadedCount < files.length
+              : uploadedCount > 0 && uploadedCount < expectedCount
                 ? "실패한 파일부터 이어서 등록"
                 : "검사 및 선택한 원본 등록"}
         </button>
@@ -201,13 +259,16 @@ export function Register({
           <div>
             <p role="status">
               {transfer
-                ? `파일 ${transfer.index + 1}/${files.length}: ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
-                : "환자와 검사 정보 등록 중"}
+                ? `파일 ${transfer.index + 1}/${expectedCount}: ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
+                : "검사 정보와 이전 등록 상태 확인 중"}
             </p>
             {transfer && transfer.percent < 100 && (
               <progress aria-label="현재 파일 전송 진행률" value={transfer.percent} max={100} />
             )}
           </div>
+        )}
+        {expectedCount > 0 && (
+          <p role="status">{uploadedCount}/{expectedCount}개 원본 저장{uploadedCount < expectedCount && ` · ${expectedCount - uploadedCount}개 남음`}</p>
         )}
         {message && (
           <p role="status" className={complete ? "good" : "warning"}>
