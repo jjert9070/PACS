@@ -520,6 +520,22 @@ it("defaults to the select tool, supports 2D QWER shortcuts with Korean IME, and
     "aria-pressed",
     "true",
   );
+  expect(screen.getByRole("button", { name: "선택 도구" })).toHaveAttribute(
+    "aria-keyshortcuts",
+    "q",
+  );
+  expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute(
+    "aria-keyshortcuts",
+    "w",
+  );
+  expect(screen.getByRole("button", { name: "확대 도구" })).toHaveAttribute(
+    "aria-keyshortcuts",
+    "e",
+  );
+  expect(screen.getByRole("button", { name: "이동 도구" })).toHaveAttribute(
+    "aria-keyshortcuts",
+    "r",
+  );
 
   fireEvent.keyDown(window, { key: "ㅈ", code: "KeyW" });
   expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute(
@@ -544,6 +560,12 @@ it("defaults to the select tool, supports 2D QWER shortcuts with Korean IME, and
     "aria-pressed",
     "true",
   );
+
+  expect(screen.getByRole("complementary", { name: "시리즈 목록" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "좌측 패널 숨기기" }));
+  expect(
+    screen.queryByRole("complementary", { name: "시리즈 목록" }),
+  ).not.toBeInTheDocument();
 
   expect(screen.getByRole("complementary", { name: "판독 패널" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "우측 패널 숨기기" }));

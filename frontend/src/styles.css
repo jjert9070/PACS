@@ -3332,3 +3332,60 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     opacity: 0.7;
   }
 }
+.tool-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  margin-left: 2px;
+  border-radius: 3px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-family: "Cascadia Mono", monospace;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+button.selected .tool-kbd {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+.panel-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.panel-heading-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+}
+.mpr-cell[data-tool="pan"],
+.mpr-cell[data-tool="rotate"] {
+  cursor: grab;
+}
+.mpr-cell[data-tool="pan"]:active,
+.mpr-cell[data-tool="rotate"]:active {
+  cursor: grabbing;
+}
+.mpr-cell[data-tool="zoom"] {
+  cursor: ns-resize;
+}
+.mpr-cell[data-tool="window"] {
+  cursor: move;
+}
+.mpr-cell[data-tool="pick"],
+.mpr-cell[data-tool="scissors"] {
+  cursor: crosshair;
+}
+.mpr-cell:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: -2px;
+}
