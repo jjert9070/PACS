@@ -351,7 +351,7 @@ tr:hover td {
 .menu-bar button {
   border: none;
   background: transparent;
-  min-height: 22px;
+  min-height: 24px;
   font-size: 10px;
   padding: 3px 6px;
 }
@@ -496,7 +496,7 @@ tr:hover td {
 }
 .panel-heading button {
   padding: 2px 7px;
-  min-height: 22px;
+  min-height: 24px;
 }
 .series-card {
   border: 1px solid #1e2c40;
@@ -2538,6 +2538,7 @@ dialog > header button {
   border-right: 2px solid #a855f7;
 }
 .frame-control > button {
+  min-width: 24px;
   min-height: 24px;
   padding: 1px 6px;
   flex-shrink: 0;
