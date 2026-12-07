@@ -127,16 +127,27 @@ export function Login({
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          {(error || notice) && (
+          {error ? (
             <p className="error" role="alert">
-              {error || notice}
+              {error}
             </p>
-          )}
-          <button className="primary full" disabled={busy}>
+          ) : notice ? (
+            /만료|오류|실패|거절|차단|권한|못|불가|경고|초과/.test(notice) ? (
+              <p className="error" role="alert">
+                {notice}
+              </p>
+            ) : (
+              <p className="login-notice" role="status">
+                {notice}
+              </p>
+            )
+          ) : null}
+          <button type="submit" className="primary full" disabled={busy}>
             {busy ? "로그인 확인 중…" : "로그인 →"}
           </button>
         </form>
         <button
+          type="button"
           className="motion-toggle"
           onClick={() => setPaused((n) => !n)}
           aria-pressed={paused}

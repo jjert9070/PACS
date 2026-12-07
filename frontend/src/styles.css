@@ -3430,3 +3430,12 @@ button.selected .tool-kbd {
   outline: 2px solid #7dd3fc;
   outline-offset: -2px;
 }
+.login-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+  font-size: 12px;
+}
