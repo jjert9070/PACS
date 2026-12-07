@@ -759,3 +759,41 @@ it("keeps calibrated cards on the device only with their calibration (#113 B6.2,
   expect(bad((m) => (m.reliability = "not_computed"))).toBeNull();
   expect(bad((m) => ((m.error_mm = null), (m.reliability = "low")))).toBeNull();
 });
+
+it("shows an indeterminate progressbar with elapsed time while AI inference is running", async () => {
+  let resolveAnalyze!: (value: unknown) => void;
+  let capturedRequestId = "";
+  const pending = new Promise((resolve) => {
+    resolveAnalyze = resolve;
+  });
+  const api = {
+    getSession: () => ({ uid: "u1" }),
+    post: vi.fn((path: string, body: { request_id?: string }) => {
+      if (path.endsWith("/analyze")) {
+        capturedRequestId = body.request_id ?? "";
+        return pending;
+      }
+      return Promise.resolve({ source: { ...base, request_id: body.request_id }, cards: [], arch: null, version_token: "v1", revision: 1 });
+    }),
+  } as any;
+  render(
+    <DentalPanel
+      source={dicom}
+      api={api}
+      measurement
+      panorama={false}
+      aiMode="runtime"
+      draft={draftOf([])}
+      position={null}
+      onDraft={vi.fn()}
+      onMove={vi.fn()}
+      savedDraft={() => null}
+      onForget={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "AI 예측 불러오기" }));
+  expect(screen.getByRole("progressbar")).toBeTruthy();
+  expect(screen.getByText(/경과/)).toBeTruthy();
+  resolveAnalyze({ source: { ...base, request_id: capturedRequestId }, status: "ok", fallback: null, cards: [] });
+  await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
+});
