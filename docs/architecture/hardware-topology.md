@@ -1,6 +1,6 @@
 # PACS JCloud 하드웨어 토폴로지 및 운영 설계
 
-최종 확인일: 2026-12-07
+최종 확인일: 2026-12-08
 
 본 문서는 JCloud 환경에서 웹 PACS 운영 서버와 고용량 AI 추론 및 검증 서버를 분리 구성한 하드웨어 토폴로지, 디스크 배치, 네트워크 포트 보안 정책, 유지보수 전략을 기록합니다.
 
@@ -62,6 +62,11 @@ flowchart LR
 |---|---|---|
 | **운영 웹서버 (`202446129-pacs`)** | `7777/tcp` (SSH), `80/tcp` (Nginx), `8080/tcp` (Nginx 보조) | Orthanc(`8042`, `4242`), 레거시 Streamlit(`8501`), FastAPI(`8000`, `127.0.0.1` 바인딩) |
 | **고용량 처리 서버 (`202446129`)** | `7777/tcp` (SSH) | 그 외 모든 인바운드 포트 차단 |
+
+### Nginx HTTP 보안 헤더 및 캐시 정책 (`202446129-pacs`)
+- 전역 보안 헤더(`/etc/nginx/snippets/pacs-security-headers.conf`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- 숨김 점파일(`/.env`, `/.git` 등): `location ~ /\. { return 404; }`로 직접 차단
+- 캐시 정책: `index.html`과 `/api/`는 `Cache-Control: no-store`, 해시 정적 자산(`/assets/`)은 `Cache-Control: public, max-age=31536000, immutable` 적용
 
 ## 5. 성능 실측 및 설계 근거
 
