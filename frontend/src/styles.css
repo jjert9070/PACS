@@ -551,7 +551,7 @@ tr:hover td {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #3a4f64;
+  color: #94a3b8;
   flex-shrink: 0;
 }
 .thumbnail small {
@@ -2889,7 +2889,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #64748b;
+  color: #94a3b8;
   font-size: 14px;
   border-radius: 4px;
   margin-right: 2px;
