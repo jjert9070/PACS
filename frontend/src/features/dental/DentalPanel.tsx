@@ -27,6 +27,12 @@ type Analyze = {
 const MAX_LABEL_BYTES = 500_000;
 const AI_TIMEOUT_MS = 420_000;
 
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return mins > 0 ? `${mins}분 ${secs}초` : `${secs}초`;
+}
+
 export function DentalPanel({
   source,
   api,
@@ -72,12 +78,22 @@ export function DentalPanel({
     [assumeMm, setAssumeMm] = useState(false),
     [center, setCenter] = useState(["", "", ""]),
     [size, setSize] = useState(["8", "8", "10"]),
-    [angle, setAngle] = useState("0");
+    [angle, setAngle] = useState("0"),
+    [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     alive.current = controller;
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    if (!busy) {
+      setElapsedSec(0);
+      return;
+    }
+    setElapsedSec(0);
+    const id = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [busy]);
 
   const seriesUid = source.series.series_id;
   const noteOwner = api.getSession()?.uid;
@@ -271,6 +287,23 @@ export function DentalPanel({
       }
     });
 
+  const progressBanner = busy ? (
+    <div className="dental-progress" role="status" aria-live="polite" aria-busy="true">
+      <div className="dental-progress-head">
+        <span>{busy}…</span>
+        <span className="dental-progress-elapsed">{formatElapsed(elapsedSec)} 경과</span>
+      </div>
+      <div
+        className="dental-progress-track"
+        role="progressbar"
+        aria-label={busy}
+        aria-valuetext={`${busy} (${formatElapsed(elapsedSec)} 경과)`}
+      >
+        <div className="dental-progress-bar" />
+      </div>
+    </div>
+  ) : null;
+
   if (!draft)
     return (
       <section className="panel-content dental-panel">
@@ -281,6 +314,7 @@ export function DentalPanel({
         <button type="button" disabled={!!busy} onClick={() => void open()}>
           {busy || "이 시리즈로 시작"}
         </button>
+        {progressBanner}
         {error && <p className="warning" role="alert">{error}</p>}
       </section>
     );
@@ -299,7 +333,7 @@ export function DentalPanel({
       {draft.source.source_dimensions && (
         <p className="hint">파노라마와 단면은 축소 해상도로 표시합니다. 환자 좌표는 원본 기준입니다.</p>
       )}
-      {busy && <p role="status">{busy}…</p>}
+      {progressBanner}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="warning" role="alert">{error}</p>}
       {conflict && (
