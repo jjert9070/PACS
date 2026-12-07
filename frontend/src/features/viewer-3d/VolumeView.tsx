@@ -142,6 +142,7 @@ export function VolumeView({
     pointer: number; x: number; y: number; position: Vec3; camera: ReturnType<typeof mprCameraState>;
   } | null>(null);
   const zoom3DStart = useRef<{ pointer: number; lastY: number } | null>(null);
+  const lastCommandNonceRef = useRef(command3D?.nonce ?? 0);
   const [localSelectedPane, setLocalSelectedPane] = useState<0 | 1 | 2 | 3>(3);
   const [pan3D, setPan3D] = useState(false);
   const activePane = selectedPane ?? localSelectedPane;
@@ -973,7 +974,8 @@ export function VolumeView({
     views.current[3]?.resetView?.();
   }, [resetNonce]);
   useEffect(() => {
-    if (!command3D) return;
+    if (!command3D || command3D.nonce === lastCommandNonceRef.current) return;
+    lastCommandNonceRef.current = command3D.nonce;
     if (command3D.type === "fit3d") {
       fit3D();
     } else if (command3D.type === "reset3d") {
@@ -985,6 +987,9 @@ export function VolumeView({
       selectVolumePreset(command3D.preset);
     }
   }, [command3D?.nonce]);
+  useEffect(() => {
+    setSoloPane((cur) => (cur !== null ? activePane : null));
+  }, [activePane]);
   useEffect(() => {
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
@@ -1616,6 +1621,23 @@ export function VolumeView({
                 view.renderer.resetCameraClippingRange();
                 view.rw.getRenderWindow().render();
               }}
+              onPointerUpCapture={(e) => {
+                if (i === 3 && zoom3DStart.current?.pointer === e.pointerId) {
+                  zoom3DStart.current = null;
+                  if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  e.stopPropagation();
+                  return;
+                }
+                if (i === 3 && pan3DStart.current?.pointer === e.pointerId) {
+                  pan3DStart.current = null;
+                  if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  e.stopPropagation();
+                }
+              }}
               onPointerDown={(e) => {
                 if (e.button !== 0 || (e.target as HTMLElement)?.closest("button,input,select")) return;
                 if (i === 3) {
@@ -1893,7 +1915,10 @@ export function VolumeView({
                       aria-label="3D 화면만 보기"
                       aria-pressed={soloPane === 3}
                       title={soloPane === 3 ? "4분할 보기로 복귀" : "3D 화면만 보기"}
-                      onClick={() => setSoloPane((pane) => (pane === 3 ? null : 3))}
+                      onClick={() => {
+                        selectPane(3);
+                        setSoloPane((pane) => (pane === 3 ? null : 3));
+                      }}
                     >
                       {soloPane === 3 ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
                     </button>
