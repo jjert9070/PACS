@@ -139,8 +139,15 @@ export default function WorkstationPage() {
     [panes, setPanes] = useState<(Pane | null)[]>([null, null, null, null]),
     [active, setActive] = useState(0),
     [layout, setLayout] = useState("1x1"),
-    [tool, setTool] = useState<Tool>("window"),
+    [tool, setTool] = useState<Tool>("select"),
     [mprTool, setMprTool] = useState<"window" | "zoom" | "pan">("window"),
+    [volumePane, setVolumePane] = useState<0 | 1 | 2 | 3>(3),
+    [volumeTool3D, setVolumeTool3D] = useState<"rotate" | "pan" | "zoom">("rotate"),
+    [volumeCommand3D, setVolumeCommand3D] = useState<{
+      type: "fit3d" | "reset3d" | "preset3d";
+      preset?: "ct_bone" | "ct_soft" | "default";
+      nonce: number;
+    } | null>(null),
     [mode, setMode] = useState("stack"),
     [volumeReady, setVolumeReady] = useState<{ key: string; mode: "preview" | "vtk" | "fallback" } | null>(null),
     [preferredRightTab, setRightTab] = useState("report"),
@@ -1436,8 +1443,28 @@ export default function WorkstationPage() {
         return;
       const k = event.key.toLowerCase();
       if (mode !== "stack") {
-        if (!event.ctrlKey && !event.metaKey && !event.altKey && k === "s" && pane)
-          void takeSnapshot();
+        if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+          if (k === "s" && pane) {
+            void takeSnapshot();
+          } else if (volumeMode === "vtk") {
+            if (k === "1" || k === "2" || k === "3" || k === "4") {
+              setVolumePane((Number(k) - 1) as 0 | 1 | 2 | 3);
+            } else if (volumePane === 3) {
+              if (k === "q") setVolumeTool3D("rotate");
+              else if (k === "w") setVolumeTool3D("zoom");
+              else if (k === "e") setVolumeTool3D("pan");
+              else if (k === "r")
+                setVolumeCommand3D((cur) => ({ type: "fit3d", nonce: (cur?.nonce ?? 0) + 1 }));
+              else if (k === "0")
+                setVolumeCommand3D((cur) => ({ type: "reset3d", nonce: (cur?.nonce ?? 0) + 1 }));
+            } else {
+              if (k === "q") setMprTool("window");
+              else if (k === "w") setMprTool("zoom");
+              else if (k === "e") setMprTool("pan");
+              else if (k === "r" || k === "0") reset();
+            }
+          }
+        }
         return;
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && k === "z") {
@@ -1506,7 +1533,13 @@ export default function WorkstationPage() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active, mode, tool, annotationsLocked, annotationsHidden]);
+  }, [frame, pane, active, mode, volumeMode, volumePane, tool, annotationsLocked, annotationsHidden]);
+  useEffect(() => {
+    if (!notice || !session || busy) return;
+    if (/실패|오류|거절|차단|충돌|만료|다릅니다|초과|불일치|없습니다|권한/.test(notice)) return;
+    const timer = window.setTimeout(() => setNotice(""), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice, session, busy]);
   useEffect(() => {
     const closeMenus = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -2115,31 +2148,79 @@ export default function WorkstationPage() {
           </button>
           <span className="ribbon-sep" aria-hidden="true" />
           </>}
-          {primaryNavTools.map(([key, label, Icon]) => {
-            const mprSupported =
-              key === "window" || key === "zoom" || key === "pan";
-            if (mode === "volume" && (!mprSupported || volumeMode !== "vtk")) return null;
-            const selected = (mode === "stack" ? tool : mprTool) === key;
-            return (
+          {mode === "volume" && volumeMode === "vtk" && (
+            <span className="volume-pane-badge" aria-live="polite">
+              선택: {volumePane === 3 ? "3D Volume" : ["Axial", "Coronal", "Sagittal"][volumePane]}
+            </span>
+          )}
+          {mode === "volume" && volumeMode === "vtk" && volumePane === 3 ? (
+            <>
+              {(
+                [
+                  ["rotate", "회전", RotateCw, "Q"],
+                  ["zoom", "확대", ZoomIn, "W"],
+                  ["pan", "이동", Hand, "E"],
+                ] as const
+              ).map(([key, label, Icon, shortcut]) => {
+                const selected = volumeTool3D === key;
+                return (
+                  <button
+                    type="button"
+                    key={`3d-${key}`}
+                    title={`3D ${label} (${shortcut})`}
+                    aria-label={`3D ${label} 도구`}
+                    aria-pressed={selected}
+                    className={selected ? "selected" : ""}
+                    disabled={!pane}
+                    onClick={() => {
+                      setVolumeTool3D(key);
+                      setOpenToolMenu("");
+                    }}
+                  >
+                    <Icon size={15} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
               <button
                 type="button"
-                title={label}
-                aria-label={`${label} 도구`}
-                aria-pressed={selected}
-                className={selected ? "selected" : ""}
-                key={key}
                 disabled={!pane}
+                title="3D 전체 맞춤 (R / Home)"
                 onClick={() => {
-                  if (mode === "stack") setTool(key);
-                  else if (mprSupported) setMprTool(key);
+                  setVolumeCommand3D((cur) => ({ type: "fit3d", nonce: (cur?.nonce ?? 0) + 1 }));
                   setOpenToolMenu("");
                 }}
               >
-                <Icon size={15} />
-                <span>{label}</span>
+                전체 맞춤
               </button>
-            );
-          })}
+            </>
+          ) : (
+            primaryNavTools.map(([key, label, Icon]) => {
+              const mprSupported =
+                key === "window" || key === "zoom" || key === "pan";
+              if (mode === "volume" && (!mprSupported || volumeMode !== "vtk")) return null;
+              const selected = (mode === "stack" ? tool : mprTool) === key;
+              return (
+                <button
+                  type="button"
+                  title={label}
+                  aria-label={`${label} 도구`}
+                  aria-pressed={selected}
+                  className={selected ? "selected" : ""}
+                  key={key}
+                  disabled={!pane}
+                  onClick={() => {
+                    if (mode === "stack") setTool(key);
+                    else if (mprSupported) setMprTool(key);
+                    setOpenToolMenu("");
+                  }}
+                >
+                  <Icon size={15} />
+                  <span>{label}</span>
+                </button>
+              );
+            })
+          )}
           {(mode === "stack" || volumeMode === "vtk") && <div className="tool-flyout">
             <button
               type="button"
@@ -2153,30 +2234,66 @@ export default function WorkstationPage() {
               프리셋 <ChevronDown size={13} />
             </button>
             {openToolMenu === "preset" && (
-              <div className="flyout-panel" role="menu" aria-label="CT 윈도우 프리셋">
-                {presets.map((p, i) => (
-                  <button
-                    key={p[0]}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      preset(i);
-                      setOpenToolMenu("");
-                    }}
-                  >
-                    {i + 1} {p[0]} (WL {p[1]} / WW {p[2]})
-                  </button>
-                ))}
-                {mode === "stack" && <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    applyHangingProtocol();
-                    setOpenToolMenu("");
-                  }}
-                >
-                  <Sparkles size={13} /> Hanging Protocol 자동 배치
-                </button>}
+              <div
+                className="flyout-panel"
+                role="menu"
+                aria-label={
+                  mode === "volume" && volumePane === 3
+                    ? "3D 볼륨 프리셋"
+                    : "CT 윈도우 프리셋"
+                }
+              >
+                {mode === "volume" && volumePane === 3 ? (
+                  (
+                    [
+                      ["ct_bone", "3D CT-Bone"],
+                      ["ct_soft", "3D CT-Soft"],
+                      ["default", "3D Full Range"],
+                    ] as const
+                  ).map(([presetKey, label]) => (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setVolumeCommand3D((cur) => ({
+                          type: "preset3d",
+                          preset: presetKey,
+                          nonce: (cur?.nonce ?? 0) + 1,
+                        }));
+                        setOpenToolMenu("");
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))
+                ) : (
+                  <>
+                    {presets.map((p, i) => (
+                      <button
+                        key={p[0]}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          preset(i);
+                          setOpenToolMenu("");
+                        }}
+                      >
+                        {i + 1} {p[0]} (WL {p[1]} / WW {p[2]})
+                      </button>
+                    ))}
+                    {mode === "stack" && <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        applyHangingProtocol();
+                        setOpenToolMenu("");
+                      }}
+                    >
+                      <Sparkles size={13} /> Hanging Protocol 자동 배치
+                    </button>}
+                  </>
+                )}
               </div>
             )}
           </div>}
@@ -2257,7 +2374,7 @@ export default function WorkstationPage() {
             )}
           </div>
           </>}
-          {(mode === "stack" || volumeMode === "vtk") && <div className="tool-flyout">
+          {(mode === "stack" || (volumeMode === "vtk" && volumePane < 3)) && <div className="tool-flyout">
             <button
               type="button"
               disabled={!pane}
@@ -2418,7 +2535,18 @@ export default function WorkstationPage() {
             <FileCode2 size={14} /> 태그
           </button>
           {(mode === "stack" || volumeMode === "vtk") && (
-            <button type="button" disabled={!pane} title="보기 초기화 (0)" onClick={reset}>
+            <button
+              type="button"
+              disabled={!pane}
+              title={mode === "volume" && volumePane === 3 ? "3D 시점 초기화" : "보기 초기화 (0)"}
+              onClick={() => {
+                if (mode === "volume" && volumePane === 3) {
+                  setVolumeCommand3D((cur) => ({ type: "reset3d", nonce: (cur?.nonce ?? 0) + 1 }));
+                } else {
+                  reset();
+                }
+              }}
+            >
               초기화
             </button>
           )}
@@ -2892,7 +3020,9 @@ export default function WorkstationPage() {
               <div className="tool-guide-bar" role="status">
                 <span tabIndex={0}>
                   {volumeMode === "vtk"
-                    ? `MPR 단면 드래그: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"} | 3D: 드래그 또는 방향키로 회전, 휠 또는 +/−로 확대 및 축소, Home으로 전체 맞춤`
+                    ? volumePane === 3
+                      ? `3D Volume 선택됨 | 단축키 Q: 회전, W: 확대, E: 이동, R: 전체 맞춤, 1~4: 뷰 선택 | 현재: ${volumeTool3D === "rotate" ? "회전" : volumeTool3D === "zoom" ? "확대 및 축소" : "이동"}`
+                      : `${["Axial", "Coronal", "Sagittal"][volumePane]} 선택됨 | 단축키 Q: W/L, W: 확대, E: 이동, R: 초기화, 1~4: 뷰 선택 | 현재: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"}`
                     : volumeMode === "fallback"
                       ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
                       : volumeMode === "preview"
@@ -2938,6 +3068,11 @@ export default function WorkstationPage() {
                     frames={annotationsHidden ? undefined : pane.frames}
                     api={api}
                     activeTool={mprTool}
+                    selectedPane={volumePane}
+                    onSelectPane={setVolumePane}
+                    tool3D={volumeTool3D}
+                    onTool3DChange={setVolumeTool3D}
+                    command3D={volumeCommand3D}
                     windowLevel={{
                       center: frame?.view.center ?? null,
                       width: frame?.view.width ?? null,
@@ -3353,10 +3488,11 @@ export default function WorkstationPage() {
           </section>
           {rightVisible && (
             <aside className="reading-panel" aria-label="판독 패널">
-              <div
-                className="tabs"
-                role="tablist"
-                aria-label="판독 기능"
+              <div className="reading-panel-header">
+                <div
+                  className="tabs"
+                  role="tablist"
+                  aria-label="판독 기능"
                 onKeyDown={(e) => {
                   const order = ["measure", "report", "audit", "processing"];
                   if (dental.available) order.push("dental");
@@ -3434,6 +3570,16 @@ export default function WorkstationPage() {
                     치과
                   </button>
                 )}
+                </div>
+                <button
+                  type="button"
+                  className="panel-hide-btn"
+                  aria-label="우측 패널 숨기기"
+                  title="우측 패널 숨기기"
+                  onClick={() => setRightVisible(false)}
+                >
+                  <PanelRightClose size={14} aria-hidden="true" />
+                </button>
               </div>
               {rightTab === "dental" && dental.available && pane ? (
                 <DentalPanel

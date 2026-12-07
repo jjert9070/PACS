@@ -103,6 +103,11 @@ export function VolumeView({
   onPosition,
   pending = false,
   onReady,
+  selectedPane,
+  onSelectPane,
+  tool3D,
+  onTool3DChange,
+  command3D,
 }: {
   source: DicomSource;
   api: ApiClient;
@@ -121,6 +126,11 @@ export function VolumeView({
   onPosition?: (point: Vec3) => void;
   pending?: boolean;
   onReady?: (mode: "preview" | "vtk" | "fallback") => void;
+  selectedPane?: 0 | 1 | 2 | 3;
+  onSelectPane?: (pane: 0 | 1 | 2 | 3) => void;
+  tool3D?: "rotate" | "pan" | "zoom";
+  onTool3DChange?: (tool: "rotate" | "pan" | "zoom") => void;
+  command3D?: { type: "fit3d" | "reset3d" | "preset3d"; preset?: VolumePreset; nonce: number } | null;
 }) {
   const keyboardHelpId = useId();
   const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any; Renderer: any } | null>(null);
@@ -131,7 +141,17 @@ export function VolumeView({
   const pan3DStart = useRef<{
     pointer: number; x: number; y: number; position: Vec3; camera: ReturnType<typeof mprCameraState>;
   } | null>(null);
+  const zoom3DStart = useRef<{ pointer: number; lastY: number } | null>(null);
+  const [localSelectedPane, setLocalSelectedPane] = useState<0 | 1 | 2 | 3>(3);
   const [pan3D, setPan3D] = useState(false);
+  const activePane = selectedPane ?? localSelectedPane;
+  const effectiveTool3D = tool3D ?? (pan3D ? "pan" : "rotate");
+  const isPan3D = effectiveTool3D === "pan";
+  const isZoom3D = effectiveTool3D === "zoom";
+  const selectPane = (paneIdx: 0 | 1 | 2 | 3) => {
+    setLocalSelectedPane(paneIdx);
+    onSelectPane?.(paneIdx);
+  };
   const last3DCamera = useRef<{
     position: Vec3; focal: Vec3; up: Vec3; angle: number; scale: number;
   } | null>(null);
@@ -941,6 +961,7 @@ export function VolumeView({
     setPointError("");
     setOrbitPoint(null);
     setOpacityPercent(100);
+    onTool3DChange?.("rotate");
     resetClipPlanes();
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
@@ -951,6 +972,19 @@ export function VolumeView({
     }
     views.current[3]?.resetView?.();
   }, [resetNonce]);
+  useEffect(() => {
+    if (!command3D) return;
+    if (command3D.type === "fit3d") {
+      fit3D();
+    } else if (command3D.type === "reset3d") {
+      setOrbitPoint(null);
+      setPan3D(false);
+      onTool3DChange?.("rotate");
+      views.current[3]?.resetView?.();
+    } else if (command3D.type === "preset3d" && command3D.preset) {
+      selectVolumePreset(command3D.preset);
+    }
+  }, [command3D?.nonce]);
   useEffect(() => {
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
@@ -1491,12 +1525,14 @@ export function VolumeView({
           </svg>
           {[0, 1, 2, 3].map((i) => (
             <div
-              className={`mpr-cell ${soloPane !== null && soloPane !== i ? "mpr-hidden" : ""} ${i === 3 && scissorsActive ? "mpr-scissors-active" : ""}`}
+              className={`mpr-cell ${activePane === i ? "mpr-selected" : ""} ${soloPane !== null && soloPane !== i ? "mpr-hidden" : ""} ${i === 3 && scissorsActive ? "mpr-scissors-active" : ""}`}
+              data-selected={activePane === i ? "true" : "false"}
               key={i}
               role={i === 3 ? "region" : undefined}
               aria-label={i === 3 ? "3D 볼륨 조작" : undefined}
               aria-describedby={i === 3 ? keyboardHelpId : undefined}
               tabIndex={i === 3 ? 0 : undefined}
+              onFocus={() => selectPane(i as 0 | 1 | 2 | 3)}
               onKeyDown={i === 3 ? (e) => {
                 if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return;
                 const step = CAMERA_STEPS.find(([key]) => key === e.key);
@@ -1524,8 +1560,18 @@ export function VolumeView({
                 );
               }}
               onPointerDownCapture={(e) => {
-                if (i !== 3 || !pan3D || e.button !== 0 ||
+                selectPane(i as 0 | 1 | 2 | 3);
+                if (i !== 3 || e.button !== 0 ||
                     (e.target as HTMLElement).closest("button,input,select")) return;
+                if (isZoom3D && !scissorsActive) {
+                  zoom3DStart.current = { pointer: e.pointerId, lastY: e.clientY };
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.focus({ preventScroll: true });
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  return;
+                }
+                if (!isPan3D || scissorsActive) return;
                 const camera = views.current[3]?.renderer.getActiveCamera();
                 if (!camera) return;
                 const state = mprCameraState(camera);
@@ -1541,6 +1587,22 @@ export function VolumeView({
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
               onPointerMoveCapture={(e) => {
+                const zoomDrag = zoom3DStart.current;
+                if (i === 3 && zoomDrag && zoomDrag.pointer === e.pointerId) {
+                  const view = views.current[3];
+                  if (view?.renderer && view.rw) {
+                    const dy = e.clientY - zoomDrag.lastY;
+                    zoomDrag.lastY = e.clientY;
+                    if (dy !== 0) {
+                      const camera = view.renderer.getActiveCamera();
+                      camera.zoom(Math.exp(-dy / 200));
+                      view.renderer.resetCameraClippingRange();
+                      view.rw.getRenderWindow().render();
+                    }
+                  }
+                  e.stopPropagation();
+                  return;
+                }
                 const drag = pan3DStart.current;
                 const view = views.current[3];
                 if (i !== 3 || !drag || drag.pointer !== e.pointerId || !view) return;
@@ -1648,6 +1710,7 @@ export function VolumeView({
               }}
               onLostPointerCapture={(e) => {
                 if (i === 3 && pan3DStart.current?.pointer === e.pointerId) pan3DStart.current = null;
+                if (i === 3 && zoom3DStart.current?.pointer === e.pointerId) zoom3DStart.current = null;
                 if (mprDragRef.current?.pointer === e.pointerId) {
                   mprDragRef.current = null;
                 }
@@ -1760,11 +1823,13 @@ export function VolumeView({
                     <button
                       type="button"
                       aria-label="3D 이동 도구"
-                      aria-pressed={pan3D}
-                      title={pan3D ? "드래그로 이동 중. 다시 누르면 회전" : "이동으로 전환 (Shift+드래그로도 이동)"}
+                      aria-pressed={isPan3D}
+                      title={isPan3D ? "드래그로 이동 중. 다시 누르면 회전" : "이동으로 전환 (Shift+드래그로도 이동)"}
                       onClick={() => {
                         setScissorsActive(false);
-                        setPan3D((moving) => !moving);
+                        const nextPan = !isPan3D;
+                        setPan3D(nextPan);
+                        onTool3DChange?.(nextPan ? "pan" : "rotate");
                       }}
                     >
                       <Hand size={14} aria-hidden="true" />
@@ -1880,7 +1945,9 @@ export function VolumeView({
                 {i < 3 ? `휠: 슬라이스 이동 / ${pickPoint ? "클릭: 관심점 선택"
                   : activeTool === "pan" ? "드래그: 이동" : activeTool === "zoom" ? "드래그: 확대" : "드래그: 밝기와 대비"}`
                   : scissorsActive ? "드래그: 절단 범위 그리기"
-                  : pan3D ? "드래그: 이동 / 휠: 확대" : "드래그: 회전 / Shift+드래그: 이동 / 휠: 확대"}
+                  : isPan3D ? "드래그: 이동 / 휠: 확대"
+                  : isZoom3D ? "상하 드래그: 확대 및 축소 / 휠: 확대"
+                  : "드래그: 회전 / Shift+드래그: 이동 / 휠: 확대"}
               </span>
               {i === 3 && !fallback && boxLabel && (
                 <span className="mpr-label mpr-box-label">{boxLabel}</span>
