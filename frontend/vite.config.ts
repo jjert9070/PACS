@@ -40,7 +40,20 @@ export default defineConfig(({ mode }) => {
       ],
     },
     assetsInclude: ["**/*.wasm"],
-    build: { chunkSizeWarningLimit: 1400 },
+    build: {
+      chunkSizeWarningLimit: 1400,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: "vendor-vtk", test: /node_modules[\\/]@kitware[\\/]vtk\.js[\\/]/ },
+              { name: "vendor-cornerstone", test: /node_modules[\\/]@cornerstonejs[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
