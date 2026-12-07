@@ -296,6 +296,9 @@ export function DentalPanel({
           Z축 간격을 확인하지 못한 시리즈입니다. 길이는 참고용입니다.
         </p>
       )}
+      {draft.source.source_dimensions && (
+        <p className="hint">파노라마와 단면은 축소 해상도로 표시합니다. 환자 좌표는 원본 기준입니다.</p>
+      )}
       {busy && <p role="status">{busy}…</p>}
       {notice && <p role="status">{notice}</p>}
       {error && <p className="warning" role="alert">{error}</p>}
@@ -509,6 +512,7 @@ export function DentalPanel({
                 issuer: source.study.issuer,
                 patient_id: source.study.patient_id,
                 mode: "oblique",
+                allow_reduced: true,
                 size: [160, 160],
                 step_mm: 0.25,
                 ...plane,

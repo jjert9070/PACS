@@ -342,6 +342,31 @@ class DetectorTests(unittest.TestCase):
 
 
 class PanoramaApiTests(PluginApiCase):
+    def test_large_panorama_preserves_physical_geometry_without_running_ai(self):
+        native = self.post("source")
+        with patch("src.pacs.domains.imaging.mpr_volume.MAX_VOLUME_VOXELS", 20_000):
+            source = self.post("findings/load")["source"]
+            self.assertEqual(source["source_dimensions"], [48, 48, 24])
+            self.assertEqual(source["shape"], [24, 24, 24])
+            self.assertEqual(source["source_snapshot_id"], native["source_snapshot_id"])
+            for actual, expected in zip(source["center_lps"], native["center_lps"]):
+                self.assertAlmostEqual(actual, expected)
+            guide = self.post("dental-panorama/guide")
+            self.assertEqual((guide["width"], guide["height"], guide["slice_count"]), (24, 24, 24))
+            self.post("dental-panorama/auto-curve")
+            made = self.post("dental-panorama/reconstruct", {"curve": CURVE})
+            place = self.post("dental-panorama/locate", {"artifact_id": made["artifact_id"], "row": 8, "col": 0})
+            self.assertEqual(place["cross_section"]["center_mm"], [-8, 4, 0])
+            section = self.client.post(
+                f"/api/v1/studies/{self.ids['study_id']}/series/{self.ids['series_uid']}/mpr-fallback",
+                headers=self.auth, json={"issuer": self.ids["issuer"], "patient_id": self.ids["patient_id"],
+                                         "mode": "oblique", "size": [24, 24], "step_mm": 0.5,
+                                         "allow_reduced": True, **place["cross_section"]})
+            self.assertEqual(section.status_code, 200, section.text[:400])
+            self.assertEqual(section.json()["derivation"]["source_dimensions"], [48, 48, 24])
+            self.assertEqual(self.save(arch=CURVE)["status"], "saved")
+            self.post("dental-measurement/analyze", {"mode": "ai"}, status=422)
+
     def test_guide_maps_pixels_to_the_drawing_plane(self):
         answer = self.post("dental-panorama/guide", {"index": 12, "slab_mm": 0})
         point = [o + 24 * r + 10 * c for o, r, c in

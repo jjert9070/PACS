@@ -163,10 +163,11 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         finally:
             work.release()
 
-    def open_volume(body: SourceRequest, session: Session):
+    def open_volume(body: SourceRequest, session: Session, *, allow_reduced: bool = False):
         selected = StudyIdentity(body.study_id, PatientIdentity(body.issuer, body.patient_id))
         volume, _, z_meta = load_series_volume_with_meta(
-            cfg.firebase_project_id, session, cfg.local_storage_dir, selected, body.series_uid)
+            cfg.firebase_project_id, session, cfg.local_storage_dir, selected, body.series_uid,
+            allow_reduced=allow_reduced)
         return volume, z_meta
 
     def describe_source(body: SourceRequest, volume, z_meta: dict) -> dict:
@@ -210,18 +211,19 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
 
         return describe_cards(volume, [SpatialFinding.from_dict(item) for item in findings])
 
-    def checked_findings(volume, requested: list[Any], stored: list[dict]) -> list[dict]:
+    def checked_findings(volume, requested: list[Any], stored: list[dict], *, reduced: bool) -> list[dict]:
         from plugins.contracts import ContractError, SpatialFinding
         from plugins.dental_measurement.detector import DetectorUnavailable
 
         findings = [SpatialFinding.from_dict(item) for item in requested]
         predicted = [f for f in findings if f.source == "ai_prediction"]
         if predicted:       # a client cannot invent or edit a prediction; an edited box is "manual"
-            try:
-                known = list(ai_detector().detect(volume))
-            except DetectorUnavailable:
-                known = []
-            known += [SpatialFinding.from_dict(item) for item in stored]
+            known = [SpatialFinding.from_dict(item) for item in stored]
+            if not reduced:
+                try:
+                    known.extend(ai_detector().detect(volume))
+                except DetectorUnavailable:
+                    pass
             if any(item not in known for item in predicted):
                 raise ContractError("invalid_source", "서버의 AI 예측과 다른 결과는 AI 예측으로 저장할 수 없습니다.")
         return [f.to_dict() for f in findings]
@@ -240,7 +242,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
     @router.post("/source")
     def open_source(body: SourceRequest, session: Session = Depends(require_session)) -> dict:
         with guarded(None), one_at_a_time():
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=manager.enabled("dental-panorama"))
             return describe_source(body, volume, z_meta)
 
     @router.post("/dental-measurement/analyze")
@@ -273,7 +275,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         with guarded("dental-panorama"), one_at_a_time():
             from plugins.dental_panorama import plugin
 
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=True)
             index = volume.voxels.shape[0] // 2 if body.index is None else body.index
             result = plugin.guide(volume, index, body.slab_mm)
             png = _rgb_png(result)
@@ -286,7 +288,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         with guarded("dental-panorama"), one_at_a_time():
             from plugins.dental_panorama import auto_arch, plugin
 
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=True)
             source = describe_source(body, volume, z_meta)
             index = volume.voxels.shape[0] // 2 if body.index is None else body.index
             try:
@@ -311,7 +313,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
             from plugins.dental_panorama import plugin
 
             before = listing(body, session)
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=True)
             findings = [SpatialFinding.from_dict(item) for item in body.findings]
             for item in findings:
                 require_same_source(item, volume)
@@ -354,7 +356,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
     @router.post("/findings/load")
     def findings_load(body: FindingsLoadRequest, session: Session = Depends(require_session)) -> dict:
         with guarded(None), one_at_a_time():
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=manager.enabled("dental-panorama"))
             source = describe_source(body, volume, z_meta)
             stored = load_findings(cfg.firebase_project_id, session,
                                    reference(body, session, volume, source["source_snapshot_id"]))
@@ -365,7 +367,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
         with guarded(None), one_at_a_time():
             from plugins.contracts import ContractError
 
-            volume, z_meta = open_volume(body, session)
+            volume, z_meta = open_volume(body, session, allow_reduced=manager.enabled("dental-panorama"))
             source = describe_source(body, volume, z_meta)
             if body.source_snapshot_id != source["source_snapshot_id"]:
                 raise ContractError("source_mismatch", "편집한 뒤 원본이 바뀌었습니다.")
@@ -374,7 +376,8 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session],
             # A plugin that is off must not change or lose what was saved while it was on.
             findings, arch = stored["findings"], stored["arch"]
             if manager.enabled("dental-measurement"):
-                findings = checked_findings(volume, body.findings, stored["findings"])
+                findings = checked_findings(volume, body.findings, stored["findings"],
+                                            reduced="source_dimensions" in z_meta)
             if manager.enabled("dental-panorama"):
                 arch = checked_arch(volume, body.arch)
             cards = cards_for(volume, findings)
