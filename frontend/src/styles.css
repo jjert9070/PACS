@@ -1175,7 +1175,7 @@ dialog > header button {
   gap: 8%;
   align-items: center;
   padding: 110px 8% 100px;
-  overflow: hidden;
+  overflow-x: hidden;
   background: #03070d;
 }
 .login-background {
@@ -1564,16 +1564,13 @@ dialog > header button {
   .pagination span {
     width: 100%;
   }
-  .login-shell {
-  position: relative;
-}
-.login-page {
+  .login-page {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    padding: 100px 22px 100px;
-    gap: 30px;
+    padding: 96px 22px 132px;
+    gap: 28px;
   }
   .login-brand {
     left: 22px;
@@ -1608,9 +1605,9 @@ dialog > header button {
   .login-footer {
     left: 22px;
     right: 22px;
-    gap: 12px;
+    gap: 10px;
     flex-direction: column;
-    font-size: 9px;
+    font-size: 11px;
   }
   .login-background {
     object-position: 45% center;
