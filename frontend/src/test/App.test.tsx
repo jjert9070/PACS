@@ -573,3 +573,28 @@ it("defaults to the select tool, supports 2D QWER shortcuts with Korean IME, and
     screen.queryByRole("complementary", { name: "판독 패널" }),
   ).not.toBeInTheDocument();
 });
+
+it("navigates 2D frames via keyboard slice keys and opens the updated shortcut help dialog with ?", async () => {
+  render(<App />);
+  await loginAndOpen();
+  expect(screen.getByText("시험 프레임 1")).toBeVisible();
+
+  fireEvent.keyDown(window, { key: "PageDown", code: "PageDown" });
+  expect(screen.getByText("시험 프레임 2")).toBeVisible();
+
+  fireEvent.keyDown(window, { key: "End", code: "End" });
+  expect(screen.getByText("시험 프레임 4")).toBeVisible();
+
+  fireEvent.keyDown(window, { key: "PageUp", code: "PageUp" });
+  expect(screen.getByText("시험 프레임 3")).toBeVisible();
+
+  fireEvent.keyDown(window, { key: "Home", code: "Home" });
+  expect(screen.getByText("시험 프레임 1")).toBeVisible();
+
+  fireEvent.keyDown(window, { key: "?", code: "Slash", shiftKey: true });
+  const dialog = await screen.findByRole("dialog", {
+    name: "조작 안내와 연결 상태",
+  });
+  expect(within(dialog).getByText(/2D 뷰어 단축키/)).toBeVisible();
+  expect(within(dialog).getByText(/MPR 및 3D 뷰어 단축키/)).toBeVisible();
+});

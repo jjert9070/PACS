@@ -1462,6 +1462,16 @@ export default function WorkstationPage() {
         Digit4: "4",
       };
       const k = codeMap[event.code] ?? event.key.toLowerCase();
+      if (
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        (event.key === "?" || (event.shiftKey && event.code === "Slash"))
+      ) {
+        event.preventDefault();
+        setDialog("help");
+        return;
+      }
       if (mode !== "stack") {
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
           if (k === "s" && pane) {
@@ -1549,6 +1559,26 @@ export default function WorkstationPage() {
       else if (k === " ") {
         event.preventDefault();
         if (pane && pane.source.frameCount > 1) setCine((n) => !n);
+      } else if (
+        pane &&
+        pane.source.frameCount > 1 &&
+        (event.key === "PageDown" || event.code === "BracketRight")
+      ) {
+        event.preventDefault();
+        frameChange(active, pane.frame + 1);
+      } else if (
+        pane &&
+        pane.source.frameCount > 1 &&
+        (event.key === "PageUp" || event.code === "BracketLeft")
+      ) {
+        event.preventDefault();
+        frameChange(active, pane.frame - 1);
+      } else if (pane && pane.source.frameCount > 1 && event.key === "Home") {
+        event.preventDefault();
+        frameChange(active, 0);
+      } else if (pane && pane.source.frameCount > 1 && event.key === "End") {
+        event.preventDefault();
+        frameChange(active, pane.source.frameCount - 1);
       } else if (["1", "2", "3", "4"].includes(k)) preset(Number(k) - 1);
     };
     window.addEventListener("keydown", key);

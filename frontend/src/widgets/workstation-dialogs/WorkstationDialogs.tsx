@@ -3,17 +3,28 @@ import { Dialog } from "../../shared/ui";
 export function Help({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="조작 안내와 연결 상태" onClose={onClose}>
-      <h3>뷰어 단축키 및 마우스 조작</h3>
+      <h3>2D 뷰어 단축키 (한글 입력기 IME 지원)</h3>
       <p>
-        Q/V/Esc 선택 모드 (취소 및 선택 해제), W 밝기 및 대비(W/L), Z 확대, P 이동,
-        O 회전, L 선 길이, R 사각형 ROI, A 각도기, C Cobb 각도, K 심흉비,
-        H 선 프로파일, G 화살표, F 펜, T 메모, X 지우개, I 명암 반전, 0 보기 초기화,
-        Delete 선택 객체 삭제, Ctrl+Z 실행 취소, Space Cine, 1~4 CT 프리셋
+        Q/V/Esc 선택 모드 (취소 및 선택 해제), W 밝기 및 대비(W/L), E/Z 확대, R/P 이동,
+        O 회전, L 선 길이, B 양방향 RECIST, U HU 스팟 프로브, Y 다각형 ROI, D 자유곡선 ROI,
+        N 꺾은선 길이, A 각도기, C Cobb 각도, K 심흉비, H 선 프로파일, G 화살표, F 펜,
+        T 메모, M 돋보기, X 지우개, I 명암 반전, 0 보기 초기화, Delete 선택 객체 삭제,
+        Ctrl+Z 실행 취소, Ctrl+Y 다시 실행, Shift+H 전체 주석 숨김, Space Cine 재생,
+        PageUp/PageDown 또는 [/] 슬라이스 이동, Home/End 처음 및 끝 슬라이스,
+        1~4 CT 프리셋, ? 단축키 안내
       </p>
+      <h3>MPR 및 3D 뷰어 단축키</h3>
       <p>
-        마우스: 짧은 우클릭 빠른 도구 메뉴, 우클릭 드래그 W/L 조절,
+        1 Axial, 2 Coronal, 3 Sagittal, 4 3D Volume 활성 패인 선택.
+        MPR 단면 선택 시 Q W/L, W 확대, E 이동, R/0 초기화.
+        3D Volume 선택 시 Q 회전, W 확대, E 이동, R 전체 맞춤, 0 시점 초기화.
+        3D 영역에 포커스가 있을 때 방향키로 회전, +/-로 확대 및 축소, Home으로 전체 맞춤을 실행합니다.
+      </p>
+      <h3>마우스 조작</h3>
+      <p>
+        짧은 우클릭 빠른 도구 메뉴, 우클릭 드래그 W/L 조절,
         가운데 버튼 또는 Shift+좌클릭 드래그 이동(Pan), 가운데 버튼 더블클릭 보기 초기화,
-        휠 슬라이스 이동 (단일 프레임 또는 Ctrl+휠 확대 및 축소). 입력 중에는 단축키가 실행되지 않습니다. Esc로 이 창을 닫습니다.
+        휠 슬라이스 이동 (단일 프레임 또는 Ctrl+휠 확대 및 축소). 입력란에서는 단축키가 실행되지 않으며 Esc로 이 창을 닫습니다.
       </p>
       <h3>지원 범위</h3>
       <p>
@@ -24,7 +35,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       </p>
       <h3>교육용 고지</h3>
       <p>
-        의료기기로 검증되지 않았습니다. 환자 정보와 좌표·원본 식별자를 확인하고,
+        의료기기로 검증되지 않았습니다. 환자 정보와 좌표 및 원본 식별자를 확인하고,
         미확인 물리 단위는 임의로 해석하지 마세요. Cornerstone3D와 VTK.js의
         라이선스는 저장소 frontend/THIRD_PARTY_NOTICES.md에 기록합니다.
       </p>
@@ -34,8 +45,8 @@ export function Help({ onClose }: { onClose: () => void }) {
 
 export function Profile({ data }: { data: any }) {
   const values: number[] = data.values || [];
-  const low = Math.min(...values),
-    high = Math.max(...values),
+  const low = values.length ? Math.min(...values) : 0,
+    high = values.length ? Math.max(...values) : 0,
     range = high - low || 1;
   const fmtNum = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v)
