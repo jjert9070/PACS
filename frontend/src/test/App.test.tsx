@@ -512,3 +512,42 @@ it("keeps the current W/L and rotation when navigating to a new frame and back",
   await user.click(screen.getByRole("button", { name: "시험 프레임 1로" }));
   expect(screen.getByLabelText("시험 보기")).toHaveTextContent(before!);
 });
+
+it("defaults to the select tool, supports 2D QWER shortcuts with Korean IME, and toggles the right panel from its header", async () => {
+  render(<App />);
+  const user = await loginAndOpen();
+  expect(screen.getByRole("button", { name: "선택 도구" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.keyDown(window, { key: "ㅈ", code: "KeyW" });
+  expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.keyDown(window, { key: "ㄷ", code: "KeyE" });
+  expect(screen.getByRole("button", { name: "확대 도구" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.keyDown(window, { key: "ㄱ", code: "KeyR" });
+  expect(screen.getByRole("button", { name: "이동 도구" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.keyDown(window, { key: "ㅂ", code: "KeyQ" });
+  expect(screen.getByRole("button", { name: "선택 도구" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  expect(screen.getByRole("complementary", { name: "판독 패널" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "우측 패널 숨기기" }));
+  expect(
+    screen.queryByRole("complementary", { name: "판독 패널" }),
+  ).not.toBeInTheDocument();
+});
