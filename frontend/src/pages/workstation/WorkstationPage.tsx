@@ -1441,7 +1441,19 @@ export default function WorkstationPage() {
         )
       )
         return;
-      const k = event.key.toLowerCase();
+      const codeMap: Record<string, string> = {
+        KeyQ: "q",
+        KeyW: "w",
+        KeyE: "e",
+        KeyR: "r",
+        KeyS: "s",
+        Digit0: "0",
+        Digit1: "1",
+        Digit2: "2",
+        Digit3: "3",
+        Digit4: "4",
+      };
+      const k = codeMap[event.code] ?? event.key.toLowerCase();
       if (mode !== "stack") {
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
           if (k === "s" && pane) {
@@ -1499,18 +1511,18 @@ export default function WorkstationPage() {
         q: "select",
         v: "select",
         w: "window",
+        e: "zoom",
         z: "zoom",
+        r: "pan",
         p: "pan",
         o: "rotate",
         m: "loupe",
         l: "line",
         b: "bidirectional",
         u: "probe",
-        r: "rectangle",
         y: "polygon",
         d: "freehand_roi",
         n: "polyline",
-        e: "ellipse",
         a: "angle",
         c: "cobb",
         k: "ctr",
@@ -1558,11 +1570,11 @@ export default function WorkstationPage() {
     };
   }, []);
   const primaryNavTools = [
-    ["select", "선택", MousePointer2],
-    ["window", "W/L", Contrast],
-    ["zoom", "확대", ZoomIn],
-    ["pan", "이동", Hand],
-    ["rotate", "회전", RotateCw],
+    ["select", "선택", MousePointer2, "Q"],
+    ["window", "W/L", Contrast, "W"],
+    ["zoom", "확대", ZoomIn, "E"],
+    ["pan", "이동", Hand, "R"],
+    ["rotate", "회전", RotateCw, "O"],
   ] as const;
   const measureTools = [
     ["line", "선/길이 (L)", Ruler],
@@ -2195,15 +2207,17 @@ export default function WorkstationPage() {
               </button>
             </>
           ) : (
-            primaryNavTools.map(([key, label, Icon]) => {
+            primaryNavTools.map(([key, label, Icon, shortcut]) => {
               const mprSupported =
                 key === "window" || key === "zoom" || key === "pan";
               if (mode === "volume" && (!mprSupported || volumeMode !== "vtk")) return null;
               const selected = (mode === "stack" ? tool : mprTool) === key;
+              const mprKey = key === "window" ? "Q" : key === "zoom" ? "W" : "E";
+              const hintKey = mode === "stack" ? shortcut : mprKey;
               return (
                 <button
                   type="button"
-                  title={label}
+                  title={`${label} (${hintKey})`}
                   aria-label={`${label} 도구`}
                   aria-pressed={selected}
                   className={selected ? "selected" : ""}
