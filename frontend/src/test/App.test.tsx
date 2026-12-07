@@ -274,7 +274,7 @@ it("keeps different multiframe drafts separate and ignores viewer shortcuts insi
   await user.type(screen.getByLabelText("소견"), "second frame");
   await user.click(screen.getByRole("button", { name: "시험 프레임 1로" }));
   expect(screen.getByLabelText("소견")).toHaveValue("W Z P 0 first frame");
-  expect(screen.getByRole("button", { name: "W/L 도구" })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: "선택 도구" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
