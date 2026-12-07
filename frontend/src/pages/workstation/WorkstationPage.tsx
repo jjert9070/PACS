@@ -27,6 +27,7 @@ import {
   Maximize,
   MousePointer2,
   MoveHorizontal,
+  PanelLeftClose,
   PanelRightClose,
   PenTool,
   Play,
@@ -2189,6 +2190,7 @@ export default function WorkstationPage() {
                     key={`3d-${key}`}
                     title={`3D ${label} (${shortcut})`}
                     aria-label={`3D ${label} 도구`}
+                    aria-keyshortcuts={shortcut.toLowerCase()}
                     aria-pressed={selected}
                     className={selected ? "selected" : ""}
                     disabled={!pane}
@@ -2199,6 +2201,7 @@ export default function WorkstationPage() {
                   >
                     <Icon size={15} />
                     <span>{label}</span>
+                    <kbd className="tool-kbd" aria-hidden="true">{shortcut}</kbd>
                   </button>
                 );
               })}
@@ -2206,12 +2209,14 @@ export default function WorkstationPage() {
                 type="button"
                 disabled={!pane}
                 title="3D 전체 맞춤 (R / Home)"
+                aria-keyshortcuts="r"
                 onClick={() => {
                   setVolumeCommand3D((cur) => ({ type: "fit3d", nonce: (cur?.nonce ?? 0) + 1 }));
                   setOpenToolMenu("");
                 }}
               >
-                전체 맞춤
+                <span>전체 맞춤</span>
+                <kbd className="tool-kbd" aria-hidden="true">R</kbd>
               </button>
             </>
           ) : (
@@ -2227,6 +2232,7 @@ export default function WorkstationPage() {
                   type="button"
                   title={`${label} (${hintKey})`}
                   aria-label={`${label} 도구`}
+                  aria-keyshortcuts={hintKey.toLowerCase()}
                   aria-pressed={selected}
                   className={selected ? "selected" : ""}
                   key={key}
@@ -2239,6 +2245,7 @@ export default function WorkstationPage() {
                 >
                   <Icon size={15} />
                   <span>{label}</span>
+                  <kbd className="tool-kbd" aria-hidden="true">{hintKey}</kbd>
                 </button>
               );
             })
@@ -2709,17 +2716,29 @@ export default function WorkstationPage() {
             <aside className="series-panel" aria-label="시리즈 목록">
               <div className="panel-heading">
                 <h2>현재 검사</h2>
-                <button
-                  aria-label="시리즈 새로고침"
-                  onClick={() =>
-                    protect(
-                      "현재 검사를 새로고침할까요?",
-                      () => void loadStudy(study),
-                    )
-                  }
-                >
-                  ↻
-                </button>
+                <div className="panel-heading-actions">
+                  <button
+                    type="button"
+                    aria-label="시리즈 새로고침"
+                    title="시리즈 새로고침"
+                    onClick={() =>
+                      protect(
+                        "현재 검사를 새로고침할까요?",
+                        () => void loadStudy(study),
+                      )
+                    }
+                  >
+                    ↻
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="좌측 패널 숨기기"
+                    title="좌측 패널 숨기기"
+                    onClick={() => setLeftVisible(false)}
+                  >
+                    <PanelLeftClose size={14} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
               <details>
                 <summary>검사 식별 정보</summary>

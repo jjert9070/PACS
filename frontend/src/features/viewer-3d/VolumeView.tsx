@@ -1532,6 +1532,8 @@ export function VolumeView({
             <div
               className={`mpr-cell ${activePane === i ? "mpr-selected" : ""} ${soloPane !== null && soloPane !== i ? "mpr-hidden" : ""} ${i === 3 && scissorsActive ? "mpr-scissors-active" : ""}`}
               data-selected={activePane === i ? "true" : "false"}
+              data-tool={i === 3 ? (scissorsActive ? "scissors" : effectiveTool3D) : pickPoint ? "pick" : activeTool}
+              aria-current={activePane === i ? "true" : undefined}
               key={i}
               role={i === 3 ? "region" : undefined}
               aria-label={i === 3 ? "3D 볼륨 조작" : undefined}
