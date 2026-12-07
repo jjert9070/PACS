@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 import { Register } from "./Register";
 import { ApiClient, ApiError } from "../../shared/api";
+import dicomParser from "dicom-parser";
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -14,12 +15,29 @@ beforeAll(() => {
   };
 });
 
+function originals(count: number) {
+  const bytes = Uint8Array.from(readFileSync("../samples/dicom/ct_phantom.dcm"));
+  const field = dicomParser.parseDicom(bytes).elements.x00080018;
+  return Array.from({ length: count }, (_, index) => {
+    const original = bytes.slice();
+    const suffix = String(index + 1000);
+    const end = field.dataOffset + field.length - Number(bytes[field.dataOffset + field.length - 1] === 0);
+    original.set(new TextEncoder().encode(suffix), end - suffix.length);
+    const file = new File([original], `${index + 1}.dcm`, { type: "application/dicom" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => original.buffer });
+    return { file, uid: dicomParser.parseDicom(original).string("x00080018")! };
+  });
+}
+
 it("resumes a DICOM upload at the failed file without sending completed originals again", async () => {
   const api = new ApiClient();
   api.setSession({ uid: "owner", email: "synthetic@example.com", id_token: "memory" });
   const uploaded: string[] = [];
+  const files = originals(3);
+  const received: string[] = [];
   let registrations = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (path) => {
+    if (String(path).includes("/import-manifest")) return Response.json({ total: 3, received });
     registrations++;
     return Response.json({});
   });
@@ -33,17 +51,12 @@ it("resumes a DICOM upload at the failed file without sending completed original
       await new Promise<void>((resolve) => { finishUpload = resolve; });
     }
     if (uploaded.length === 2) throw new ApiError(429, null, "12");
+    received.push(files.find((item) => item.file.name === file.name)!.uid);
     return { completed: true } as never;
   });
   render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
-  const fixture = Uint8Array.from(readFileSync("../samples/dicom/ct_phantom.dcm"));
-  const files = ["first.dcm", "second.dcm", "third.dcm"].map((name) => {
-    const file = new File([fixture], name, { type: "application/dicom" });
-    Object.defineProperty(file, "arrayBuffer", { value: async () => fixture.buffer });
-    return file;
-  });
   const user = userEvent.setup();
-  await user.upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), files);
+  await user.upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), files.map(({ file }) => file));
   await screen.findByText("3개 DICOM 파일이 선택되었습니다.");
   await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
   expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeDisabled();
@@ -58,8 +71,59 @@ it("resumes a DICOM upload at the failed file without sending completed original
   expect(screen.getByRole("button", { name: "대화 상자 닫기" })).toBeEnabled();
   await user.click(await screen.findByRole("button", { name: "실패한 파일부터 이어서 등록" }));
   expect(await screen.findByText("환자·검사와 원본 3장 일괄 등록 완료")).toBeVisible();
-  expect(uploaded).toEqual(["first.dcm", "second.dcm", "second.dcm", "third.dcm"]);
+  expect(uploaded).toEqual(["1.dcm", "2.dcm", "2.dcm", "3.dcm"]);
   expect(registrations).toBe(2);
+});
+
+it("continues a 510-file import after remount and skips the first 27 confirmed originals", async () => {
+  const files = originals(510);
+  const api = new ApiClient();
+  api.setSession({ uid: "owner", email: "synthetic@example.com", id_token: "memory" });
+  let saved: string[] = [];
+  vi.spyOn(api, "post").mockImplementation(async (path) => (
+    path.endsWith("/import-manifest") ? { total: 510, received: saved } : {}
+  ) as never);
+  vi.spyOn(api, "get").mockImplementation(async () => ({ total: 510, received: saved }) as never);
+  const sent: string[] = [];
+  let disconnected = false;
+  vi.spyOn(api, "upload").mockImplementation(async (_path, form) => {
+    const name = (form.get("file") as File).name;
+    sent.push(name);
+    saved = [...saved, files[Number(name.split(".")[0]) - 1].uid];
+    if (saved.length === 27 && !disconnected) {
+      disconnected = true;
+      throw new ApiError(0);
+    }
+    return { completed: true } as never;
+  });
+  const user = userEvent.setup();
+  async function selectAndStart() {
+    await user.upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), files.map(({ file }) => file));
+    await screen.findByText("510개 DICOM 파일이 선택되었습니다.", {}, { timeout: 8000 });
+    await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
+  }
+  const first = render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  await selectAndStart();
+  expect(await screen.findByText(/연결 상태를 확인하고 다시 시도/)).toBeVisible();
+  expect(saved).toHaveLength(27);
+  first.unmount();
+  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  await selectAndStart();
+  expect(await screen.findByText("510/510개 원본 저장")).toBeVisible();
+  expect(sent).toEqual(files.map(({ file }) => file.name));
+}, 20000);
+
+it("rejects files from different studies before saving a manifest", async () => {
+  const api = new ApiClient();
+  const post = vi.spyOn(api, "post");
+  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  const bytes = Uint8Array.from(readFileSync("../samples/dicom/mr_phantom.dcm"));
+  const mr = new File([bytes], "mr.dcm", { type: "application/dicom" });
+  Object.defineProperty(mr, "arrayBuffer", { value: async () => bytes.buffer });
+  await userEvent.setup().upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), [originals(1)[0].file, mr]);
+  expect(await screen.findByText(/같은 환자, 검사, 시리즈/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" })).toBeDisabled();
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("blocks an oversized DICOM before parsing or any patient/study write and allows clearing the rejected selection", async () => {

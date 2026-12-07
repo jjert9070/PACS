@@ -291,6 +291,23 @@ export default function WorkstationPage() {
   );
   const activeSource = pane?.source;
   const selectedSeries = series.find((item) => item.series.series_id === activeSource?.series.series_id);
+  const importPath = activeSource ? seriesPath(activeSource.study.study_id, activeSource.series.series_id)
+    + "/import-manifest" + query({ issuer: activeSource.study.issuer, patient_id: activeSource.study.patient_id }) : "";
+  const [importProgress, setImportProgress] = useState<{ path: string; saved: number; total: number } | null>(null);
+  useEffect(() => {
+    if (!importPath) return;
+    const request = new AbortController();
+    api.get<{ total: number; received: string[] } | null>(importPath, true, request.signal)
+      .then((progress) => {
+        if (!request.signal.aborted) setImportProgress({ path: importPath, saved: progress?.received?.length ?? 0,
+          total: progress?.total ?? 0 });
+      })
+      .catch(() => { if (!request.signal.aborted) setImportProgress({ path: importPath, saved: 0, total: 0 }); });
+    return () => request.abort();
+  }, [api, importPath, selectedSeries]);
+  const partialImport = importProgress?.path === importPath && importProgress.saved < importProgress.total
+    ? importProgress : null;
+  const checkingImport = Boolean(importPath && importProgress?.path !== importPath);
   const isNativeSeries = activeSource?.frameCount === 1 && Boolean(
     selectedSeries && (selectedSeries.instances.length > 1 || selectedSeries.next),
   );
@@ -323,7 +340,7 @@ export default function WorkstationPage() {
     active);
   }
   function openVolume() {
-    if (!pane || mode === "volume") return;
+    if (!pane || mode === "volume" || checkingImport || partialImport) return;
     volumeEntry.current = { frame: pane.frame, pixel: centerReader.current?.() ?? null };
     volumeSlice.current = null;
     dental.clearTarget();
@@ -2369,7 +2386,7 @@ export default function WorkstationPage() {
           <span className="ribbon-sep" aria-hidden="true" />
           <button
             type="button"
-            disabled={!pane}
+            disabled={!pane || (mode === "stack" && (checkingImport || Boolean(partialImport)))}
             className={mode === "volume" ? "selected" : ""}
             onClick={() => {
               setCine(false);
@@ -2515,6 +2532,11 @@ export default function WorkstationPage() {
             </div>
           );
         })()}
+      {partialImport && (
+        <p role="status" className="warning">
+          부분 등록 · 원본 {partialImport.saved}/{partialImport.total}개 저장 · 전체 등록 뒤 MPR/3D를 열 수 있습니다.
+        </p>
+      )}
       {!study ? (
         <Worklist
           key={refresh}

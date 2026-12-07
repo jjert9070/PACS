@@ -4,27 +4,92 @@ from __future__ import annotations
 
 from hashlib import sha256
 from io import BytesIO
-from typing import Callable
+from typing import Annotated, Callable
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from pydantic import BaseModel, Field
 
 from src.pacs.domains.dicom.anonymize_export import export_anonymized_dicom
 from api.config import ApiSettings
 from api.deps import http_from_error
 from api.schemas import AnonymizeExportRequest
 from src.pacs.domains.dicom.dicom_input import storage_metadata_multiframe
-from src.pacs.domains.dicom.dicom_instance_store import list_series_instances, open_dicom_original
+from src.pacs.domains.dicom.dicom_instance_store import DicomInstanceConflict, _uid, list_series_instances, open_dicom_original
 from src.pacs.domains.dicom.dicom_storage_flow import open_dicom_display, register_dicom_file
 from src.pacs.domains.dicom.dicom_window import apply_auto_window, apply_dicom_window, apply_window_preset
-from src.pacs.infra.firebase_client import Session
+from src.pacs.domains.study.patient_study_store import get_study
+from src.pacs.infra.dicom_import_manifest import ImportManifestConflict, MAX_IMPORT_FILES, import_manifest
+from src.pacs.infra.firebase_client import FirebaseRequestError, Session
 from src.pacs.domains.imaging.measurement_tools import calibration_from_metadata
-from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity
+from src.pacs.shared.patient_study_identity import PatientIdentity, StudyIdentity, validate_study_patient
 from src.pacs.domains.imaging.roi import COORDINATE_SYSTEM
 from src.pacs.shared.viewer_core import MAX_FILE_BYTES
 
 
+class ImportManifestRequest(BaseModel):
+    issuer: str = Field(min_length=1, max_length=128)
+    patient_id: str = Field(min_length=1, max_length=128)
+    files: dict[str, Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(min_length=1, max_length=MAX_IMPORT_FILES)
+
+
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:
     router = APIRouter()
+    manifest_path = "/api/v1/studies/{study_id}/series/{series_uid}/import-manifest"
+
+    def manifest_status(study_id: str, series_uid: str, issuer: str, patient_id: str,
+                        session: Session, files: dict[str, str] | None = None) -> dict | None:
+        selected = StudyIdentity(_uid(study_id), PatientIdentity(issuer, patient_id))
+        scope = (cfg.firebase_project_id, session.uid, study_id, _uid(series_uid),
+                 selected.patient.issuer, selected.patient.patient_id)
+        expected = import_manifest(cfg.local_storage_dir, scope)
+        if files is None and not expected:
+            return None
+        validate_study_patient(get_study(cfg.firebase_project_id, session, study_id), selected)
+        stored = {}
+        page = ""
+        seen_pages = set()
+        while True:
+            try:
+                instances, page = list_series_instances(cfg.firebase_project_id, session, study_id, series_uid,
+                                                        page_token=page)
+            except FirebaseRequestError as error:
+                if error.status != 404 or page:
+                    raise
+                break  # The first original creates the series record.
+            if any(item.metadata.patient != selected.patient for item in instances):
+                raise DicomInstanceConflict("선택한 환자의 원본과 등록 상태가 일치하지 않습니다.")
+            stored.update((item.metadata.sop_uid, item.original_key) for item in instances)
+            if not page:
+                break
+            if page in seen_pages:
+                raise FirebaseRequestError()
+            seen_pages.add(page)
+        if files is not None:
+            for uid, digest in files.items():
+                _uid(uid)
+                if uid in stored and stored[uid] != f"{digest}.dcm":
+                    raise DicomInstanceConflict("이미 저장된 SOP UID와 선택한 원본이 일치하지 않습니다.")
+            expected = import_manifest(cfg.local_storage_dir, scope, files)
+        received = [uid for uid, digest in expected.items() if stored.get(uid) == f"{digest}.dcm"]
+        return {"total": len(expected), "received": received}
+
+    @router.post(manifest_path)
+    def api_begin_dicom_import(study_id: str, series_uid: str, body: ImportManifestRequest,
+                               session: Session = Depends(require_session)) -> dict:
+        try:
+            return manifest_status(study_id, series_uid, body.issuer, body.patient_id, session, body.files)
+        except ImportManifestConflict as error:
+            raise HTTPException(status_code=409, detail=str(error)) from None
+        except Exception as error:
+            raise http_from_error(error) from None
+
+    @router.get(manifest_path)
+    def api_get_dicom_import(study_id: str, series_uid: str, issuer: str = Query(...),
+                             patient_id: str = Query(...), session: Session = Depends(require_session)) -> dict | None:
+        try:
+            return manifest_status(study_id, series_uid, issuer, patient_id, session)
+        except Exception as error:
+            raise http_from_error(error) from None
 
     @router.post("/api/v1/studies/{study_id}/series/{series_uid}/instances")
     def api_register_dicom(
