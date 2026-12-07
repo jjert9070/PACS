@@ -14,6 +14,7 @@ export type DentalSource = {
   frame_of_reference_uid: string;
   source_snapshot_id: string;
   shape: Vec3;
+  source_dimensions?: Vec3;
   spacing_mm: Vec3;
   center_lps: Vec3;
   z_spacing_verified?: boolean;

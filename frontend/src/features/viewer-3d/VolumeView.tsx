@@ -709,6 +709,8 @@ export function VolumeView({
       view.renderer.resetCamera(boxBounds);
       view.renderer.resetCameraClippingRange();
       view.rw.getRenderWindow().render();
+    } else if (!target.findingId) {
+      setOrbitPoint(target.point);
     }
   }, [target?.nonce, bundle]);
   useEffect(() => {
@@ -1792,7 +1794,9 @@ export function VolumeView({
                       type="button"
                       onClick={focusCurrentPoint}
                       aria-pressed={!!orbitPoint}
-                      title="현재 MPR 관심점을 회전 중심으로 이동"
+                      title={orbitPoint
+                        ? `3D 회전 중심 LPS: ${orbitPoint.map((value) => value.toFixed(1)).join(", ")} mm`
+                        : "현재 MPR 관심점을 회전 중심으로 이동"}
                     >
                       관심점 중심
                     </button>}

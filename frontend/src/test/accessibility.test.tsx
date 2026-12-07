@@ -156,12 +156,16 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
 
   const openBtn = await screen.findByRole("button", { name: "검사 열기 →" });
   expect(container.querySelector("#main-content")).toHaveAttribute("tabindex", "-1");
+  expect(screen.queryByRole("toolbar", { name: "워크스테이션 도구 모음" })).toBeNull();
+  expect(container.querySelector(".patient-banner")).toBeNull();
+  expect(screen.getByRole("button", { name: /DICOM 등록/ })).toBeVisible();
   const ths = Array.from(container.querySelectorAll("table th"));
   expect(ths.length).toBe(5);
   ths.forEach((th) => expect(th).toHaveAttribute("scope", "col"));
 
   // Menubar roving tabindex: only first menuitem has tabIndex=0
   const menubar = screen.getByRole("menubar", { name: "메뉴" });
+  expect(screen.queryByRole("menuitem", { name: "MPR/3D" })).toBeNull();
   const topItems = Array.from(menubar.querySelectorAll(":scope > .menu-item-wrap > button[role='menuitem']"));
   expect(topItems.filter((el) => el.getAttribute("tabindex") === "0")).toHaveLength(1);
 
@@ -174,6 +178,15 @@ it("satisfies WAI-ARIA landmarks, skip-link targets, table scopes, roving menuba
   const tabs = screen.getAllByRole("tab");
   expect(tabs).toHaveLength(4);
   expect(tabs.some((t) => t.getAttribute("aria-selected") === "true")).toBe(true);
+  const reportTab = screen.getByRole("tab", { name: "판독 보고서" });
+  reportTab.focus();
+  await user.keyboard("{End}");
+  const processingTab = screen.getByRole("tab", { name: "검토 / 처리" });
+  expect(processingTab).toHaveFocus();
+  expect(processingTab).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("tab", { name: "측정 추적" })).toHaveFocus();
+  await user.click(reportTab);
 
   // Grouped flyout opens cleanly for measurements
   await user.click(screen.getByRole("button", { name: "계측" }));

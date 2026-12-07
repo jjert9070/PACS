@@ -808,9 +808,14 @@ tr:hover td {
   background: #102032;
 }
 .reading-panel .tabs button {
-  font-size: 10px;
-  padding: 10px 7px;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 3px;
+  white-space: nowrap;
+}
+.reading-panel .tabs button:focus-visible {
+  outline-offset: -3px;
 }
 .report-panel,
 .panel-content {
@@ -1351,9 +1356,6 @@ dialog > header button {
   .dicom-overlay {
     font-size: 8px;
   }
-  .reading-panel .tabs button {
-    font-size: 9px;
-  }
 }
 @media (max-width: 900px) {
   .top-chrome {
@@ -1711,10 +1713,6 @@ dialog > header button {
   .series-panel {
     padding: 8px;
   }
-  .reading-panel .tabs button {
-    padding: 10px 5px;
-    font-size: 9px;
-  }
 }
 :root {
   font-variant-numeric: tabular-nums;
@@ -1768,12 +1766,6 @@ dialog > header button {
   background: #172238;
   margin: 10px 0;
   border: 1px solid #425674;
-}
-.reading-panel .tabs {
-  flex-wrap: wrap;
-}
-.reading-panel .tabs button {
-  min-width: 40%;
 }
 @media (max-width: 600px) {
   .source-result-grid {

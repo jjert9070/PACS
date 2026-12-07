@@ -143,7 +143,7 @@ export default function WorkstationPage() {
     [mprTool, setMprTool] = useState<"window" | "zoom" | "pan">("window"),
     [mode, setMode] = useState("stack"),
     [volumeReady, setVolumeReady] = useState<{ key: string; mode: "preview" | "vtk" | "fallback" } | null>(null),
-    [rightTab, setRightTab] = useState("report"),
+    [preferredRightTab, setRightTab] = useState("report"),
     [leftVisible, setLeftVisible] = useState(true),
     [rightVisible, setRightVisible] = useState(true),
     [openToolMenu, setOpenToolMenu] = useState<
@@ -289,6 +289,7 @@ export default function WorkstationPage() {
     pane?.source ?? null,
     mode === "volume" && (volumeMode === "vtk" || volumeMode === "fallback"),
   );
+  const rightTab = preferredRightTab === "dental" && !dental.available ? "report" : preferredRightTab;
   const activeSource = pane?.source;
   const selectedSeries = series.find((item) => item.series.series_id === activeSource?.series.series_id);
   const importPath = activeSource ? seriesPath(activeSource.study.study_id, activeSource.series.series_id)
@@ -1654,6 +1655,7 @@ export default function WorkstationPage() {
       },
       {
         label: "검사 목록으로 이동",
+        disabled: !study,
         run: () => protect("검사 목록으로 이동할까요?", clearWorkspace),
       },
       { label: "로그아웃", run: () => logout() },
@@ -1845,7 +1847,7 @@ export default function WorkstationPage() {
     ],
     보고서: [
       {
-        label: "판독 보고서 패널 열기",
+        label: frame ? "판독 보고서 패널 열기" : "보고서 양식 미리보기",
         run: () => {
           if (!frame) {
             setDialog("report-template");
@@ -1894,11 +1896,11 @@ export default function WorkstationPage() {
     ],
   };
   const menuGroups =
-    mode === "stack"
+    study && mode === "stack"
       ? workstationMenus
       : Object.fromEntries(
           Object.entries(workstationMenus)
-            .filter(([name]) => name !== "비교")
+            .filter(([name]) => study ? name !== "비교" : ["파일", "보고서", "감사", "도움말"].includes(name))
             .map(([name, items]) => [name, items.filter((item) => !item.disabled)] as const)
             .filter(([, items]) => items.length > 0),
         );
@@ -2080,7 +2082,7 @@ export default function WorkstationPage() {
             </button>
           </div>
         </div>
-        <div className="ribbon ribbon-compact" role="toolbar" aria-label="워크스테이션 도구 모음">
+        {study && <div className="ribbon ribbon-compact" role="toolbar" aria-label="워크스테이션 도구 모음">
           <button
             type="button"
             onClick={() =>
@@ -2451,8 +2453,8 @@ export default function WorkstationPage() {
           >
             <PanelRightClose size={15} />
           </button>
-        </div>
-        <div className="patient-banner">
+        </div>}
+        {study && <div className="patient-banner">
           {pane ? (
             <>
               <strong>{pane.source.metadata.name || "이름 미상"}</strong>
@@ -2479,16 +2481,12 @@ export default function WorkstationPage() {
             </>
           ) : (
             <>
-              <strong>{study?.patient_id || "선택한 환자 없음"}</strong>
-              <span>{study?.issuer || "환자와 검사를 선택하세요"}</span>
-              <span>
-                {study
-                  ? "검사 " + study.study_id
-                  : "Firebase · " + __PACS_PROJECT_ID__}
-              </span>
+              <strong>{study.patient_id}</strong>
+              <span>{study.issuer}</span>
+              <span>검사 {study.study_id}</span>
             </>
           )}
-        </div>
+        </div>}
       </header>
       {(notice || storageWarning || busy) && (() => {
         const msg = busy || notice || storageWarning;
@@ -3385,37 +3383,45 @@ export default function WorkstationPage() {
                   role="tab"
                   tabIndex={rightTab === "measure" ? 0 : -1}
                   aria-selected={rightTab === "measure"}
+                  aria-label="측정 추적"
+                  title="측정 추적"
                   className={rightTab === "measure" ? "selected" : ""}
                   onClick={() => setRightTab("measure")}
                 >
-                  측정 추적
+                  측정
                 </button>
                 <button
                   role="tab"
                   tabIndex={rightTab === "report" ? 0 : -1}
                   aria-selected={rightTab === "report"}
+                  aria-label="판독 보고서"
+                  title="판독 보고서"
                   className={rightTab === "report" ? "selected" : ""}
                   onClick={() => setRightTab("report")}
                 >
-                  판독 보고서
+                  보고서
                 </button>
                 <button
                   role="tab"
                   tabIndex={rightTab === "audit" ? 0 : -1}
                   aria-selected={rightTab === "audit"}
+                  aria-label="감사 / 반출"
+                  title="감사 / 반출"
                   className={rightTab === "audit" ? "selected" : ""}
                   onClick={() => setRightTab("audit")}
                 >
-                  감사 / 반출
+                  감사
                 </button>
                 <button
                   role="tab"
                   tabIndex={rightTab === "processing" ? 0 : -1}
                   aria-selected={rightTab === "processing"}
+                  aria-label="검토 / 처리"
+                  title="검토 / 처리"
                   className={rightTab === "processing" ? "selected" : ""}
                   onClick={() => setRightTab("processing")}
                 >
-                  검토 / 처리
+                  처리
                 </button>
                 {dental.available && (
                   <button
@@ -3447,8 +3453,6 @@ export default function WorkstationPage() {
                   onForget={dental.forgetDraft}
                   storageFailed={dental.storageFailed}
                 />
-              ) : rightTab === "dental" ? (
-                <p className="empty">MPR/3D 화면에서 사용할 수 있습니다.</p>
               ) : !frame ? (
                 <p className="empty">영상을 열어 주세요.</p>
               ) : rightTab === "processing" ? (
