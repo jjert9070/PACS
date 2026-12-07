@@ -454,7 +454,7 @@ def _check_frame_request(frames: int, frame_index) -> None:
         raise DicomUnsupportedError(f"요청한 프레임 {int(frame_index)}은 범위 밖입니다 (0 ≤ frame_index < {frames}).")
 
 
-def _read_dataset(data: bytes) -> tuple[Dataset, str]:
+def _read_dataset(data: bytes, *, headers_only: bool = False) -> tuple[Dataset, str]:
     if not isinstance(data, bytes):
         raise TypeError("DICOM 원본은 bytes여야 합니다.")
     if not data:
@@ -466,7 +466,7 @@ def _read_dataset(data: bytes) -> tuple[Dataset, str]:
                                 "손상됐거나 DICOM 파일이 아닙니다.")
     digest_before = sha256(data).hexdigest()
     try:
-        return dcmread(BytesIO(data), force=False), digest_before
+        return dcmread(BytesIO(data), force=False, stop_before_pixels=headers_only), digest_before
     except (InvalidDicomError, EOFError, ValueError, KeyError, OSError, TypeError) as error:
         raise DicomCorruptError("DICOM 구조를 읽지 못했습니다. 파일이 손상됐는지 확인하세요.") from error
 
@@ -768,16 +768,26 @@ def load_dicom_source(name: str, data: bytes) -> ViewerSource:
     return to_viewer_source(read_dicom(name, data))
 
 
-def _storage_metadata_for_frame(data: bytes, frame_index: int | None):
+def _storage_metadata_from_dataset(ds):
     from src.pacs.domains.dicom.dicom_instance_store import DicomMetadata
     from src.pacs.shared.patient_study_identity import PatientIdentity
 
-    ds, *_ = _inspect_dicom(data, frame_index, validate_all_frames=True)
     return DicomMetadata(PatientIdentity(_text(ds, "IssuerOfPatientID", required=True),
                                         _text(ds, "PatientID", required=True)),
                          str(ds.StudyInstanceUID), str(ds.SeriesInstanceUID), str(ds.SOPInstanceUID),
                          str(ds.SOPClassUID), int(ds.get("NumberOfFrames", 1)),
                          _text(ds, "Modality", required=False), _text(ds, "BodyPartExamined", required=False))
+
+
+def storage_stack_plane(data: bytes):
+    """Read geometry from an immutable registered original without decoding its pixels."""
+    ds, _ = _read_dataset(data, headers_only=True)
+    return _storage_metadata_from_dataset(ds), _plane_geometry(ds)
+
+
+def _storage_metadata_for_frame(data: bytes, frame_index: int | None):
+    ds, *_ = _inspect_dicom(data, frame_index, validate_all_frames=True)
+    return _storage_metadata_from_dataset(ds)
 
 
 def storage_metadata(data: bytes):

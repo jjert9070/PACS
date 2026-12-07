@@ -24,7 +24,7 @@ export function useDental(
 ) {
   const [list, setList] = useState<{ uid: string; value: PluginList } | null>(null),
     [drafts, setDrafts] = useState<Record<string, DentalDraft>>({}),
-    [target, setTarget] = useState<{ key: string; point: Vec3; nonce: number } | null>(null),
+    [target, setTarget] = useState<{ key: string; point: Vec3; nonce: number; findingId?: string; fit?: boolean } | null>(null),
     [position, setPositionState] = useState<{ key: string; point: Vec3 } | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
   const seriesKey = source
@@ -67,7 +67,7 @@ export function useDental(
   const cards = measurement && available ? draft?.cards : undefined;
   const boxes = useMemo(
     () =>
-      cards?.map((c) => ({ corners: c.corners_lps, color: COLORS[c.finding.source] })),
+      cards?.map((c) => ({ id: c.finding.finding_id, corners: c.corners_lps, color: COLORS[c.finding.source] })),
     [cards],
   );
   const setDraft = useCallback(
@@ -83,8 +83,8 @@ export function useDental(
     setStorageFailed(false);
   }, [seriesKey]);
   const moveTo = useCallback(
-    (point: Vec3) =>
-      setTarget((old) => ({ key: seriesKey, point, nonce: (old?.nonce ?? 0) + 1 })),
+    (point: Vec3, findingId?: string, fit?: boolean) =>
+      setTarget((old) => ({ key: seriesKey, point, nonce: (old?.nonce ?? 0) + 1, findingId, fit })),
     [seriesKey],
   );
   const setPosition = useCallback(
@@ -106,6 +106,7 @@ export function useDental(
     boxes,
     boxLabel: cards ? boxSummary(cards) : "",
     target: available && target?.key === seriesKey ? target : null,
+    clearTarget: () => setTarget(null),
     moveTo,
     position: position?.key === seriesKey ? position.point : null,
     onPosition: available ? setPosition : undefined,

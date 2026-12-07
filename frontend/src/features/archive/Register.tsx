@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import dicomParser from "dicom-parser";
-import { ApiClient, assertUpload, seriesPath } from "../../shared/api";
+import { ApiClient, ApiError, assertUpload, seriesPath } from "../../shared/api";
 import { Dialog } from "../../shared/ui";
 import type { Study } from "../../entities";
 
@@ -24,6 +24,7 @@ export function Register({
     [checkingFile, setCheckingFile] = useState(false),
     [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
+    [transfer, setTransfer] = useState<{ index: number; percent: number } | null>(null),
     [message, setMessage] = useState(""),
     [complete, setComplete] = useState(false);
   const selection = useRef(0);
@@ -85,11 +86,11 @@ export function Register({
     }
   }
   return (
-    <Dialog title="가상 환자·검사 및 원본 등록" onClose={onClose}>
+    <Dialog title="가상 환자·검사 및 원본 등록" onClose={onClose} closeDisabled={busy}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (busy || checkingFile || rejectedFile) return;
+          if (busy || checkingFile || rejectedFile || complete) return;
           setBusy(true);
           setMessage("");
           setComplete(false);
@@ -107,11 +108,7 @@ export function Register({
             }
             for (let i = uploadedCount; i < files.length; i++) {
               const currentFile = files[i];
-              if (files.length > 1) {
-                setMessage(
-                  `원본 업로드 중 (${i + 1}/${files.length}): ${currentFile.name}`,
-                );
-              }
+              setTransfer({ index: i, percent: 0 });
               const data = new FormData();
               data.set("issuer", form.issuer);
               data.set("patient_id", form.patient_id);
@@ -120,6 +117,7 @@ export function Register({
               const result = await api.upload<any>(
                 seriesPath(form.study_id, form.series_id) + "/instances",
                 data,
+                (percent) => setTransfer({ index: i, percent }),
               );
               if (!result.completed) {
                 setMessage(
@@ -138,8 +136,14 @@ export function Register({
                   : "환자와 검사 등록 완료 · 연결된 영상은 아직 없습니다.",
             );
           } catch (error) {
-            setMessage((error as Error).message);
+            const retrySeconds = error instanceof ApiError && error.status === 429
+              ? Number(error.retryAfter)
+              : 0;
+            setMessage(Number.isSafeInteger(retrySeconds) && retrySeconds > 0
+              ? `서버의 요청 한도에 도달했습니다. ${retrySeconds}초 뒤 등록을 다시 시도하세요. 저장이 끝난 파일은 다시 전송하지 않습니다.`
+              : (error as Error).message);
           } finally {
+            setTransfer(null);
             setBusy(false);
           }
         }}
@@ -184,7 +188,7 @@ export function Register({
           기존 검사와 다른 환자를 연결하면 서버가 거절합니다. 동일 이름으로
           환자를 합치지 않습니다.
         </p>
-        <button className="primary" disabled={busy || checkingFile || rejectedFile}>
+        <button className="primary" disabled={busy || checkingFile || rejectedFile || complete}>
           {busy
             ? "등록 중…"
             : checkingFile
@@ -193,6 +197,18 @@ export function Register({
                 ? "실패한 파일부터 이어서 등록"
                 : "검사 및 선택한 원본 등록"}
         </button>
+        {busy && (
+          <div>
+            <p role="status">
+              {transfer
+                ? `파일 ${transfer.index + 1}/${files.length}: ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
+                : "환자와 검사 정보 등록 중"}
+            </p>
+            {transfer && transfer.percent < 100 && (
+              <progress aria-label="현재 파일 전송 진행률" value={transfer.percent} max={100} />
+            )}
+          </div>
+        )}
         {message && (
           <p role="status" className={complete ? "good" : "warning"}>
             {message}

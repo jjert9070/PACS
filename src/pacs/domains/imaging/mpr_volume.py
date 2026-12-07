@@ -29,6 +29,21 @@ PLANES = ("axial", "coronal", "sagittal")
 
 
 @dataclass(frozen=True)
+class VolumeSlice:
+    stored_pixels: np.ndarray
+    rows: int
+    columns: int
+    series_uid: str
+    sop_class_uid: str
+    sop_uid: str
+    frame_index: int
+    source_id: str
+    rescale_slope: float
+    rescale_intercept: float
+    plane_geometry: dict
+
+
+@dataclass(frozen=True)
 class Volume:
     """Checked voxels (slice, row, column) and their mapping to patient millimetres."""
 
@@ -41,6 +56,7 @@ class Volume:
     source_ids: tuple[str, ...]                # in sorted slice order
     series_uid: str
     frame_of_reference_uid: str
+    source_frames: tuple[tuple[str, int], ...] = ()
 
     def affine(self) -> np.ndarray:
         """4x4 matrix: (k, i, j, 1) -> (x, y, z, 1) in patient mm."""
@@ -74,7 +90,7 @@ def build_volume(slices) -> Volume:
     """Sort and check one series into a volume. Never fills gaps or reorders ambiguous positions."""
     if not isinstance(slices, (list, tuple)) or len(slices) < 2:
         raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
-    if not all(isinstance(item, DicomImport) for item in slices):
+    if not all(isinstance(item, (DicomImport, VolumeSlice)) for item in slices):
         raise TypeError("슬라이스는 dicom_input.read_dicom 또는 read_dicom_frame의 결과여야 합니다.")
     first = slices[0]
     for item in slices:
@@ -84,13 +100,30 @@ def build_volume(slices) -> Volume:
             raise DicomInvalidValueError("다른 시리즈나 다른 SOP Class의 슬라이스가 섞여 있습니다.")
         if (item.rows, item.columns) != (first.rows, first.columns):
             raise DicomInvalidValueError("슬라이스 크기가 서로 다릅니다.")
-        geometry = item.plane_geometry or {}
+    geometry = [item.plane_geometry or {} for item in slices]
+    order, spacing, origin, row_dir, col_dir, normal = order_volume_planes(geometry, require_uniform_spacing=True)
+    validate_volume_size(len(slices), first.rows, first.columns)
+
+    voxels = np.empty((len(slices), first.rows, first.columns), dtype=np.float64)
+    for target, index in enumerate(order):
+        item = slices[index]
+        voxels[target] = item.stored_pixels.astype(np.float64) * item.rescale_slope + item.rescale_intercept
+    if not np.isfinite(voxels).all():
+        raise DicomInvalidValueError("볼륨 값이 유한하지 않습니다.")
+    voxels.setflags(write=False)
+    return Volume(voxels, spacing, origin, row_dir, col_dir, normal, tuple(slices[i].source_id for i in order),
+                  first.series_uid, geometry[0]["frame_of_reference_uid"],
+                  tuple((slices[i].sop_uid, slices[i].frame_index) for i in order))
+
+
+def order_volume_planes(geometries, *, require_uniform_spacing: bool):
+    """Sort verified planes in patient coordinates, with a uniform grid required for volume reconstruction."""
+    for geometry in geometries:
         for key in ("image_position_patient", "image_orientation_patient", "pixel_spacing"):
             if geometry.get(key) is None:
                 raise DicomInvalidValueError(f"볼륨에 필요한 정보가 없거나 형식이 틀렸습니다: {key}")
         if not geometry.get("frame_of_reference_uid"):
             raise DicomInvalidValueError("FrameOfReferenceUID가 없어 슬라이스 좌표계를 확인할 수 없습니다.")
-    geometries = [item.plane_geometry for item in slices]
     reference = geometries[0]
     if any(g["frame_of_reference_uid"] != reference["frame_of_reference_uid"] for g in geometries):
         raise DicomInvalidValueError("FrameOfReferenceUID가 서로 다릅니다.")
@@ -119,20 +152,10 @@ def build_volume(slices) -> Volume:
     if (steps <= POSITION_TOLERANCE_MM).any():
         raise DicomInvalidValueError("같은 위치의 슬라이스가 중복됩니다.")
     step = float(np.median(steps))
-    if np.abs(steps - step).max() > max(POSITION_TOLERANCE_MM, 1e-3 * step):
+    if require_uniform_spacing and np.abs(steps - step).max() > max(POSITION_TOLERANCE_MM, 1e-3 * step):
         raise DicomInvalidValueError("슬라이스 간격이 일정하지 않습니다. 누락된 슬라이스를 보간하지 않습니다.")
-    validate_volume_size(len(slices), first.rows, first.columns)
-
-    voxels = np.empty((len(slices), first.rows, first.columns), dtype=np.float64)
-    for target, index in enumerate(order):
-        item = slices[index]
-        voxels[target] = item.stored_pixels.astype(np.float64) * item.rescale_slope + item.rescale_intercept
-    if not np.isfinite(voxels).all():
-        raise DicomInvalidValueError("볼륨 값이 유한하지 않습니다.")
-    voxels.setflags(write=False)
-    return Volume(voxels, (step, float(row_spacing), float(column_spacing)), tuple(positions[order[0]]),
-                  tuple(row_dir), tuple(col_dir), tuple(normal), tuple(slices[i].source_id for i in order),
-                  first.series_uid, reference["frame_of_reference_uid"])
+    return (order, (step, float(row_spacing), float(column_spacing)), tuple(positions[order[0]]),
+            tuple(row_dir), tuple(col_dir), tuple(normal))
 
 
 def _lps_array(volume: Volume) -> tuple[np.ndarray, tuple[float, float, float]]:

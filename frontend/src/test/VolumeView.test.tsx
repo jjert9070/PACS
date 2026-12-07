@@ -14,12 +14,8 @@ const source = {
 it("keeps the server 2D view available and shows the actual volume error", async () => {
   const api = new ApiClient();
   vi.spyOn(api, "get").mockResolvedValue({ instances: [] });
-  const post = vi.spyOn(api, "post").mockImplementation(async (path) => {
-    if (path.endsWith("/vtk-bundle")) {
-      throw new ApiError(422, "볼륨 값이 float32 범위를 벗어납니다.");
-    }
-    return { png_b64: "AA==", derivation: {} };
-  });
+  const volume = vi.spyOn(api, "response").mockRejectedValue(new ApiError(422, "볼륨 값이 float32 범위를 벗어납니다."));
+  vi.spyOn(api, "post").mockResolvedValue({ png_b64: "AA==", derivation: {} });
   render(<VolumeView source={source} api={api} onError={vi.fn()} />);
 
   expect(await screen.findByRole("alert")).toHaveTextContent("float32 범위");
@@ -27,7 +23,7 @@ it("keeps the server 2D view available and shows the actual volume error", async
   await screen.findByRole("img", { name: /axial orthogonal/ });
 
   await userEvent.setup().click(screen.getByRole("button", { name: "WebGL 2 다시 시도" }));
-  await waitFor(() => expect(post.mock.calls.filter(([path]) => path.endsWith("/vtk-bundle"))).toHaveLength(2));
+  await waitFor(() => expect(volume).toHaveBeenCalledTimes(2));
   await screen.findByRole("img", { name: /axial orthogonal/ });
 });
 
@@ -35,8 +31,8 @@ it("reports a server 2D error separately and clears it on a successful retry", a
   const api = new ApiClient();
   vi.spyOn(api, "get").mockResolvedValue({ instances: [] });
   let fallbackCalls = 0;
-  vi.spyOn(api, "post").mockImplementation(async (path) => {
-    if (path.endsWith("/vtk-bundle")) throw new ApiError(503);
+  vi.spyOn(api, "response").mockRejectedValue(new ApiError(503));
+  vi.spyOn(api, "post").mockImplementation(async () => {
     if (++fallbackCalls === 1) throw new ApiError(422, "단면 인덱스가 범위를 벗어납니다.");
     return { png_b64: "AA==", derivation: {} };
   });

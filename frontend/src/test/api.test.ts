@@ -86,6 +86,38 @@ describe("authenticated transport", () => {
       assertUpload({ size: 20 * 1024 * 1024 } as File),
     ).not.toThrow();
   });
+  it("keeps a slow upload alive while bytes move and times out stalled server processing", async () => {
+    vi.useFakeTimers();
+    const xhr = {
+      upload: {} as { onprogress: (event: Partial<ProgressEvent>) => void; onload: () => void },
+      open: vi.fn(),
+      setRequestHeader: vi.fn(),
+      send: vi.fn(),
+      onabort: () => {},
+      onloadend: () => {},
+      abort() { this.onabort(); this.onloadend(); },
+    };
+    vi.stubGlobal("XMLHttpRequest", class { constructor() { return xhr; } });
+    try {
+      const api = new ApiClient();
+      api.setSession(session);
+      const progress = vi.fn();
+      const upload = api.upload("/instances", new FormData(), progress);
+      const timedOut = expect(upload).rejects.toMatchObject({ status: 504 });
+      await vi.advanceTimersByTimeAsync(90_000);
+      xhr.upload.onprogress({ loaded: 8, total: 16, lengthComputable: true });
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(progress).toHaveBeenLastCalledWith(50);
+      xhr.upload.onload();
+      expect(progress).toHaveBeenLastCalledWith(100);
+      await vi.advanceTimersByTimeAsync(120_000);
+      await timedOut;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
   it("escapes identifiers and query text without path injection", () => {
     expect(seriesPath("a/b", "c?d")).toBe("/studies/a%2Fb/series/c%3Fd");
     expect(query({ issuer: "A&B", frame: 0, empty: "" })).toBe(

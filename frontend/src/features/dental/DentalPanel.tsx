@@ -37,6 +37,8 @@ export function DentalPanel({
   position,
   onDraft,
   onMove,
+  activeFindingId,
+  canFit = false,
   savedDraft,
   onForget,
   storageFailed = false,
@@ -49,7 +51,9 @@ export function DentalPanel({
   draft: DentalDraft | null;
   position: Vec3 | null;
   onDraft: (draft: DentalDraft) => void;
-  onMove: (point: Vec3) => void;
+  onMove: (point: Vec3, findingId?: string, fit?: boolean) => void;
+  activeFindingId?: string;
+  canFit?: boolean;
   savedDraft: () => DentalDraft | null;
   onForget: () => void;
   storageFailed?: boolean;
@@ -425,7 +429,7 @@ export function DentalPanel({
           {reviewFirst(draft.cards).map((card) => (
             <article
               key={card.finding.finding_id}
-              className="dental-card"
+              className={activeFindingId === card.finding.finding_id ? "dental-card dental-card-current" : "dental-card"}
               aria-label={`계측 카드 ${sourceLabel(card)}`}
             >
               <strong className={`dental-source ${card.simulated ? "simulated" : card.finding.source}`}>
@@ -450,9 +454,19 @@ export function DentalPanel({
               {card.placement === "partial" && (
                 <p className="warning">박스 일부가 영상 밖에 있습니다.</p>
               )}
-              <button type="button" onClick={() => onMove(card.finding.center_mm)}>
+              <button
+                type="button"
+                aria-pressed={activeFindingId === card.finding.finding_id}
+                onClick={() => onMove(card.finding.center_mm, card.finding.finding_id)}
+              >
                 위치로 이동
               </button>
+              {canFit && draft.source.z_spacing_verified !== false && <button
+                type="button"
+                onClick={() => onMove(card.finding.center_mm, card.finding.finding_id, true)}
+              >
+                상자에 맞추기
+              </button>}
               {card.finding.source !== "manual" && (
                 <button type="button" disabled={!!busy} onClick={() => editFrom(card)}>
                   고쳐서 수동으로 추가

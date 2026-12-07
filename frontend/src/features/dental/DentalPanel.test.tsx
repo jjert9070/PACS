@@ -94,11 +94,12 @@ beforeEach(() => {
   });
 });
 
-function Host({ start = null, measurement = true, panorama = true, aiMode = "off" }: {
+function Host({ start = null, measurement = true, panorama = true, aiMode = "off", canFit = false }: {
   start?: DentalDraft | null;
   measurement?: boolean;
   panorama?: boolean;
   aiMode?: string;
+  canFit?: boolean;
 }) {
   const [draft, setDraft] = useState<DentalDraft | null>(start);
   return (
@@ -115,6 +116,7 @@ function Host({ start = null, measurement = true, panorama = true, aiMode = "off
         if (next.dirty) saveDentalDraft(KEY, next);
       }}
       onMove={moved}
+      canFit={canFit}
       savedDraft={() => loadDentalDraft(KEY)}
       onForget={() => forgetDentalDraft(KEY)}
     />
@@ -171,10 +173,17 @@ it("measures a manual box at the MPR position and moves to it", async () => {
   const [, body] = calls("dental-measurement/analyze")[0] as any;
   expect(body.boxes[0]).toEqual({ center_mm: [4, 5, 6], size_mm: [8, 8, 10], axes_lps: axesAboutZ(0) });
   await click("위치로 이동");
-  expect(moved).toHaveBeenCalledWith([1, 2, 3]);
+  expect(moved).toHaveBeenCalledWith([1, 2, 3], "m");
   await click("박스 추가");
   await screen.findByText(/이미 있는 1개는 건너뛰었습니다/);
   expect(screen.getAllByLabelText("계측 카드 수동")).toHaveLength(1);
+});
+
+it("separates selecting an AI location from changing the 3D camera framing", async () => {
+  render(<Host start={draftOf([card("ai-1", { source: "ai_prediction" })])} canFit />);
+  await click("위치로 이동");
+  await click("상자에 맞추기");
+  expect(moved.mock.calls).toEqual([[[1, 2, 3], "ai-1"], [[1, 2, 3], "ai-1", true]]);
 });
 
 it("rejects empty numbers before sending", async () => {

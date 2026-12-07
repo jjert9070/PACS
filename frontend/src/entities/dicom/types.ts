@@ -6,7 +6,7 @@ export type VtkImagePayload = {
   data_range: [number, number];
   scalars_dtype: "float32" | "int16";
   scalars_length: number;
-  scalars_b64: string;
+  scalars_b64: string | null;
   derivation: unknown;
 };
 export type VtkSurfacePayload = {
@@ -17,6 +17,8 @@ export type VtkSurfacePayload = {
 export type VtkBundle = {
   series_uid: string;
   slice_count: number;
+  source_frames?: [sopUid: string, frameIndex: number][];
+  source_pixel_step?: [number, number];
   vtk_image_data: VtkImagePayload;
   vtk_surface_points: VtkSurfacePayload | null;
 };

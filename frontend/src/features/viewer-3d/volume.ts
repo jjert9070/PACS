@@ -1,9 +1,9 @@
-import type { FrameDraft, Point, VtkImagePayload } from "../../entities";
+import type { FrameDraft, Point, VtkBundle, VtkImagePayload } from "../../entities";
 import { pointInPolygon2D } from "../../entities/measurement";
 import type { Vec3 } from "../../shared/lib/geometry3d";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
-export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {
+export function decodeVolume(data: VtkImagePayload, binary?: Uint8Array<ArrayBuffer>): Float32Array | Int16Array {
   if (
     !data.dimensions?.every((n) => Number.isInteger(n) && n > 0) ||
     data.dimensions.length !== 3
@@ -37,16 +37,21 @@ export function decodeVolume(data: VtkImagePayload): Float32Array | Int16Array {
         ? 2
         : 0;
   if (
-    !stride ||
-    typeof data.scalars_b64 !== "string" ||
-    data.scalars_b64.length > Math.ceil((count * stride) / 3) * 4
+    !stride || (!binary && (
+      typeof data.scalars_b64 !== "string" ||
+      data.scalars_b64.length > Math.ceil((count * stride) / 3) * 4
+    ))
   )
     throw new Error("지원하지 않는 스칼라 규격입니다.");
-  const raw = atob(data.scalars_b64);
-  if (raw.length !== count * stride)
+  const bytes = binary ?? Uint8Array.from(atob(data.scalars_b64!), (c) => c.charCodeAt(0));
+  if (bytes.byteLength !== count * stride)
     throw new Error("볼륨 바이트 수가 다릅니다.");
-  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0)),
-    view = new DataView(bytes.buffer);
+  if (binary && stride === 4 && new Uint8Array(new Uint16Array([1]).buffer)[0] === 1) {
+    const output = new Float32Array(bytes.buffer, bytes.byteOffset, count);
+    if (output.some((value) => !Number.isFinite(value))) throw new Error("볼륨에 유한하지 않은 값이 있습니다.");
+    return output;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const output =
     data.scalars_dtype === "float32"
       ? new Float32Array(count)
@@ -80,6 +85,38 @@ export function volumeBounds(data: VtkImagePayload): [number, number][] {
     Math.min(...corners.map((p) => p[axis])),
     Math.max(...corners.map((p) => p[axis])),
   ]);
+}
+
+export function volumeEntryPoint(
+  bundle: VtkBundle, sopUid: string, frameIndex: number, pixel: Point | null,
+): Vec3 | null {
+  const k = bundle.source_frames?.findIndex(([uid, frame]) => uid === sopUid && frame === frameIndex) ?? -1;
+  if (k < 0 || k >= bundle.vtk_image_data.dimensions[2]) return null;
+  const { dimensions } = bundle.vtk_image_data;
+  const [columnStep, rowStep] = bundle.source_pixel_step ?? [1, 1];
+  const offset = [
+    Math.max(0, Math.min(dimensions[0] - 1, pixel ? pixel[0] / columnStep : (dimensions[0] - 1) / 2)),
+    Math.max(0, Math.min(dimensions[1] - 1, pixel ? pixel[1] / rowStep : (dimensions[1] - 1) / 2)),
+    k,
+  ];
+  return vtkIndexToWorld(bundle.vtk_image_data, offset[0], offset[1], offset[2]);
+}
+
+export function volumeSourceFrame(bundle: VtkBundle, point: Vec3) {
+  const data = bundle.vtk_image_data;
+  const index = volumeVoxelIndex(data, point).map((value, axis) =>
+    Math.max(0, Math.min(data.dimensions[axis] - 1, value)));
+  const [columnStep, rowStep] = bundle.source_pixel_step ?? [1, 1];
+  const frame = bundle.source_frames?.[Math.round(index[2])];
+  return frame ? { frame, pixel: [Math.round(index[0] * columnStep), Math.round(index[1] * rowStep)] as Point } : null;
+}
+
+export function volumeAxisSpacing(data: VtkImagePayload, axis: number) {
+  let closest = 0;
+  for (const i of [1, 2]) {
+    if (Math.abs(data.direction[3 * i + axis]) > Math.abs(data.direction[3 * closest + axis])) closest = i;
+  }
+  return data.spacing[closest];
 }
 
 export type VolumePreset = "default" | "ct_bone" | "ct_soft";
@@ -210,11 +247,15 @@ export function mprScreenOffset(camera: MprCamera, size: PaneSize, dx: number, d
 
 export function volumeContainsPoint(data: VtkImagePayload, point: Axis3): boolean {
   if (!point.every(Number.isFinite)) return false;
+  return volumeVoxelIndex(data, point).every((index, axis) =>
+    index >= -0.5 && index <= data.dimensions[axis] - 0.5);
+}
+
+function volumeVoxelIndex(data: VtkImagePayload, point: Axis3) {
   const offset = point.map((value, axis) => value - data.origin[axis]) as Vec3;
-  return data.dimensions.every((size, axis) => {
+  return data.dimensions.map((_, axis) => {
     const [x, y, z] = data.direction.slice(axis * 3, axis * 3 + 3);
-    const index = dot(offset, [x, y, z]) / data.spacing[axis];
-    return index >= -0.5 && index <= size - 0.5;
+    return dot(offset, [x, y, z]) / data.spacing[axis];
   });
 }
 

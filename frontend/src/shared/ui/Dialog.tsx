@@ -5,11 +5,13 @@ export function Dialog({
   children,
   onClose,
   wide = false,
+  closeDisabled = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  closeDisabled?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -29,12 +31,12 @@ export function Dialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) onClose();
       }}
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <button aria-label="대화 상자 닫기" onClick={onClose}>
+        <button aria-label="대화 상자 닫기" disabled={closeDisabled} onClick={onClose}>
           ×
         </button>
       </header>
