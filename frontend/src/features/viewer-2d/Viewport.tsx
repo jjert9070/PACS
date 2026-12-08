@@ -1,6 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ApiClient, query, seriesPath } from "../../shared/api";
+import {
+  ApiClient,
+  query,
+  SelectiveRepeatWindowQueue,
+  seriesPath,
+} from "../../shared/api";
+
+const frameDownloadWindow = new SelectiveRepeatWindowQueue({
+  windowSize: 4,
+  minWindowSize: 1,
+  maxWindowSize: 10,
+  maxRetries: 2,
+});
+const MAX_FALLBACK_FRAME_CACHE = 48;
+const PREFETCH_AHEAD_FRAMES = 6;
 import {
   buildSmoothBezierPath,
   computeAngleDegrees,
@@ -107,6 +121,7 @@ export function Viewport({
   onSegClear,
   onOpenRoiTools,
   onSwitchSeries,
+  onFrameDisplayed,
   onError,
 }: {
   pane: Pane;
@@ -163,6 +178,7 @@ export function Viewport({
   onSegClear?: () => void;
   onOpenRoiTools?: () => void;
   onSwitchSeries?: (seriesId: string) => void;
+  onFrameDisplayed?: (frameIndex: number) => void;
   onError: (text: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
@@ -267,6 +283,19 @@ export function Viewport({
   const [fallbackReason, setFallbackReason] = useState("");
   const [loadingStage, setLoadingStage] = useState("DICOM 디코딩 중…");
   const [loadedFrames, setLoadedFrames] = useState<Set<number>>(new Set());
+  const fallbackCacheRef = useRef<Map<string, string>>(new Map());
+  const fallbackInFlightRef = useRef<Map<string, Promise<string>>>(new Map());
+  const onFrameDisplayedRef = useRef(onFrameDisplayed);
+  onFrameDisplayedRef.current = onFrameDisplayed;
+  useEffect(() => {
+    const cache = fallbackCacheRef.current;
+    const inFlight = fallbackInFlightRef.current;
+    return () => {
+      for (const blobUrl of cache.values()) URL.revokeObjectURL(blobUrl);
+      cache.clear();
+      inFlight.clear();
+    };
+  }, [pane.source.hash]);
   const [displayedFrame, setDisplayedFrame] = useState<number | null>(null),
     [calibration, setCalibration] = useState<{ key: string; data: any } | null>(
       null,
@@ -446,6 +475,7 @@ export function Viewport({
       expectedFrame = null;
       setDisplayedFrame(frameIndex);
       setLoadedFrames((old) => new Set(old).add(frameIndex));
+      onFrameDisplayedRef.current?.(frameIndex);
       bump();
     }
 
@@ -733,13 +763,15 @@ export function Viewport({
 
   useEffect(() => {
     if (status !== "fallback" || processed) return;
-    setFallback({ key: "", url: "" });
-    let url = "";
     let cancelled = false;
+    const prefetchController = new AbortController();
     const src = pane.source;
-    const path =
+    const cache = fallbackCacheRef.current;
+    const inFlight = fallbackInFlightRef.current;
+
+    const buildPath = (frameIdx: number) =>
       seriesPath(src.study.study_id, src.series.series_id) +
-      `/instances/${encodeURIComponent(src.instance.sop_uid)}/frames/${pane.frame}` +
+      `/instances/${encodeURIComponent(src.instance.sop_uid)}/frames/${frameIdx}` +
       query({
         issuer: src.study.issuer,
         patient_id: src.study.patient_id,
@@ -747,16 +779,93 @@ export function Viewport({
         width: view.width,
         inverted: view.invert,
       });
-    const timer = setTimeout(() => {
-      api
-        .binary(path)
+
+    const buildKey = (frameIdx: number) =>
+      `${src.hash}:${frameIdx}:${view.center ?? ""}:${view.width ?? ""}:${view.invert ? 1 : 0}`;
+
+    const rememberBlob = (key: string, blobUrl: string) => {
+      const existing = cache.get(key);
+      if (existing && existing !== blobUrl) URL.revokeObjectURL(existing);
+      cache.delete(key);
+      cache.set(key, blobUrl);
+      while (cache.size > MAX_FALLBACK_FRAME_CACHE) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey === undefined || oldestKey === key) break;
+        const oldestUrl = cache.get(oldestKey);
+        if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+        cache.delete(oldestKey);
+      }
+    };
+
+    const loadFrameIntoCache = (
+      frameIdx: number,
+      key: string,
+      signal?: AbortSignal,
+    ): Promise<string> => {
+      const hit = cache.get(key);
+      if (hit) {
+        cache.delete(key);
+        cache.set(key, hit);
+        return Promise.resolve(hit);
+      }
+      const pending = inFlight.get(key);
+      if (pending) return pending;
+      const promise = frameDownloadWindow
+        .enqueue(
+          () => api.binary(buildPath(frameIdx), undefined, signal),
+          signal,
+        )
         .then((result) => {
-          url = URL.createObjectURL(result.blob);
-          if (!cancelled) setFallback({ key: fallbackKey, url });
-          else URL.revokeObjectURL(url);
+          const blobUrl = URL.createObjectURL(result.blob);
+          rememberBlob(key, blobUrl);
+          return blobUrl;
+        })
+        .finally(() => {
+          inFlight.delete(key);
+        });
+      inFlight.set(key, promise);
+      return promise;
+    };
+
+    const schedulePrefetch = () => {
+      if (cancelled || src.frameCount <= 1) return;
+      const ahead = Math.min(PREFETCH_AHEAD_FRAMES, src.frameCount - 1);
+      for (let offset = 1; offset <= ahead; offset++) {
+        const nextIdx = (pane.frame + offset) % src.frameCount;
+        const nextKey = buildKey(nextIdx);
+        if (cache.has(nextKey) || inFlight.has(nextKey)) continue;
+        void loadFrameIntoCache(
+          nextIdx,
+          nextKey,
+          prefetchController.signal,
+        ).catch(() => {});
+      }
+    };
+
+    const currentKey = buildKey(pane.frame);
+    const cachedUrl = cache.get(currentKey);
+    if (cachedUrl) {
+      cache.delete(currentKey);
+      cache.set(currentKey, cachedUrl);
+      setFallback({ key: fallbackKey, url: cachedUrl });
+      schedulePrefetch();
+      return () => {
+        cancelled = true;
+        prefetchController.abort();
+      };
+    }
+
+    setFallback({ key: "", url: "" });
+    const timer = setTimeout(() => {
+      void loadFrameIntoCache(pane.frame, currentKey)
+        .then((blobUrl) => {
+          if (!cancelled) {
+            setFallback({ key: fallbackKey, url: blobUrl });
+            schedulePrefetch();
+          }
         })
         .catch((error: unknown) => {
-          if (!cancelled) {
+          if (!cancelled && (error as Error)?.name !== "AbortError") {
             setFallback({
               key: fallbackKey,
               url: "",
@@ -767,11 +876,11 @@ export function Viewport({
             });
           }
         });
-    }, 100);
+    }, 30);
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      if (url) URL.revokeObjectURL(url);
+      prefetchController.abort();
     };
   }, [
     status,
@@ -4895,8 +5004,10 @@ export function Viewport({
                 onLoad={() => {
                   setDecodedImageUrl(visibleFallbackUrl);
                   lastValidFallbackUrl.current = frameKey;
-                  if (!processed)
+                  if (!processed) {
                     setLoadedFrames((old) => new Set(old).add(pane.frame));
+                    onFrameDisplayedRef.current?.(pane.frame);
+                  }
                 }}
                 onError={() => {
                   if (processed) {

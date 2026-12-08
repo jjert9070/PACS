@@ -646,11 +646,22 @@ export default function WorkstationPage() {
       ),
     );
   }
+  const renderedFrameRef = useRef<
+    Record<number, { hash: string; frame: number; at: number }>
+  >({});
   useEffect(() => {
     if (!cine || !pane) return;
+    let lastAdvanceAt = Date.now();
     const interval = setInterval(() => {
       const p = state.current.panes[active];
       if (!p) return;
+      const rendered = renderedFrameRef.current[active];
+      const currentReady =
+        rendered &&
+        rendered.hash === p.source.hash &&
+        rendered.frame === p.frame;
+      if (!currentReady && Date.now() - lastAdvanceAt < 4000) return;
+      lastAdvanceAt = Date.now();
       const next = (p.frame + 1) % p.source.frameCount;
       const owner = state.current.session;
       if (!owner) return;
@@ -3208,6 +3219,16 @@ export default function WorkstationPage() {
                           setCine(false);
                         }}
                         onFrame={(n) => frameChange(index, n)}
+                        onFrameDisplayed={(frameIndex) => {
+                          const p = state.current.panes[index];
+                          if (p) {
+                            renderedFrameRef.current[index] = {
+                              hash: p.source.hash,
+                              frame: frameIndex,
+                              at: Date.now(),
+                            };
+                          }
+                        }}
                         onView={(value) => {
                           if (index === active) viewChange(value);
                         }}

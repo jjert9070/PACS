@@ -220,7 +220,7 @@ def open_dicom_display(project_id: str, session, root: Path, selected, series_ui
         raise DicomOpenError("original_unavailable", "보관한 원본의 해시가 저장 참조와 다릅니다.")
     try:
         imported = (read_dicom(sop_uid + ".dcm", data) if frame_index is None
-                    else read_dicom_frame(sop_uid + ".dcm", data, frame_index))
+                    else read_dicom_frame(sop_uid + ".dcm", data, frame_index, cache_key=stored.original_key))
     except DicomUnsupportedError as error:
         if frame_index is not None and (type(frame_index) is not int or not 0 <= frame_index < stored.metadata.frame_count):
             raise DicomOpenError("unsupported_frame", str(error)) from None
