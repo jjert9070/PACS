@@ -85,6 +85,21 @@ function centerMprCamera(camera: any, plane: number, point: Vec3) {
   camera.setPosition(...position);
 }
 
+type CachedVolumeEntry = {
+  key: string;
+  bundle: VtkBundle;
+  scalars: Float32Array;
+  originals: Instance[];
+};
+const volumeCacheByClient = new WeakMap<ApiClient, CachedVolumeEntry>();
+const activeVolumeClients = new Set<ApiClient>();
+if (typeof window !== "undefined") {
+  window.addEventListener("pacs:clear-caches", () => {
+    for (const client of activeVolumeClients) volumeCacheByClient.delete(client);
+    activeVolumeClients.clear();
+  });
+}
+
 export function VolumeView({
   source,
   api,
@@ -280,15 +295,40 @@ export function VolumeView({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    const volumeCacheKey = `${source.study.issuer}|${source.study.patient_id}|${source.study.study_id}|${source.series.series_id}|${requestThreshold ?? "auto"}`;
     originalScalarsRef.current = null;
     cutScalarsRef.current = null;
     setScissorsCutCount(0);
-    setBundle(null);
-    setLoadInfo({ listed: 0, total: 0, loaded: 0 });
-    setLoading(true);
     setPreview([]);
     setTransferPercent(null);
     setFailed("");
+    const cachedVolume = volumeCacheByClient.get(api);
+    if (cachedVolume && cachedVolume.key === volumeCacheKey) {
+      const hit = cachedVolume;
+      originalsRef.current = hit.originals;
+      originalScalarsRef.current = hit.scalars;
+      setBundle(hit.bundle);
+      setLoadInfo({
+        listed: hit.originals.length,
+        total: hit.bundle.slice_count,
+        loaded: hit.bundle.slice_count,
+      });
+      const limits = volumeBounds(hit.bundle.vtk_image_data);
+      const point =
+        (entry && volumeEntryPoint(hit.bundle, source.instance.sop_uid, entry.frame, entry.pixel)) ||
+        limits.map(([lo, hi]) => (lo + hi) / 2);
+      setIndices(point);
+      setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(hit.bundle.vtk_image_data, 2)));
+      setFallback(!document.createElement("canvas").getContext("webgl2"));
+      setLoading(false);
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
+    }
+    setBundle(null);
+    setLoadInfo({ listed: 0, total: 0, loaded: 0 });
+    setLoading(true);
     (async () => {
       let listed = 0;
       const originals = await collectPages<Instance>(async (token) => {
@@ -337,9 +377,17 @@ export function VolumeView({
       .then((result) => {
         if (!cancelled && result) {
           const { bundle: volume, scalars: decoded } = result;
-          originalScalarsRef.current = decoded instanceof Float32Array
+          const scalarArray = decoded instanceof Float32Array
             ? decoded
             : Float32Array.from(decoded);
+          originalScalarsRef.current = scalarArray;
+          volumeCacheByClient.set(api, {
+            key: volumeCacheKey,
+            bundle: volume,
+            scalars: scalarArray,
+            originals: originalsRef.current,
+          });
+          activeVolumeClients.add(api);
           setBundle(volume);
           setLoadInfo((info) => ({
             ...info,

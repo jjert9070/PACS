@@ -13,8 +13,64 @@ const frameDownloadWindow = new SelectiveRepeatWindowQueue({
   maxWindowSize: 20,
   maxRetries: 2,
 });
-const MAX_FALLBACK_FRAME_CACHE = 48;
+const gpuPredecodeWindow = new SelectiveRepeatWindowQueue({
+  windowSize: 4,
+  minWindowSize: 1,
+  maxWindowSize: 8,
+  maxRetries: 1,
+});
+const MAX_FALLBACK_FRAME_CACHE = 64;
 const PREFETCH_AHEAD_FRAMES = 12;
+
+// Per-ApiClient caches persist across 2D <-> MPR/3D mode switches in the same session,
+// stay isolated across tests/clients, and are cleared on logout/workspace reset.
+interface ViewportClientCache {
+  fallbackCache: Map<string, string>;
+  fallbackInFlight: Map<string, Promise<string>>;
+  loadedFramesByHash: Map<string, Set<number>>;
+}
+const clientCaches = new WeakMap<ApiClient, ViewportClientCache>();
+const activeClientCaches = new Set<ViewportClientCache>();
+
+function getClientCache(api: ApiClient): ViewportClientCache {
+  let entry = clientCaches.get(api);
+  if (!entry) {
+    entry = {
+      fallbackCache: new Map(),
+      fallbackInFlight: new Map(),
+      loadedFramesByHash: new Map(),
+    };
+    clientCaches.set(api, entry);
+    activeClientCaches.add(entry);
+  }
+  return entry;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pacs:clear-caches", () => {
+    for (const entry of activeClientCaches) {
+      for (const blobUrl of entry.fallbackCache.values()) URL.revokeObjectURL(blobUrl);
+      entry.fallbackCache.clear();
+      entry.fallbackInFlight.clear();
+      entry.loadedFramesByHash.clear();
+    }
+    activeClientCaches.clear();
+  });
+}
+
+function getOrCreateLoadedFrameSet(api: ApiClient, hash: string): Set<number> {
+  const { loadedFramesByHash } = getClientCache(api);
+  let set = loadedFramesByHash.get(hash);
+  if (!set) {
+    set = new Set<number>();
+    loadedFramesByHash.set(hash, set);
+    if (loadedFramesByHash.size > 6) {
+      const oldest = loadedFramesByHash.keys().next().value;
+      if (oldest !== undefined && oldest !== hash) loadedFramesByHash.delete(oldest);
+    }
+  }
+  return set;
+}
 import {
   buildSmoothBezierPath,
   computeAngleDegrees,
@@ -282,20 +338,18 @@ export function Viewport({
   const lastMiddleClick = useRef(0);
   const [fallbackReason, setFallbackReason] = useState("");
   const [loadingStage, setLoadingStage] = useState("DICOM 디코딩 중…");
-  const [loadedFrames, setLoadedFrames] = useState<Set<number>>(new Set());
-  const fallbackCacheRef = useRef<Map<string, string>>(new Map());
-  const fallbackInFlightRef = useRef<Map<string, Promise<string>>>(new Map());
+  const [loadedFrames, setLoadedFrames] = useState<Set<number>>(
+    () => new Set(getClientCache(api).loadedFramesByHash.get(pane.source.hash) ?? []),
+  );
   const onFrameDisplayedRef = useRef(onFrameDisplayed);
   onFrameDisplayedRef.current = onFrameDisplayed;
-  useEffect(() => {
-    const cache = fallbackCacheRef.current;
-    const inFlight = fallbackInFlightRef.current;
-    return () => {
-      for (const blobUrl of cache.values()) URL.revokeObjectURL(blobUrl);
-      cache.clear();
-      inFlight.clear();
-    };
-  }, [pane.source.hash]);
+  const markFrameLoaded = (hash: string, frameIndex: number) => {
+    const shared = getOrCreateLoadedFrameSet(api, hash);
+    if (!shared.has(frameIndex)) {
+      shared.add(frameIndex);
+      setLoadedFrames(new Set(shared));
+    }
+  };
   const [displayedFrame, setDisplayedFrame] = useState<number | null>(null),
     [calibration, setCalibration] = useState<{ key: string; data: any } | null>(
       null,
@@ -474,7 +528,7 @@ export function Viewport({
       window.clearTimeout(renderDeadline);
       expectedFrame = null;
       setDisplayedFrame(frameIndex);
-      setLoadedFrames((old) => new Set(old).add(frameIndex));
+      markFrameLoaded(pane.source.hash, frameIndex);
       onFrameDisplayedRef.current?.(frameIndex);
       bump();
     }
@@ -489,6 +543,7 @@ export function Viewport({
     window.addEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
 
     function releaseGpu() {
+      gpuPredecodeController.abort();
       window.removeEventListener("pacs:prepare-snapshot", onPrepareSnapshot);
       window.clearTimeout(renderDeadline);
       expectedFrame = null;
@@ -526,7 +581,8 @@ export function Viewport({
 
     setStatus("loading");
     setDisplayedFrame(null);
-    setLoadedFrames(new Set());
+    setLoadedFrames(new Set(getClientCache(api).loadedFramesByHash.get(pane.source.hash) ?? []));
+    const gpuPredecodeController = new AbortController();
     requestServerFrame.current = showServerImage;
     gesture.current = null;
     (async () => {
@@ -614,6 +670,27 @@ export function Viewport({
         };
         setStatus("ready");
         renderGpuFrame.current(initialFrame);
+        // Background progressive GPU pre-decode so `로드됨 N/255` fills automatically and Cine/scroll is instant.
+        if (
+          pane.source.frameCount > 1 &&
+          typeof lib.core.imageLoader?.loadAndCacheImage === "function"
+        ) {
+          const sourceHash = pane.source.hash;
+          const totalFrames = pane.source.frameCount;
+          const order: number[] = [];
+          for (let offset = 1; offset < totalFrames; offset++) {
+            order.push((initialFrame + offset) % totalFrames);
+          }
+          for (const idx of order) {
+            void gpuPredecodeWindow
+              .enqueue(async () => {
+                if (disposed || usingServer || gpuPredecodeController.signal.aborted) return;
+                await lib.core.imageLoader.loadAndCacheImage(ids[idx]);
+                if (!disposed && !usingServer) markFrameLoaded(sourceHash, idx);
+              }, gpuPredecodeController.signal)
+              .catch(() => {});
+          }
+        }
       } catch (error) {
         showServerImage((error as Error).message);
       }
@@ -766,8 +843,7 @@ export function Viewport({
     let cancelled = false;
     const prefetchController = new AbortController();
     const src = pane.source;
-    const cache = fallbackCacheRef.current;
-    const inFlight = fallbackInFlightRef.current;
+    const { fallbackCache: cache, fallbackInFlight: inFlight } = getClientCache(api);
 
     const buildPath = (frameIdx: number) =>
       seriesPath(src.study.study_id, src.series.series_id) +
@@ -818,6 +894,7 @@ export function Viewport({
         .then((result) => {
           const blobUrl = URL.createObjectURL(result.blob);
           rememberBlob(key, blobUrl);
+          if (!cancelled) markFrameLoaded(src.hash, frameIdx);
           return blobUrl;
         })
         .finally(() => {
@@ -5005,7 +5082,7 @@ export function Viewport({
                   setDecodedImageUrl(visibleFallbackUrl);
                   lastValidFallbackUrl.current = frameKey;
                   if (!processed) {
-                    setLoadedFrames((old) => new Set(old).add(pane.frame));
+                    markFrameLoaded(pane.source.hash, pane.frame);
                     onFrameDisplayedRef.current?.(pane.frame);
                   }
                 }}
