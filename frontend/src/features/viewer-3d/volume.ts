@@ -130,7 +130,11 @@ export function volumePresetTransfer(
   shade: boolean;
 } {
   const [lo, hi] = range;
-  const span = Math.max(1, hi - lo);
+  const rawSpan = Math.max(1, hi - lo);
+  // Dental CBCT scans with metal restorations/implants can have extreme upper HU spikes
+  // (e.g. 10,000-30,000), which otherwise push relative bone/soft thresholds above normal anatomy.
+  const effectiveHi = rawSpan > 6000 ? Math.min(hi, lo + 4500) : hi;
+  const span = Math.max(1, effectiveHi - lo);
   if (preset === "ct_bone") {
     const t0 = lo + span * 0.25;
     const t1 = lo + span * 0.55;
@@ -141,14 +145,14 @@ export function volumePresetTransfer(
         [t0, 0.35, 0.24, 0.18],
         [t1, 0.86, 0.78, 0.62],
         [t2, 0.99, 0.96, 0.88],
-        [hi, 1, 1, 1],
+        [effectiveHi, 1, 1, 1],
       ],
       opacityPoints: [
         [lo, 0],
         [t0, 0],
         [t1, 0.28],
         [t2, 0.72],
-        [hi, 0.92],
+        [effectiveHi, 0.92],
       ],
       shade: true,
     };
@@ -163,14 +167,14 @@ export function volumePresetTransfer(
         [t0, 0.22, 0.28, 0.36],
         [t1, 0.62, 0.68, 0.74],
         [t2, 0.9, 0.92, 0.95],
-        [hi, 1, 1, 1],
+        [effectiveHi, 1, 1, 1],
       ],
       opacityPoints: [
         [lo, 0],
         [t0, 0.04],
         [t1, 0.32],
         [t2, 0.58],
-        [hi, 0.78],
+        [effectiveHi, 0.78],
       ],
       shade: true,
     };

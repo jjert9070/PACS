@@ -141,6 +141,13 @@ it("builds shaded CT-Bone and CT-Soft transfer functions and unit oblique normal
   expect(clamped[0]).toBeCloseTo(Math.sin((85 * Math.PI) / 180), 6);
 });
 
+it("clamps extreme CBCT metal-artifact upper range so CT-Bone renders jaw anatomy instead of only metal specks", () => {
+  const cbctBone = volumePresetTransfer("ct_bone", [-1000, 18000]);
+  // t0 must remain in physiological bone threshold (< 1000 HU), not pushed to +3750 HU.
+  expect(cbctBone.opacityPoints[1][0]).toBeLessThan(1000);
+  expect(cbctBone.opacityPoints[cbctBone.opacityPoints.length - 1][0]).toBe(3500);
+});
+
 it("projects 2D (x, y, frame) annotations and drawings to exact 3D LPS world coordinates", () => {
   const p = payload();
   expect(vtkIndexToWorld(p, 1, 1, 1)).toEqual([-9.2, -19.5, 12.5]);
