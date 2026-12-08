@@ -8,8 +8,14 @@
  */
 
 export interface SelectiveRepeatOptions<T, R> {
-  /** Sliding window size W (default 3; leaves browser HTTP/1.1 connection headroom). */
+  /** Initial sliding window size W (default 3). */
   windowSize?: number;
+  /** Minimum sliding window size floor on ACK failure (default 1 when adaptive, else windowSize). */
+  minWindowSize?: number;
+  /** Maximum sliding window size ceiling on ACK success (default windowSize = fixed window). */
+  maxWindowSize?: number;
+  /** Consecutive ACKs required to increase W by 1 (default: current W, TCP AIMD style). */
+  increaseThreshold?: number;
   /** Maximum selective retransmissions per frame (default 2). */
   maxRetries?: number;
   /** Return delay in ms to selectively retransmit this frame, or null to treat as fatal. */
@@ -18,6 +24,8 @@ export interface SelectiveRepeatOptions<T, R> {
   onAck?: (seq: number, result: R, item: T, ackedCount: number) => boolean | void;
   /** Called before a selective retransmission sleep begins. */
   onRetransmit?: (seq: number, attempt: number, delayMs: number, error: unknown, item: T) => void;
+  /** Called whenever the adaptive sliding window size changes due to ACK success or failure. */
+  onWindowChange?: (nextWindow: number, prevWindow: number, reason: "ack" | "nack") => void;
   /** Optional abort signal to cancel pending dispatches and waits. */
   signal?: AbortSignal;
 }
@@ -27,6 +35,7 @@ export interface SelectiveRepeatSummary<R> {
   ackedCount: number;
   retransmissions: number;
   abortedEarly: boolean;
+  finalWindowSize: number;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -53,12 +62,35 @@ export async function runSelectiveRepeat<T, R>(
   sendFrame: (item: T, seq: number, attempt: number) => Promise<R>,
   options: SelectiveRepeatOptions<T, R> = {},
 ): Promise<SelectiveRepeatSummary<R>> {
-  const windowSize = Math.max(1, Math.floor(options.windowSize ?? 3));
+  const initialWindow = Math.max(1, Math.floor(options.windowSize ?? 3));
+  const maxWindowSize = Math.max(initialWindow, Math.floor(options.maxWindowSize ?? initialWindow));
+  const isAdaptive =
+    options.maxWindowSize !== undefined || options.minWindowSize !== undefined;
+  const minWindowSize = Math.max(
+    1,
+    Math.min(
+      initialWindow,
+      Math.floor(options.minWindowSize ?? (isAdaptive ? 1 : initialWindow)),
+    ),
+  );
+  const fixedIncreaseThreshold =
+    options.increaseThreshold !== undefined
+      ? Math.max(1, Math.floor(options.increaseThreshold))
+      : undefined;
+  let currentWindow = initialWindow;
+  let consecutiveAcks = 0;
+
   const maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 2));
   const total = items.length;
   const results: (R | undefined)[] = new Array(total);
   if (total === 0) {
-    return { results, ackedCount: 0, retransmissions: 0, abortedEarly: false };
+    return {
+      results,
+      ackedCount: 0,
+      retransmissions: 0,
+      abortedEarly: false,
+      finalWindowSize: currentWindow,
+    };
   }
 
   let sendBase = 0;
@@ -72,6 +104,31 @@ export async function runSelectiveRepeat<T, R>(
   const acked = new Set<number>();
   const inFlight = new Set<number>();
   const attempts = new Map<number, number>();
+
+  const recordAckSuccess = () => {
+    if (!isAdaptive) return;
+    consecutiveAcks++;
+    const threshold = fixedIncreaseThreshold ?? currentWindow;
+    if (consecutiveAcks >= threshold) {
+      consecutiveAcks = 0;
+      if (currentWindow < maxWindowSize) {
+        const prev = currentWindow;
+        currentWindow = Math.min(maxWindowSize, currentWindow + 1);
+        options.onWindowChange?.(currentWindow, prev, "ack");
+      }
+    }
+  };
+
+  const recordAckFailure = () => {
+    if (!isAdaptive) return;
+    consecutiveAcks = 0;
+    const next = Math.max(minWindowSize, Math.floor(currentWindow / 2));
+    if (next !== currentWindow) {
+      const prev = currentWindow;
+      currentWindow = next;
+      options.onWindowChange?.(currentWindow, prev, "nack");
+    }
+  };
 
   return await new Promise<SelectiveRepeatSummary<R>>((resolve, reject) => {
     let settled = false;
@@ -88,6 +145,7 @@ export async function runSelectiveRepeat<T, R>(
           ackedCount,
           retransmissions,
           abortedEarly: stopped && ackedCount < total,
+          finalWindowSize: currentWindow,
         });
       }
     };
@@ -112,8 +170,8 @@ export async function runSelectiveRepeat<T, R>(
       while (
         !stopped &&
         nextSeqNum < total &&
-        nextSeqNum < sendBase + windowSize &&
-        inFlight.size < windowSize
+        nextSeqNum < sendBase + currentWindow &&
+        inFlight.size < currentWindow
       ) {
         const seq = nextSeqNum++;
         launch(seq);
@@ -137,12 +195,16 @@ export async function runSelectiveRepeat<T, R>(
           acked.add(seq);
           ackedCount++;
           advanceWindow();
+          recordAckSuccess();
           if (!stopped && options.onAck?.(seq, result, item, ackedCount) === false) {
             stopped = true;
           }
           dispatch();
         })
         .catch(async (error: unknown) => {
+          if ((error as Error)?.name !== "AbortError") {
+            recordAckFailure();
+          }
           const canRetry =
             !stopped &&
             !options.signal?.aborted &&
@@ -190,8 +252,12 @@ export async function runSelectiveRepeat<T, R>(
 
 export interface SelectiveRepeatQueueOptions {
   windowSize?: number;
+  minWindowSize?: number;
+  maxWindowSize?: number;
+  increaseThreshold?: number;
   maxRetries?: number;
   getRetryDelayMs?: (error: unknown, attempt: number) => number | null;
+  onWindowChange?: (nextWindow: number, prevWindow: number, reason: "ack" | "nack") => void;
 }
 
 interface QueuedTask<R> {
@@ -204,19 +270,41 @@ interface QueuedTask<R> {
 
 /**
  * Streaming Selective Repeat sliding-window queue for concurrent downloads
- * (e.g., series thumbnail and frame prefetching) with selective retransmission
- * of transient failures.
+ * (e.g., series thumbnail and frame prefetching) with AIMD adaptive window
+ * sizing and selective retransmission of transient failures.
  */
 export class SelectiveRepeatWindowQueue {
-  private readonly windowSize: number;
+  private readonly minWindowSize: number;
+  private readonly maxWindowSize: number;
+  private readonly isAdaptive: boolean;
+  private readonly fixedIncreaseThreshold?: number;
   private readonly maxRetries: number;
   private readonly getRetryDelayMs: (error: unknown, attempt: number) => number | null;
+  private readonly onWindowChange?: (nextWindow: number, prevWindow: number, reason: "ack" | "nack") => void;
   private readonly pending: QueuedTask<any>[] = [];
   private active = 0;
+  private _currentWindow: number;
+  private consecutiveAcks = 0;
 
   constructor(options: SelectiveRepeatQueueOptions = {}) {
-    this.windowSize = Math.max(1, Math.floor(options.windowSize ?? 3));
+    const initialWindow = Math.max(1, Math.floor(options.windowSize ?? 3));
+    this.isAdaptive =
+      options.maxWindowSize !== undefined || options.minWindowSize !== undefined;
+    this.maxWindowSize = Math.max(initialWindow, Math.floor(options.maxWindowSize ?? initialWindow));
+    this.minWindowSize = Math.max(
+      1,
+      Math.min(
+        initialWindow,
+        Math.floor(options.minWindowSize ?? (this.isAdaptive ? 1 : initialWindow)),
+      ),
+    );
+    this.fixedIncreaseThreshold =
+      options.increaseThreshold !== undefined
+        ? Math.max(1, Math.floor(options.increaseThreshold))
+        : undefined;
+    this._currentWindow = initialWindow;
     this.maxRetries = Math.max(0, Math.floor(options.maxRetries ?? 2));
+    this.onWindowChange = options.onWindowChange;
     this.getRetryDelayMs =
       options.getRetryDelayMs ??
       ((error: unknown, attempt: number) => {
@@ -227,6 +315,35 @@ export class SelectiveRepeatWindowQueue {
         }
         return null;
       });
+  }
+
+  get currentWindowSize(): number {
+    return this._currentWindow;
+  }
+
+  private recordAckSuccess(): void {
+    if (!this.isAdaptive) return;
+    this.consecutiveAcks++;
+    const threshold = this.fixedIncreaseThreshold ?? this._currentWindow;
+    if (this.consecutiveAcks >= threshold) {
+      this.consecutiveAcks = 0;
+      if (this._currentWindow < this.maxWindowSize) {
+        const prev = this._currentWindow;
+        this._currentWindow = Math.min(this.maxWindowSize, this._currentWindow + 1);
+        this.onWindowChange?.(this._currentWindow, prev, "ack");
+      }
+    }
+  }
+
+  private recordAckFailure(): void {
+    if (!this.isAdaptive) return;
+    this.consecutiveAcks = 0;
+    const next = Math.max(this.minWindowSize, Math.floor(this._currentWindow / 2));
+    if (next !== this._currentWindow) {
+      const prev = this._currentWindow;
+      this._currentWindow = next;
+      this.onWindowChange?.(this._currentWindow, prev, "nack");
+    }
   }
 
   enqueue<R>(run: (attempt: number) => Promise<R>, signal?: AbortSignal): Promise<R> {
@@ -240,7 +357,7 @@ export class SelectiveRepeatWindowQueue {
   }
 
   private pump(): void {
-    while (this.active < this.windowSize && this.pending.length > 0) {
+    while (this.active < this._currentWindow && this.pending.length > 0) {
       const task = this.pending.shift()!;
       if (task.signal?.aborted) {
         task.reject(new DOMException("Aborted", "AbortError"));
@@ -257,10 +374,14 @@ export class SelectiveRepeatWindowQueue {
       .then(() => task.run(task.attempt))
       .then((value) => {
         this.active--;
+        this.recordAckSuccess();
         task.resolve(value);
         this.pump();
       })
       .catch(async (error: unknown) => {
+        if ((error as Error)?.name !== "AbortError") {
+          this.recordAckFailure();
+        }
         const delayMs =
           !task.signal?.aborted && task.attempt <= this.maxRetries
             ? this.getRetryDelayMs(error, task.attempt)

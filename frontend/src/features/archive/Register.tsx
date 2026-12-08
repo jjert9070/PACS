@@ -24,13 +24,16 @@ export function Register({
   api,
   onClose,
   onDone,
-  windowSize = 3,
+  windowSize = 4,
+  maxWindowSize,
 }: {
   api: ApiClient;
   onClose: () => void;
   onDone: (study: Study) => void;
   windowSize?: number;
+  maxWindowSize?: number;
 }) {
+  const effectiveMaxWindow = maxWindowSize ?? (windowSize <= 1 ? 1 : Math.max(windowSize, 12));
   const [form, setForm] = useState({
       issuer: "",
       patient_id: "",
@@ -40,6 +43,7 @@ export function Register({
     [files, setFiles] = useState<Original[]>([]),
     [uploadedCount, setUploadedCount] = useState(0),
     [expectedCount, setExpectedCount] = useState(0),
+    [activeWindow, setActiveWindow] = useState(windowSize),
     [checkingFile, setCheckingFile] = useState(false),
     [rejectedFile, setRejectedFile] = useState(false),
     [busy, setBusy] = useState(false),
@@ -174,7 +178,10 @@ export function Register({
               },
               {
                 windowSize,
+                minWindowSize: 1,
+                maxWindowSize: effectiveMaxWindow,
                 maxRetries: 2,
+                onWindowChange: (nextWindow) => setActiveWindow(nextWindow),
                 getRetryDelayMs: (error, attempt) => {
                   const seconds = retryAfterSeconds(error);
                   if (seconds && seconds <= 120) return seconds * 1000;
@@ -297,7 +304,7 @@ export function Register({
           <div>
             <p role="status">
               {transfer
-                ? `파일 ${transfer.index + 1}/${expectedCount}: ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
+                ? `파일 ${transfer.index + 1}/${expectedCount} (윈도우 W=${activeWindow}): ${transfer.percent === 100 ? "전송 완료. 서버에서 DICOM을 검증하고 저장하는 중" : `원본 전송 중 ${transfer.percent}%`}`
                 : "검사 정보와 이전 등록 상태 확인 중"}
             </p>
             {transfer && transfer.percent < 100 && (

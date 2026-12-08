@@ -189,7 +189,9 @@ export function PaneSourcePicker({
 }
 
 const thumbnailDownloadWindow = new SelectiveRepeatWindowQueue({
-  windowSize: 3,
+  windowSize: 4,
+  minWindowSize: 1,
+  maxWindowSize: 10,
   maxRetries: 2,
 });
 export function SourceThumbnail({
