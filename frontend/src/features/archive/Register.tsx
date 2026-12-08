@@ -33,7 +33,7 @@ export function Register({
   windowSize?: number;
   maxWindowSize?: number;
 }) {
-  const effectiveMaxWindow = maxWindowSize ?? (windowSize <= 1 ? 1 : Math.max(windowSize, 12));
+  const effectiveMaxWindow = maxWindowSize ?? (windowSize <= 1 ? 1 : Math.max(windowSize, 20));
   const [form, setForm] = useState({
       issuer: "",
       patient_id: "",
