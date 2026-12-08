@@ -161,4 +161,75 @@ describe("Application-layer Selective Repeat ARQ", () => {
     await expect(run).rejects.toThrow("Aborted");
     expect(Date.now() - started).toBeLessThan(1000);
   });
+
+  it("grows adaptive window on consecutive ACK successes and halves it on ACK failure (AIMD)", async () => {
+    const transitions: Array<{ prev: number; next: number; reason: "ack" | "nack" }> = [];
+    const items = Array.from({ length: 12 }, (_, i) => i);
+    let active = 0;
+    let maxActive = 0;
+
+    const summary = await runSelectiveRepeat(
+      items,
+      async (_item, seq, attempt) => {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((r) => setTimeout(r, 8));
+        active--;
+        // Trigger a transient 429 ACK failure on seq 4 first attempt after window has grown.
+        if (seq === 4 && attempt === 1) {
+          throw Object.assign(new Error("rate limited"), { status: 429 });
+        }
+        return seq;
+      },
+      {
+        windowSize: 2,
+        minWindowSize: 1,
+        maxWindowSize: 6,
+        increaseThreshold: 2,
+        maxRetries: 2,
+        getRetryDelayMs: (err) => ((err as { status?: number }).status === 429 ? 5 : null),
+        onWindowChange: (next, prev, reason) => transitions.push({ prev, next, reason }),
+      },
+    );
+
+    expect(summary.ackedCount).toBe(12);
+    expect(summary.retransmissions).toBe(1);
+    expect(maxActive).toBeGreaterThan(2);
+    // Must have both an AIMD increase on ACK and a multiplicative decrease on NACK.
+    expect(transitions.some((t) => t.reason === "ack" && t.next === t.prev + 1)).toBe(true);
+    expect(transitions.some((t) => t.reason === "nack" && t.next < t.prev)).toBe(true);
+    expect(summary.finalWindowSize).toBeGreaterThanOrEqual(1);
+    expect(summary.finalWindowSize).toBeLessThanOrEqual(6);
+  });
+
+  it("SelectiveRepeatWindowQueue adapts window size up on ACK and down on transient failure", async () => {
+    const transitions: Array<{ prev: number; next: number; reason: "ack" | "nack" }> = [];
+    const queue = new SelectiveRepeatWindowQueue({
+      windowSize: 2,
+      minWindowSize: 1,
+      maxWindowSize: 5,
+      increaseThreshold: 2,
+      maxRetries: 2,
+      getRetryDelayMs: (err) => ((err as { status?: number }).status === 503 ? 5 : null),
+      onWindowChange: (next, prev, reason) => transitions.push({ prev, next, reason }),
+    });
+
+    const out = await Promise.all(
+      Array.from({ length: 8 }, (_, idx) =>
+        queue.enqueue(async (attempt) => {
+          await new Promise((r) => setTimeout(r, 5));
+          if (idx === 3 && attempt === 1) {
+            throw Object.assign(new Error("transient 503"), { status: 503 });
+          }
+          return idx;
+        }),
+      ),
+    );
+
+    expect(out).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(transitions.some((t) => t.reason === "ack" && t.next > t.prev)).toBe(true);
+    expect(transitions.some((t) => t.reason === "nack" && t.next < t.prev)).toBe(true);
+    expect(queue.currentWindowSize).toBeGreaterThanOrEqual(1);
+    expect(queue.currentWindowSize).toBeLessThanOrEqual(5);
+  });
 });

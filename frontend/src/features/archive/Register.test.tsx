@@ -170,7 +170,7 @@ it("reports a missing DICOM issuer before writing patient or study records", asy
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("uploads multiple DICOM slices concurrently with Selective Repeat (W=3) and retransmits only the failed slice", async () => {
+it("uploads multiple DICOM slices concurrently with adaptive Selective Repeat (initial W=4) and retransmits only the failed slice", async () => {
   const api = new ApiClient();
   api.setSession({ uid: "owner", email: "synthetic@example.com", id_token: "memory" });
   const files = originals(6);
@@ -207,7 +207,7 @@ it("uploads multiple DICOM slices concurrently with Selective Repeat (W=3) and r
   await screen.findByText("6개 DICOM 파일이 선택되었습니다.");
   await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
   expect(await screen.findByText("환자·검사와 원본 6장 일괄 등록 완료", {}, { timeout: 5000 })).toBeVisible();
-  expect(maxActive).toBe(3);
+  expect(maxActive).toBe(4);
   expect(attempts).toEqual({
     "1.dcm": 1,
     "2.dcm": 2,
