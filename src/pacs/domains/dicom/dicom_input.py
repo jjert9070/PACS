@@ -17,6 +17,7 @@ Statistics on that image are display values, not CT HU or other physical units.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
@@ -24,6 +25,7 @@ from hashlib import sha256
 from io import BytesIO
 import math
 import re
+import threading
 
 import numpy as np
 from PIL import Image
@@ -677,15 +679,62 @@ def read_dicom(name: str, data: bytes) -> DicomImport:
     return _build_import(name, data, None)
 
 
-def read_dicom_frame(name: str, data: bytes, frame_index: int = 0) -> DicomImport:
+_PARSED_MULTIFRAME_LOCK = threading.Lock()
+_PARSED_MULTIFRAME_CACHE: OrderedDict[str, tuple[tuple[Dataset, bytes], list[bytes] | None]] = OrderedDict()
+_MAX_PARSED_MULTIFRAME_CACHE = 2
+
+
+def read_dicom_frame(
+    name: str,
+    data: bytes,
+    frame_index: int = 0,
+    *,
+    cache_key: str | None = None,
+) -> DicomImport:
     """Read one frame of a single- or multi-frame DICOM (#49 B-D01).
 
     Only the requested frame is decoded. Requires 0 <= frame_index < NumberOfFrames; an
     out-of-range, boolean or non-integer index is rejected. For a single-frame file
     read_dicom_frame(name, data, 0) returns the same record as read_dicom(name, data).
     The original bytes and their SHA-256 are those of the whole file, never of one frame.
+    When `cache_key` (the verified immutable original SHA-256 key) is provided for a
+    multi-frame DICOM, the parsed dataset and encapsulated frame table are cached in a
+    bounded 2-entry LRU so subsequent frames skip re-parsing the entire file.
     """
-    return _build_import(name, data, frame_index)
+    if not cache_key:
+        return _build_import(name, data, frame_index)
+
+    with _PARSED_MULTIFRAME_LOCK:
+        cached = _PARSED_MULTIFRAME_CACHE.get(cache_key)
+        if cached is not None:
+            _PARSED_MULTIFRAME_CACHE.move_to_end(cache_key)
+    if cached is not None:
+        parsed, frames = cached
+        return _build_import(name, data, frame_index, parsed=parsed, compressed_frames=frames)
+
+    parsed = _read_dataset(data)
+    ds, _ = parsed
+    raw_count = ds.get("NumberOfFrames")
+    try:
+        num_frames = int(raw_count) if raw_count is not None else 1
+    except (TypeError, ValueError):
+        num_frames = 1
+
+    frames: list[bytes] | None = None
+    if num_frames > 1 and str(ds.file_meta.TransferSyntaxUID) in COMPRESSED_PLUGINS:
+        try:
+            frames = list(generate_frames(ds.PixelData, number_of_frames=num_frames))
+        except Exception as error:
+            raise DicomCorruptError("압축 픽셀 데이터를 해석하지 못했습니다. 파일 손상과 압축 형식을 확인하세요.") from error
+
+    result = _build_import(name, data, frame_index, parsed=parsed, compressed_frames=frames)
+    if num_frames > 1:
+        with _PARSED_MULTIFRAME_LOCK:
+            _PARSED_MULTIFRAME_CACHE[cache_key] = (parsed, frames)
+            _PARSED_MULTIFRAME_CACHE.move_to_end(cache_key)
+            while len(_PARSED_MULTIFRAME_CACHE) > _MAX_PARSED_MULTIFRAME_CACHE:
+                _PARSED_MULTIFRAME_CACHE.popitem(last=False)
+    return result
 
 
 def read_dicom_frames(name: str, data: bytes, frame_count: int) -> Iterator[DicomImport]:
