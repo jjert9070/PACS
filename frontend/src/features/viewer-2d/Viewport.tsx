@@ -8,13 +8,13 @@ import {
 } from "../../shared/api";
 
 const frameDownloadWindow = new SelectiveRepeatWindowQueue({
-  windowSize: 4,
+  windowSize: 6,
   minWindowSize: 1,
-  maxWindowSize: 10,
+  maxWindowSize: 20,
   maxRetries: 2,
 });
 const MAX_FALLBACK_FRAME_CACHE = 48;
-const PREFETCH_AHEAD_FRAMES = 6;
+const PREFETCH_AHEAD_FRAMES = 12;
 import {
   buildSmoothBezierPath,
   computeAngleDegrees,

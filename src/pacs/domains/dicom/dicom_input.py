@@ -681,7 +681,7 @@ def read_dicom(name: str, data: bytes) -> DicomImport:
 
 _PARSED_MULTIFRAME_LOCK = threading.Lock()
 _PARSED_MULTIFRAME_CACHE: OrderedDict[str, tuple[tuple[Dataset, bytes], list[bytes] | None]] = OrderedDict()
-_MAX_PARSED_MULTIFRAME_CACHE = 2
+_MAX_PARSED_MULTIFRAME_CACHE = 1
 
 
 def read_dicom_frame(

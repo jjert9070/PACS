@@ -63,8 +63,18 @@ import {
   collectPages,
   query,
   segment,
+  SelectiveRepeatWindowQueue,
   seriesPath,
 } from "../../shared/api";
+
+const rawDicomDownloadWindow = new SelectiveRepeatWindowQueue({
+  windowSize: 6,
+  minWindowSize: 1,
+  maxWindowSize: 20,
+  maxRetries: 2,
+});
+const MAX_RAW_SOURCE_CACHE = 36;
+const NATIVE_STACK_PREFETCH_AHEAD = 8;
 import { Dialog } from "../../shared/ui";
 import { ErrorBoundary } from "../../shared/ui";
 import { readSource } from "../../entities/dicom";
@@ -347,7 +357,93 @@ export default function WorkstationPage() {
       });
     return () => request.abort();
   }, [api, nativePath, nativeKey, nativeStack?.seriesKey]);
+  const rawSourceCacheRef = useRef<Map<string, DicomSource>>(new Map());
+  const rawSourceInFlightRef = useRef<Map<string, Promise<DicomSource>>>(new Map());
+  const rawSourceKey = (
+    selected: Study,
+    s: Series,
+    inst: Instance,
+  ) =>
+    `${selected.issuer}|${selected.patient_id}|${selected.study_id}|${s.series_id}|${inst.sop_uid}`;
+  const rememberRawSource = (key: string, source: DicomSource) => {
+    if (source.frameCount !== 1) return;
+    const cache = rawSourceCacheRef.current;
+    cache.delete(key);
+    cache.set(key, source);
+    while (cache.size > MAX_RAW_SOURCE_CACHE) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined || oldestKey === key) break;
+      cache.delete(oldestKey);
+    }
+  };
+  const fetchRawSource = (
+    selected: Study,
+    s: Series,
+    inst: Instance,
+    signal?: AbortSignal,
+  ): Promise<DicomSource> => {
+    const key = rawSourceKey(selected, s, inst);
+    const cached = rawSourceCacheRef.current.get(key);
+    if (cached) {
+      rawSourceCacheRef.current.delete(key);
+      rawSourceCacheRef.current.set(key, cached);
+      return Promise.resolve(cached);
+    }
+    const pending = rawSourceInFlightRef.current.get(key);
+    if (pending) return pending;
+    const promise = rawDicomDownloadWindow
+      .enqueue(
+        () =>
+          api.binary(
+            seriesPath(selected.study_id, s.series_id) +
+              `/instances/${segment(inst.sop_uid)}/raw` +
+              query({
+                issuer: selected.issuer,
+                patient_id: selected.patient_id,
+              }),
+            undefined,
+            signal,
+          ),
+        signal,
+      )
+      .then((result) =>
+        readSource(
+          result.blob,
+          selected,
+          s,
+          inst,
+          result.headers.get("X-PACS-Source-SHA256"),
+        ),
+      )
+      .then((source) => {
+        rememberRawSource(key, source);
+        return source;
+      })
+      .finally(() => {
+        rawSourceInFlightRef.current.delete(key);
+      });
+    rawSourceInFlightRef.current.set(key, promise);
+    return promise;
+  };
   const currentNativeSlice = indexedStack?.findIndex((item) => item.sop_uid === pane?.source.instance.sop_uid) ?? -1;
+  useEffect(() => {
+    if (!indexedStack || currentNativeSlice < 0 || !pane || pane.source.frameCount !== 1) return;
+    const { study: st, series: ser } = pane.source;
+    const controller = new AbortController();
+    const offsets = [
+      ...Array.from({ length: NATIVE_STACK_PREFETCH_AHEAD }, (_, i) => i + 1),
+      -1,
+      -2,
+    ];
+    for (const offset of offsets) {
+      const target = indexedStack[currentNativeSlice + offset];
+      if (!target) continue;
+      const key = rawSourceKey(st, ser, target);
+      if (rawSourceCacheRef.current.has(key) || rawSourceInFlightRef.current.has(key)) continue;
+      void fetchRawSource(st, ser, target, controller.signal).catch(() => {});
+    }
+    return () => controller.abort();
+  }, [indexedStack, currentNativeSlice, pane?.source.study.study_id, pane?.source.series.series_id, pane?.source.frameCount]);
   function stepNativeStack(direction: number) {
     const item = indexedStack?.[currentNativeSlice + direction];
     if (!item || !pane) return;
@@ -676,6 +772,8 @@ export default function WorkstationPage() {
     return () => clearInterval(interval);
   }, [cine, active, pane?.source.hash]);
   function clearWorkspace() {
+    rawSourceCacheRef.current.clear();
+    rawSourceInFlightRef.current.clear();
     setStackFocus(null);
     setNativeStack(null);
     profileRequest.current++;
@@ -844,25 +942,9 @@ export default function WorkstationPage() {
     setNotice("");
     retryOpen.current = () => void openImage(selected, s, instance, index, providedSource, stackPosition);
     try {
-      const result = providedSource
-        ? null
-        : await api.binary(
-            seriesPath(selected.study_id, s.series_id) +
-              `/instances/${segment(instance.sop_uid)}/raw` +
-              query({
-                issuer: selected.issuer,
-                patient_id: selected.patient_id,
-              }),
-          );
       const source =
         providedSource ||
-        (await readSource(
-          result!.blob,
-          selected,
-          s,
-          instance,
-          result!.headers.get("X-PACS-Source-SHA256"),
-        ));
+        (await fetchRawSource(selected, s, instance));
       if (
         epoch !== localEpoch.current ||
         generation !== generations.current[index]
