@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiClient, collectPages, query, segment, seriesPath } from "../../shared/api";
+import {
+  ApiClient,
+  collectPages,
+  query,
+  segment,
+  SelectiveRepeatWindowQueue,
+  seriesPath,
+} from "../../shared/api";
 import type { DicomSource, Instance, Series, Study } from "../../entities";
 
 export function PaneSourcePicker({
@@ -181,7 +188,10 @@ export function PaneSourcePicker({
   );
 }
 
-let thumbnailQueue: Promise<void> = Promise.resolve();
+const thumbnailDownloadWindow = new SelectiveRepeatWindowQueue({
+  windowSize: 3,
+  maxRetries: 2,
+});
 export function SourceThumbnail({
   api,
   study,
@@ -207,25 +217,25 @@ export function SourceThumbnail({
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         observer.disconnect();
-        thumbnailQueue = thumbnailQueue
-          .catch(() => {})
-          .then(async () => {
-            if (!live) return;
-            try {
-              const result = await api.binary(
-                seriesPath(study.study_id, series.series_id) +
-                  `/instances/${segment(instance.sop_uid)}/frames/0` +
-                  query({ issuer: study.issuer, patient_id: study.patient_id }),
-                undefined,
-                controller.signal,
-              );
-              if (!live) return;
-              url = URL.createObjectURL(result.blob);
-              setImage(url);
-            } catch (error) {
-              if (live && (error as Error).name !== "AbortError")
-                setFailed(true);
-            }
+        void thumbnailDownloadWindow
+          .enqueue(async () => {
+            if (!live) return null;
+            return await api.binary(
+              seriesPath(study.study_id, series.series_id) +
+                `/instances/${segment(instance.sop_uid)}/frames/0` +
+                query({ issuer: study.issuer, patient_id: study.patient_id }),
+              undefined,
+              controller.signal,
+            );
+          }, controller.signal)
+          .then((result) => {
+            if (!live || !result) return;
+            url = URL.createObjectURL(result.blob);
+            setImage(url);
+          })
+          .catch((error: unknown) => {
+            if (live && (error as Error).name !== "AbortError")
+              setFailed(true);
           });
       },
       { root: host.current.closest("aside"), rootMargin: "64px" },
