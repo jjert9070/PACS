@@ -248,7 +248,7 @@ export function VolumeView({
     [indices, setIndices] = useState([0, 0, 0]),
     [crop, setCrop] = useState(FULL_CROP),
     [opacityPercent, setOpacityPercent] = useState(100),
-    [brightnessPercent, setBrightnessPercent] = useState(100),
+    [paneBrightness, setPaneBrightness] = useState<[number, number, number, number]>([100, 100, 100, 100]),
     [pickPoint, setPickPoint] = useState(false),
     [pointError, setPointError] = useState(""),
     [orbitPoint, setOrbitPoint] = useState<Vec3 | null>(null),
@@ -959,16 +959,16 @@ export function VolumeView({
       windowLevel?.center !== null && windowLevel?.center !== undefined
         ? windowLevel.center
         : (p.data_range[1] + p.data_range[0]) / 2;
-    const adjustedLevel = baseLevel - ((brightnessPercent - 100) / 100) * w * 0.45;
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
       if (v?.actor && v?.rw) {
+        const adjustedLevel = baseLevel - ((paneBrightness[i] - 100) / 100) * w * 0.45;
         v.actor.getProperty().setColorWindow(w);
         v.actor.getProperty().setColorLevel(adjustedLevel);
         v.rw.getRenderWindow().render();
       }
     }
-  }, [windowLevel?.center, windowLevel?.width, brightnessPercent, bundle, sceneNonce]);
+  }, [windowLevel?.center, windowLevel?.width, paneBrightness[0], paneBrightness[1], paneBrightness[2], bundle, sceneNonce]);
   const resetClipPlanes = () => {
     setCrop(FULL_CROP);
   };
@@ -996,7 +996,7 @@ export function VolumeView({
     const controls = volumeControls.current;
     if (!controls || !bundle) return;
     const { colorPoints, opacityPoints } = volumePresetTransfer(volumePreset, bundle.vtk_image_data.data_range);
-    const gain = brightnessPercent / 100;
+    const gain = paneBrightness[3] / 100;
     if (controls.color) {
       controls.color.removeAllPoints();
       colorPoints.forEach(([x, r, g, b]) =>
@@ -1011,7 +1011,7 @@ export function VolumeView({
     controls.opacity.removeAllPoints();
     opacityPoints.forEach(([x, value]) => controls.opacity.addPoint(x, value * opacityPercent / 100));
     views.current[3]?.rw.getRenderWindow().render();
-  }, [bundle, opacityPercent, brightnessPercent, sceneNonce, volumePreset]);
+  }, [bundle, opacityPercent, paneBrightness[3], sceneNonce, volumePreset]);
   const fit3D = () => {
     const view = views.current[3];
     if (!view) return;
@@ -1413,18 +1413,31 @@ export function VolumeView({
         {showVtkTools && <label
           className="preset-pill"
           style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-          title="MPR 단면 및 3D 볼륨 밝기 조절 (더블클릭 시 100% 초기화)"
-          onDoubleClick={() => setBrightnessPercent(100)}
+          title="선택한 뷰어 개별 밝기 조절 (더블클릭 시 100% 초기화)"
+          onDoubleClick={() =>
+            setPaneBrightness((prev) => {
+              const next: [number, number, number, number] = [...prev];
+              next[activePane] = 100;
+              return next;
+            })
+          }
         >
-          밝기 {brightnessPercent}%
+          {(["Sagittal", "Coronal", "Axial", "3D"] as const)[activePane]} 밝기 {paneBrightness[activePane]}%
           <input
-            aria-label="MPR/3D 밝기"
+            aria-label="선택한 MPR/3D 뷰어 밝기"
             type="range"
             min={50}
             max={200}
             step={5}
-            value={brightnessPercent}
-            onChange={(e) => setBrightnessPercent(Number(e.target.value))}
+            value={paneBrightness[activePane]}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              setPaneBrightness((prev) => {
+                const next: [number, number, number, number] = [...prev];
+                next[activePane] = val;
+                return next;
+              });
+            }}
             style={{ width: 64 }}
           />
         </label>}
@@ -1762,7 +1775,7 @@ export function VolumeView({
                       startY: e.clientY,
                       startW: 0,
                       startL: 0,
-                      startBrightness: brightnessPercent,
+                      startBrightness: paneBrightness[3],
                       startScale: 1,
                       tool: "brightness3d",
                       camera: { focalPoint: [0, 0, 0], viewUp: [0, 1, 0], direction: [0, 0, 1], parallelScale: 1 },
@@ -1818,7 +1831,7 @@ export function VolumeView({
                     startY: e.clientY,
                     startW: v.actor.getProperty().getColorWindow(),
                     startL: v.actor.getProperty().getColorLevel(),
-                    startBrightness: brightnessPercent,
+                    startBrightness: paneBrightness[i],
                     startScale: state.parallelScale,
                     tool: dragTool,
                     camera: { ...state, focalPoint: [...state.focalPoint] },
@@ -1839,18 +1852,21 @@ export function VolumeView({
                     50,
                     Math.min(200, Math.round((d.startBrightness - dy * 0.5) / 5) * 5),
                   );
-                  setBrightnessPercent(nextBrightness);
+                  setPaneBrightness((prev) => {
+                    if (prev[3] === nextBrightness) return prev;
+                    const next: [number, number, number, number] = [...prev];
+                    next[3] = nextBrightness;
+                    return next;
+                  });
                 } else if (d.tool === "window") {
                   const step = Math.max(1, d.startW / 250);
                   const nextW = Math.max(1, d.startW + dx * step * 1.5);
                   const nextL = d.startL + dy * step;
-                  for (let k = 0; k < 3; k++) {
-                    const vk = views.current[k];
-                    if (vk?.actor && vk?.rw) {
-                      vk.actor.getProperty().setColorWindow(nextW);
-                      vk.actor.getProperty().setColorLevel(nextL);
-                      vk.rw.getRenderWindow().render();
-                    }
+                  const vk = views.current[i];
+                  if (vk?.actor && vk?.rw) {
+                    vk.actor.getProperty().setColorWindow(nextW);
+                    vk.actor.getProperty().setColorLevel(nextL);
+                    vk.rw.getRenderWindow().render();
                   }
                 } else if (d.tool === "zoom") {
                   const v = views.current[i];
