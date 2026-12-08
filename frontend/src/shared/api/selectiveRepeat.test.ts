@@ -109,4 +109,56 @@ describe("Application-layer Selective Repeat ARQ", () => {
     await expect(aborted).rejects.toThrow("Aborted");
     expect(abortAttempts).toBe(1);
   });
+
+  it("holds sendBase when ACKs arrive out of order and slides window across contiguous ACKs once sendBase arrives", async () => {
+    let releaseSeq0!: () => void;
+    const dispatched: number[] = [];
+
+    const run = runSelectiveRepeat(
+      [0, 1, 2, 3, 4, 5],
+      async (_item, seq) => {
+        dispatched.push(seq);
+        if (seq === 0) {
+          await new Promise<void>((resolve) => {
+            releaseSeq0 = resolve;
+          });
+        }
+        return seq;
+      },
+      { windowSize: 3 },
+    );
+
+    // Wait a tick for seq 1 and seq 2 to ACK out of order while seq 0 is still un-ACKed.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(dispatched).toEqual([0, 1, 2]);
+
+    // Releasing seq 0 advances sendBase from 0 -> 3 across contiguous ACKs (0,1,2) and launches 3,4,5.
+    releaseSeq0();
+    const summary = await run;
+    expect(summary.ackedCount).toBe(6);
+    expect(dispatched).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("cancels an in-progress selective retransmission sleep immediately on AbortSignal", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const run = runSelectiveRepeat(
+      ["only"],
+      async () => {
+        throw Object.assign(new Error("rate limited"), { status: 429 });
+      },
+      {
+        windowSize: 2,
+        maxRetries: 2,
+        signal: controller.signal,
+        getRetryDelayMs: () => 5000,
+        onRetransmit: () => {
+          setTimeout(() => controller.abort(), 15);
+        },
+      },
+    );
+
+    await expect(run).rejects.toThrow("Aborted");
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
 });
