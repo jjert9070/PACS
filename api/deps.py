@@ -120,7 +120,7 @@ def build_dicomweb_provider(
 
 def install_rate_limiter(application: FastAPI) -> None:
     rate_write_limit = max(0, int(os.environ.get("PACS_RATE_LIMIT_WRITE_PER_MIN", "120")))
-    rate_read_limit = max(0, int(os.environ.get("PACS_RATE_LIMIT_READ_PER_MIN", "600")))
+    rate_read_limit = max(0, int(os.environ.get("PACS_RATE_LIMIT_READ_PER_MIN", "2400")))
     rate_buckets: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
     rate_lock = threading.Lock()
     rate_window_sec = 60.0
