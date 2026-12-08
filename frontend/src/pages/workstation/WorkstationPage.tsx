@@ -106,6 +106,7 @@ import { PaneSourcePicker, SourceThumbnail } from "../../features/viewer-2d/Sour
 import { Administration } from "../../features/admin/Administration";
 import { Archive } from "../../features/archive/Archive";
 import { Register } from "../../features/archive/Register";
+import { prefetchVolumeBundle } from "../../features/viewer-3d/volumeCache";
 import {
   isAutoDismissNotice,
   isHelpShortcut,
@@ -444,6 +445,26 @@ export default function WorkstationPage() {
     }
     return () => controller.abort();
   }, [indexedStack, currentNativeSlice, pane?.source.study.study_id, pane?.source.series.series_id, pane?.source.frameCount]);
+  // Silently pre-warm the 3D/MPR vtk-bundle in the background while viewing a multi-frame/multi-slice study in 2D.
+  useEffect(() => {
+    if (mode !== "stack" || !pane || checkingImport || partialImport) return;
+    const isMultiSlice =
+      pane.source.frameCount > 1 || (indexedStack?.length ?? 0) > 2;
+    if (!isMultiSlice) return;
+    const timer = window.setTimeout(() => {
+      prefetchVolumeBundle(api, pane.source);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [
+    api,
+    mode,
+    pane?.source.study.study_id,
+    pane?.source.series.series_id,
+    pane?.source.frameCount,
+    indexedStack?.length,
+    checkingImport,
+    partialImport,
+  ]);
   function stepNativeStack(direction: number) {
     const item = indexedStack?.[currentNativeSlice + direction];
     if (!item || !pane) return;

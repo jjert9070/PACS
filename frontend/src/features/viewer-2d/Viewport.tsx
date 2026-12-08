@@ -20,7 +20,7 @@ const gpuPredecodeWindow = new SelectiveRepeatWindowQueue({
   maxRetries: 1,
 });
 const MAX_FALLBACK_FRAME_CACHE = 64;
-const PREFETCH_AHEAD_FRAMES = 12;
+const PREFETCH_AHEAD_FRAMES = 32;
 
 // Per-ApiClient caches persist across 2D <-> MPR/3D mode switches in the same session,
 // stay isolated across tests/clients, and are cleared on logout/workspace reset.

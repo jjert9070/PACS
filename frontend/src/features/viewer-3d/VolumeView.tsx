@@ -22,6 +22,12 @@ import {
 } from "./volume";
 import { readVolumeResponse, type VolumePreview } from "./volumeStream";
 import {
+  getCachedVolume,
+  getInFlightVolume,
+  getVolumeCacheKey,
+  setCachedVolume,
+} from "./volumeCache";
+import {
   CROSS_REACH,
   loadVtk as vtk,
   planeNames,
@@ -83,21 +89,6 @@ function centerMprCamera(camera: any, plane: number, point: Vec3) {
   });
   camera.setFocalPoint(...focal);
   camera.setPosition(...position);
-}
-
-type CachedVolumeEntry = {
-  key: string;
-  bundle: VtkBundle;
-  scalars: Float32Array;
-  originals: Instance[];
-};
-const volumeCacheByClient = new WeakMap<ApiClient, CachedVolumeEntry>();
-const activeVolumeClients = new Set<ApiClient>();
-if (typeof window !== "undefined") {
-  window.addEventListener("pacs:clear-caches", () => {
-    for (const client of activeVolumeClients) volumeCacheByClient.delete(client);
-    activeVolumeClients.clear();
-  });
 }
 
 export function VolumeView({
@@ -295,16 +286,18 @@ export function VolumeView({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const volumeCacheKey = `${source.study.issuer}|${source.study.patient_id}|${source.study.study_id}|${source.series.series_id}|${requestThreshold ?? "auto"}`;
+    const volumeCacheKey = getVolumeCacheKey(source, requestThreshold);
     originalScalarsRef.current = null;
     cutScalarsRef.current = null;
     setScissorsCutCount(0);
     setPreview([]);
     setTransferPercent(null);
     setFailed("");
-    const cachedVolume = volumeCacheByClient.get(api);
-    if (cachedVolume && cachedVolume.key === volumeCacheKey) {
-      const hit = cachedVolume;
+    const applyLoadedVolume = (hit: {
+      bundle: VtkBundle;
+      scalars: Float32Array;
+      originals: Instance[];
+    }) => {
       originalsRef.current = hit.originals;
       originalScalarsRef.current = hit.scalars;
       setBundle(hit.bundle);
@@ -321,6 +314,10 @@ export function VolumeView({
       setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(hit.bundle.vtk_image_data, 2)));
       setFallback(!document.createElement("canvas").getContext("webgl2"));
       setLoading(false);
+    };
+    const cachedVolume = getCachedVolume(api, volumeCacheKey);
+    if (cachedVolume) {
+      applyLoadedVolume(cachedVolume);
       return () => {
         cancelled = true;
         controller.abort();
@@ -329,6 +326,32 @@ export function VolumeView({
     setBundle(null);
     setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
+    const inFlight = getInFlightVolume(api, volumeCacheKey);
+    if (inFlight) {
+      void inFlight
+        .then((hit) => {
+          if (cancelled) return;
+          if (hit) {
+            applyLoadedVolume(hit);
+            return;
+          }
+          // Background prefetch returned null (aborted or failed): trigger normal load by bumping threshold state?
+          // Fall through cleanly by running a direct fetch below.
+          setFailed("백그라운드 3D 준비가 중단되었습니다. 다시 시도해 주세요.");
+          setFallback(true);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setFallback(true);
+            setLoading(false);
+          }
+        });
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
+    }
     (async () => {
       let listed = 0;
       const originals = await collectPages<Instance>(async (token) => {
@@ -381,13 +404,12 @@ export function VolumeView({
             ? decoded
             : Float32Array.from(decoded);
           originalScalarsRef.current = scalarArray;
-          volumeCacheByClient.set(api, {
+          setCachedVolume(api, {
             key: volumeCacheKey,
             bundle: volume,
             scalars: scalarArray,
             originals: originalsRef.current,
           });
-          activeVolumeClients.add(api);
           setBundle(volume);
           setLoadInfo((info) => ({
             ...info,
