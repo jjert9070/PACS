@@ -1786,22 +1786,6 @@ dialog > header button {
   font-size: 9px;
   text-shadow: 0 1px 4px #000;
 }
-.frame-control details {
-  position: absolute;
-  bottom: 28px;
-  right: 10px;
-  max-width: 80%;
-  background: #101d30;
-  border: 1px solid #3d5679;
-  z-index: 6;
-  padding: 4px 8px;
-}
-.frame-control details[open] {
-  font-size: 10px;
-}
-.frame-control details p {
-  margin: 0;
-}
 @media (min-width: 1251px) and (max-width: 1500px) {
   .workstation {
     grid-template-columns: 160px minmax(0, 1fr) 260px;
