@@ -774,6 +774,7 @@ export default function WorkstationPage() {
   function clearWorkspace() {
     rawSourceCacheRef.current.clear();
     rawSourceInFlightRef.current.clear();
+    window.dispatchEvent(new Event("pacs:clear-caches"));
     setStackFocus(null);
     setNativeStack(null);
     profileRequest.current++;
