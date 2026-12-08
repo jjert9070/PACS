@@ -906,17 +906,29 @@ export function Viewport({
 
     const schedulePrefetch = () => {
       if (cancelled || src.frameCount <= 1) return;
-      const ahead = Math.min(PREFETCH_AHEAD_FRAMES, src.frameCount - 1);
-      for (let offset = 1; offset <= ahead; offset++) {
-        const nextIdx = (pane.frame + offset) % src.frameCount;
-        const nextKey = buildKey(nextIdx);
-        if (cache.has(nextKey) || inFlight.has(nextKey)) continue;
-        void loadFrameIntoCache(
-          nextIdx,
-          nextKey,
-          prefetchController.signal,
-        ).catch(() => {});
-      }
+      // Continuously drip-prefetch up to MAX_FALLBACK_FRAME_CACHE frames ahead in background
+      // so `로드됨 N/255` climbs smoothly without requiring manual frame scrubbing.
+      const totalAhead = Math.min(MAX_FALLBACK_FRAME_CACHE - 1, src.frameCount - 1);
+      let cursor = 1;
+      const launchBatch = () => {
+        if (cancelled || prefetchController.signal.aborted) return;
+        let launched = 0;
+        const batchPromises: Promise<unknown>[] = [];
+        while (cursor <= totalAhead && launched < PREFETCH_AHEAD_FRAMES) {
+          const nextIdx = (pane.frame + cursor) % src.frameCount;
+          cursor++;
+          const nextKey = buildKey(nextIdx);
+          if (cache.has(nextKey) || inFlight.has(nextKey)) continue;
+          launched++;
+          batchPromises.push(
+            loadFrameIntoCache(nextIdx, nextKey, prefetchController.signal).catch(() => {}),
+          );
+        }
+        if (batchPromises.length > 0 && cursor <= totalAhead) {
+          void Promise.all(batchPromises).then(() => launchBatch());
+        }
+      };
+      launchBatch();
     };
 
     const currentKey = buildKey(pane.frame);

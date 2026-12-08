@@ -175,8 +175,9 @@ export function VolumeView({
       startY: number;
       startW: number;
       startL: number;
+      startBrightness: number;
       startScale: number;
-      tool: "window" | "zoom" | "pan";
+      tool: "window" | "zoom" | "pan" | "brightness3d";
       camera: ReturnType<typeof mprCameraState>;
       position: Vec3;
       pointer: number;
@@ -1744,10 +1745,33 @@ export function VolumeView({
                   e.stopPropagation();
                 }
               }}
+              onContextMenu={(e) => {
+                if (!(e.target as HTMLElement)?.closest("input,select,textarea")) {
+                  e.preventDefault();
+                }
+              }}
               onPointerDown={(e) => {
-                if (e.button !== 0 || (e.target as HTMLElement)?.closest("button,input,select")) return;
+                if ((e.button !== 0 && e.button !== 2) || (e.target as HTMLElement)?.closest("button,input,select")) return;
+                const isRightDrag = e.button === 2;
                 if (i === 3) {
                   e.currentTarget.focus({ preventScroll: true });
+                  if (isRightDrag || activeTool === "window") {
+                    mprDragRef.current = {
+                      pane: 3,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      startW: 0,
+                      startL: 0,
+                      startBrightness: brightnessPercent,
+                      startScale: 1,
+                      tool: "brightness3d",
+                      camera: { focalPoint: [0, 0, 0], viewUp: [0, 1, 0], direction: [0, 0, 1], parallelScale: 1 },
+                      position: [0, 0, 0],
+                      pointer: e.pointerId,
+                    };
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    e.stopPropagation();
+                  }
                   return;
                 }
                 const v = views.current[i];
@@ -1755,7 +1779,7 @@ export function VolumeView({
                 if (!v?.actor || !v?.renderer || !host) return;
                 const camera = v.renderer.getActiveCamera();
                 const state = mprCameraState(camera);
-                if (pickPoint && bundle && bounds) {
+                if (!isRightDrag && pickPoint && bundle && bounds) {
                   const rect = host.getBoundingClientRect();
                   const offset = mprScreenOffset(
                     state,
@@ -1778,24 +1802,31 @@ export function VolumeView({
                   setPickPoint(false);
                   return;
                 }
-                if (
-                  activeTool === "window" ||
-                  activeTool === "zoom" ||
-                  activeTool === "pan"
-                ) {
+                const dragTool: "window" | "zoom" | "pan" | null = isRightDrag
+                  ? "window"
+                  : activeTool === "window" || activeTool === "select"
+                    ? "window"
+                    : activeTool === "zoom"
+                      ? "zoom"
+                      : activeTool === "pan"
+                        ? "pan"
+                        : null;
+                if (dragTool) {
                   mprDragRef.current = {
                     pane: i,
                     startX: e.clientX,
                     startY: e.clientY,
                     startW: v.actor.getProperty().getColorWindow(),
                     startL: v.actor.getProperty().getColorLevel(),
+                    startBrightness: brightnessPercent,
                     startScale: state.parallelScale,
-                    tool: activeTool,
+                    tool: dragTool,
                     camera: { ...state, focalPoint: [...state.focalPoint] },
                     position: [...camera.getPosition()] as Vec3,
                     pointer: e.pointerId,
                   };
                   e.currentTarget.setPointerCapture(e.pointerId);
+                  if (isRightDrag) e.stopPropagation();
                 }
               }}
               onPointerMove={(e) => {
@@ -1803,9 +1834,16 @@ export function VolumeView({
                 if (!d || d.pane !== i || d.pointer !== e.pointerId) return;
                 const dx = e.clientX - d.startX;
                 const dy = e.clientY - d.startY;
-                if (d.tool === "window") {
-                  const nextW = Math.max(1, d.startW + dx * 3);
-                  const nextL = d.startL + dy;
+                if (d.tool === "brightness3d") {
+                  const nextBrightness = Math.max(
+                    50,
+                    Math.min(200, Math.round((d.startBrightness - dy * 0.5) / 5) * 5),
+                  );
+                  setBrightnessPercent(nextBrightness);
+                } else if (d.tool === "window") {
+                  const step = Math.max(1, d.startW / 250);
+                  const nextW = Math.max(1, d.startW + dx * step * 1.5);
+                  const nextL = d.startL + dy * step;
                   for (let k = 0; k < 3; k++) {
                     const vk = views.current[k];
                     if (vk?.actor && vk?.rw) {
