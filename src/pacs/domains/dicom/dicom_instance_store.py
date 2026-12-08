@@ -210,13 +210,23 @@ def open_dicom_original_with_instance(
     return instance, read_registered_dicom_original(root, session, instance, decoder)
 
 
+_VERIFIED_INSPECT_CACHE: list[tuple[int, str, object, object]] = []
+
+
 def read_registered_dicom_original(
     root: Path, session: Session, instance: DicomInstance, decoder: Decoder,
 ) -> bytes:
     """Verify a registered record already looked up within the caller's authorized series."""
     data = read_dicom_original(root, session.uid, instance.original_key)
+    cache_sig = (id(data), instance.original_key, decoder, instance.metadata)
+    if len(data) >= 2 * 1024 * 1024 and cache_sig in _VERIFIED_INSPECT_CACHE:
+        return data
     if _inspect(data, decoder) != instance.metadata:
         raise DicomInstanceConflict("원본 해석 결과가 저장된 정보와 다릅니다.")
+    if len(data) >= 2 * 1024 * 1024:
+        _VERIFIED_INSPECT_CACHE.append(cache_sig)
+        if len(_VERIFIED_INSPECT_CACHE) > 4:
+            del _VERIFIED_INSPECT_CACHE[:-4]
     return data
 
 
