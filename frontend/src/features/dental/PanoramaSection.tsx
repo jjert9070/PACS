@@ -27,9 +27,21 @@ type PanoramaSectionProps = {
   toothNoteScope?: readonly string[];
 };
 
+type PanoramaSelection = {
+  scope: string;
+  result: PanoramaResult;
+  builtFrom: string;
+  place: LocateResult | null;
+  section: string;
+};
+
+// A series draft survives a 2D/MPR switch, even though the dental panel unmounts.
+// Keep derived images in memory and release them when their draft source is discarded.
+const selections = new WeakMap<DentalDraft["source"], PanoramaSelection>();
+
 export function PanoramaSection(props: PanoramaSectionProps) {
   const key = JSON.stringify([props.toothNoteScope, props.draft.source.source_snapshot_id]);
-  return <PanoramaSource key={key} {...props} />;
+  return <PanoramaSource key={key} {...props} ownerScope={props.toothNoteScope ? key : ""} />;
 }
 
 function PanoramaSource({
@@ -41,8 +53,13 @@ function PanoramaSource({
   onMove,
   crossSection,
   toothNoteScope,
-}: PanoramaSectionProps) {
-  const [guide, setGuide] = useState<Guide | null>(null),
+  ownerScope,
+}: PanoramaSectionProps & { ownerScope: string }) {
+  const [restored] = useState(() => {
+    const cached = selections.get(draft.source);
+    return ownerScope && cached?.scope === ownerScope ? cached : null;
+  });
+  const [guideView, setGuideView] = useState<{ guide: Guide; slab: number } | null>(null),
     [slab, setSlab] = useState(10),
     [points, setPoints] = useState<Pixel[]>([]),
     [above, setAbove] = useState(20),
@@ -50,20 +67,26 @@ function PanoramaSource({
     [step, setStep] = useState(0.3),
     [thickness, setThickness] = useState(8),
     [mode, setMode] = useState<ArchSpec["mode"]>("mean"),
-    [result, setResult] = useState<PanoramaResult | null>(null),
-    [builtFrom, setBuiltFrom] = useState(""),
-    [place, setPlace] = useState<LocateResult | null>(null),
-    [section, setSection] = useState(""),
+    [result, setResult] = useState<PanoramaResult | null>(restored?.result ?? null),
+    [builtFrom, setBuiltFrom] = useState(restored?.builtFrom ?? ""),
+    [place, setPlace] = useState<LocateResult | null>(restored?.place ?? null),
+    [section, setSection] = useState(restored?.section ?? ""),
     [autoNotice, setAutoNotice] = useState("");
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
   const building = useRef(false);
+  const guide = guideView?.guide;
   const snapshot = draft.source.source_snapshot_id;
   const noteScope = toothNoteScope && [...toothNoteScope, snapshot];
   const [toothNotes, setToothNotes] = useState(() => noteScope ? readToothNotes(noteScope) : []);
   const [toothNumber, setToothNumber] = useState("");
   const [noteError, setNoteError] = useState("");
   useLayoutEffect(() => () => { clicks.current++; }, []);
+  useLayoutEffect(() => {
+    if (ownerScope && result) {
+      selections.set(draft.source, { scope: ownerScope, result, builtFrom, place, section });
+    }
+  }, [draft.source, ownerScope, result, builtFrom, place, section]);
 
   function changeToothNote(number: number, point: Vec3 | null) {
     if (!noteScope) return;
@@ -79,7 +102,8 @@ function PanoramaSource({
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
       setAutoNotice("");
-      setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }));
+      const loaded = await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm });
+      setGuideView({ guide: loaded, slab: slabMm });
     });
   const extractAuto = () =>
     run("치열 곡선 자동 추출 중", async () => {
@@ -108,7 +132,7 @@ function PanoramaSource({
       const index = guideIndexOf(view, arch.control_points[0]);
       if (index !== view.index)
         view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab });
-      setGuide(view);
+      setGuideView({ guide: view, slab });
       setPoints(arch.control_points.map((p) => lpsToGuide(view, p)));
       setAbove(arch.above_mm);
       setBelow(arch.below_mm);
@@ -230,7 +254,9 @@ function PanoramaSource({
                 max={30}
                 value={slab}
                 onChange={(e) => setSlab(Number(e.target.value))}
-                onBlur={() => void loadGuide(guide.index)}
+                onBlur={() => {
+                  if (guideView?.slab !== slab) void loadGuide(guide.index);
+                }}
               />
             </label>
           </div>
