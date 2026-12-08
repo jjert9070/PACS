@@ -113,6 +113,28 @@ it("clears a prior guide, image, and pending movement when the originals change"
   expect(screen.queryByLabelText("치열 곡선")).toBeNull();
 });
 
+it("keeps a verified panorama selection after the panel remounts for the same draft", async () => {
+  const scope = ["switch-owner", "project", "issuer", "patient", "study", "series"];
+  const harness = await openPanorama(scope);
+  await act(async () => { harness.point(); });
+  expect(screen.getByAltText("선택한 위치의 치열 단면")).toBeVisible();
+  harness.unmount();
+  harness.onMove.mockClear();
+
+  const reopened = render(<PanoramaSection {...harness.props} />);
+  expect(screen.getByAltText("재구성한 파노라마")).toBeVisible();
+  expect(screen.getByAltText("선택한 위치의 치열 단면")).toBeVisible();
+  expect(screen.getByLabelText("파노라마 위치 선택").querySelector("circle")).not.toBeNull();
+  expect(harness.onMove).not.toHaveBeenCalled();
+
+  reopened.rerender(<PanoramaSection {...harness.props} toothNoteScope={["other", ...scope.slice(1)]} />);
+  expect(screen.queryByAltText("재구성한 파노라마")).toBeNull();
+  reopened.rerender(<PanoramaSection {...harness.props} draft={{ ...draft,
+    source: { ...source, source_snapshot_id: "changed" },
+  }} />);
+  expect(screen.queryByAltText("재구성한 파노라마")).toBeNull();
+});
+
 it("keeps a manually numbered location for the same owner and originals after reopening", async () => {
   const scope = ["owner", "project", "issuer", "patient", "study", "series"];
   const harness = await openPanorama(scope);

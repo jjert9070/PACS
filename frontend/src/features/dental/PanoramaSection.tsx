@@ -16,6 +16,8 @@ import {
 import { readToothNotes, writeToothNote } from "./panoramaToothNotes";
 
 type Pixel = [number, number];
+// Guide, extraction and reconstruction each reopen the verified CBCT series.
+const PANORAMA_VOLUME_TIMEOUT_MS = 420_000;
 type PanoramaSectionProps = {
   draft: DentalDraft;
   busy: boolean;
@@ -27,9 +29,21 @@ type PanoramaSectionProps = {
   toothNoteScope?: readonly string[];
 };
 
+type PanoramaSelection = {
+  scope: string;
+  result: PanoramaResult;
+  builtFrom: string;
+  place: LocateResult | null;
+  section: string;
+};
+
+// A series draft survives a 2D/MPR switch, even though the dental panel unmounts.
+// Keep derived images in memory and release them when their draft source is discarded.
+const selections = new WeakMap<DentalDraft["source"], PanoramaSelection>();
+
 export function PanoramaSection(props: PanoramaSectionProps) {
   const key = JSON.stringify([props.toothNoteScope, props.draft.source.source_snapshot_id]);
-  return <PanoramaSource key={key} {...props} />;
+  return <PanoramaSource key={key} {...props} ownerScope={props.toothNoteScope ? key : ""} />;
 }
 
 function PanoramaSource({
@@ -41,7 +55,12 @@ function PanoramaSource({
   onMove,
   crossSection,
   toothNoteScope,
-}: PanoramaSectionProps) {
+  ownerScope,
+}: PanoramaSectionProps & { ownerScope: string }) {
+  const [restored] = useState(() => {
+    const cached = selections.get(draft.source);
+    return ownerScope && cached?.scope === ownerScope ? cached : null;
+  });
   const [guide, setGuide] = useState<Guide | null>(null),
     [slab, setSlab] = useState(10),
     [points, setPoints] = useState<Pixel[]>([]),
@@ -50,10 +69,10 @@ function PanoramaSource({
     [step, setStep] = useState(0.3),
     [thickness, setThickness] = useState(8),
     [mode, setMode] = useState<ArchSpec["mode"]>("mean"),
-    [result, setResult] = useState<PanoramaResult | null>(null),
-    [builtFrom, setBuiltFrom] = useState(""),
-    [place, setPlace] = useState<LocateResult | null>(null),
-    [section, setSection] = useState(""),
+    [result, setResult] = useState<PanoramaResult | null>(restored?.result ?? null),
+    [builtFrom, setBuiltFrom] = useState(restored?.builtFrom ?? ""),
+    [place, setPlace] = useState<LocateResult | null>(restored?.place ?? null),
+    [section, setSection] = useState(restored?.section ?? ""),
     [autoNotice, setAutoNotice] = useState("");
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
@@ -64,6 +83,11 @@ function PanoramaSource({
   const [toothNumber, setToothNumber] = useState("");
   const [noteError, setNoteError] = useState("");
   useLayoutEffect(() => () => { clicks.current++; }, []);
+  useLayoutEffect(() => {
+    if (ownerScope && result) {
+      selections.set(draft.source, { scope: ownerScope, result, builtFrom, place, section });
+    }
+  }, [draft.source, ownerScope, result, builtFrom, place, section]);
 
   function changeToothNote(number: number, point: Vec3 | null) {
     if (!noteScope) return;
@@ -79,16 +103,15 @@ function PanoramaSource({
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
       setAutoNotice("");
-      setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }));
+      setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }, PANORAMA_VOLUME_TIMEOUT_MS));
     });
   const extractAuto = () =>
     run("치열 곡선 자동 추출 중", async () => {
       if (!guide) return;
       setAutoNotice("");
-      const answer = await send<AutoCurveResult>("dental-panorama/auto-curve", {
-        index: guide.index,
-        slab_mm: slab,
-      });
+      const answer = await send<AutoCurveResult>(
+        "dental-panorama/auto-curve", { index: guide.index, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS,
+      );
       if (answer.status === "unavailable" || answer.control_points.length < 3) {
         setAutoNotice(
           answer.fallback?.message ?? "자동 곡선 추출에 실패했습니다. 수동으로 점을 찍어 주세요.",
@@ -104,10 +127,10 @@ function PanoramaSource({
     run("저장된 곡선 불러오는 중", async () => {
       const arch = draft.arch;
       if (!arch) return;
-      let view = await send<Guide>("dental-panorama/guide", { index: null, slab_mm: slab });
+      let view = await send<Guide>("dental-panorama/guide", { index: null, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS);
       const index = guideIndexOf(view, arch.control_points[0]);
       if (index !== view.index)
-        view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab });
+        view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS);
       setGuide(view);
       setPoints(arch.control_points.map((p) => lpsToGuide(view, p)));
       setAbove(arch.above_mm);
@@ -134,7 +157,9 @@ function PanoramaSource({
       setPlace(null);
       setSection("");
       try {
-        const made = await send<PanoramaResult>("dental-panorama/reconstruct", { curve, findings });
+        const made = await send<PanoramaResult>(
+          "dental-panorama/reconstruct", { curve, findings }, PANORAMA_VOLUME_TIMEOUT_MS,
+        );
         if (generation !== clicks.current || made.source.source_snapshot_id !== snapshot) return;
         setResult(made);
         setBuiltFrom(cardsKey);
