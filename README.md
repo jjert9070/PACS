@@ -2,7 +2,7 @@
 
 팀원 세 명(A, B, C)이 설계서(`병원영상검사시스템_팀공유_설계서`)와 공통 개발 계약, 그리고 국제 의료기기 소프트웨어 표준(IEC 62366-1, ISO 14971, IEC 81001-5-1, DICOM PS3.15, IHE BIR/KIN/ATNA, WCAG 2.1 AA)을 기준으로 개발하고 실서버에서 검증한 웹 PACS 워크스테이션 저장소입니다.
 
-- **라이브 데모 (JCloud)**: `http://s.jedutools.io:23042/` (`202446129-pacs` 운영 웹서버, [하드웨어 토폴로지 설계서](docs/architecture/hardware-topology.md))
+- **라이브 데모 (JCloud)**: `https://s.jedutools.io:23042/` (`202446129-pacs` 운영 웹서버, HTTP/2 및 TLS 1.3 적용, `http://` 자동 301 리다이렉트, [하드웨어 토폴로지 설계서](docs/architecture/hardware-topology.md))
 - **아키텍처**: React + TypeScript + Cornerstone3D + VTK.js (`frontend/`, 6계층 FSD) / FastAPI REST API (`api/`, 9개 도메인 라우터) / Python 백엔드 코어 (`src/pacs/`, 4계층 단방향 아키텍처) / Orthanc DICOMweb / Cloud Firestore + Firebase Auth
 
 ---
@@ -14,7 +14,7 @@
 - **계측 및 주석**: 서버 검증 선 길이(`mm`/`px`) 및 사각형 ROI(`mm²`/`px²`), 양방향 RECIST, HU 스팟 프로브, 타원/다각형/자유곡선/폴리라인 ROI, 각도기, Cobb 각도, 심흉비(CTR), 정형외과 수직/수평 기준선, 3점 원 피팅, 매직 완드 HU 자동 ROI, 수동 스케일 보정, 척추(`C1~S1`) 및 병변(`#1~#N`) 순차 스탬프, 화살표 및 메모 커서 옆 인라인 편집기(색상, 임상 의미 태그, 더블클릭 수정), 디지털 셔터 마스킹, 주석 전체 숨김(`Shift+H`) 및 삭제 잠금, 실행 취소(`Ctrl+Z`)
 
 ### 3D / MPR 재구성 및 세그멘테이션
-- **2x2 MPR 및 3D 볼륨 렌더링(VTK.js)**: Axial, Coronal, Sagittal 휠 스크롤, Thick-Slab(Single, MIP, MinIP, AIP) 두께 조절, 사선 회전 교차선(-45도 ~ +45도), 더블클릭 단독 창 최대화
+- **2x2 MPR 및 3D 볼륨 렌더링(VTK.js)**: Axial, Coronal, Sagittal 휠 스크롤, Thick-Slab(Single, MIP, MinIP, AIP) 두께 조절, 사선 회전 교차선(-45도 ~ +45도), 더블클릭 단독 창 최대화, 510장 대용량 CBCT `vtk-bundle` 420초 스트리밍 및 금속 아티팩트 HU 상한 보정(`CT-Bone` 프리셋 시인성 개선)
 - **3D 볼륨 가위(3D Scissors) 및 브러시**: 올가미 영역 Inside/Outside 절단 및 복원, 세그멘테이션 브러시와 3D 부피(`mL`) 계산, 좌측 썸네일 클릭 시 2D 즉시 복귀
 
 ### 치과 CBCT 플러그인 (Phase 5: 자동 파노라마 및 결손 치아 계측)
@@ -26,8 +26,8 @@
 ### 임상 워크플로, 저장, 복구 및 연동
 - **판독 보고서 및 불변 버전 이력**: 대표 프레임 고정, 소견/결론 작성, 자동 로컬 초안 보존(`DraftStore`), 409 버전 충돌 보호, 동일 `operation_id` 멱등 재시도, 불변 스냅샷 재열기(`Rev 1`, `Rev 2`), 한글(`NanumGothic`) 지원 PDF 반출
 - **DICOM PS3.15 비식별 반출 및 IHE ATNA 감사 추적**: 허용 목록 기반 PHI 태그 제거, 4종 UID 재발급, `BurnedInAnnotation` 2단계 육안 확인 경고, `SHA-256` 해시 대조 및 불변 감사 로그 조회
-- **Orthanc DICOMweb 연동**: QIDO-RS(검사, 시리즈, 인스턴스 검색), STOW-RS(DICOM 업로드), WADO-RS(원본 가져오기 및 타 발행처 충돌 보호), 다중 DICOM 파일 일괄 업로드
-- **가용성 및 보안 방어**: 최상위 및 3D 독립 React `ErrorBoundary`, FastAPI IP/메서드별 슬라이딩 윈도우 Rate Limiter(DoS 방어), 메모리 전용 인증 토큰, Firestore 소유자 격리 및 스키마 규칙([firestore.rules](firestore.rules))
+- **Orthanc DICOMweb 연동 및 HTTP/2 AIMD Selective Repeat 전송**: QIDO-RS(검사, 시리즈, 인스턴스 검색), STOW-RS(DICOM 업로드), WADO-RS(원본 가져오기 및 타 발행처 충돌 보호). 다중 DICOM 업로드(`Register.tsx`, `W = 4..12`)와 시리즈 썸네일 다운로드(`SourcePicker.tsx`, `W = 4..10`)에 애플리케이션 계층 Selective Repeat ARQ + AIMD 가변 윈도우를 적용하여, `ACK` 성공 시 윈도우를 점진적으로 확장하고 `429`/`502`/`503`/`504` 실패 시 즉시 절반 축소 후 실패 프레임만 선택 재전송합니다.
+- **가용성 및 보안 방어**: 최상위 및 3D 독립 React `ErrorBoundary`, Nginx TLS 1.3 + HTTP/2 및 보안 헤더 4종(`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), 숨김 파일(`/.env`) 404 차단, FastAPI IP/메서드별 슬라이딩 윈도우 Rate Limiter(DoS 방어), 메모리 전용 인증 토큰, Firestore 소유자 격리 및 스키마 규칙([firestore.rules](firestore.rules))
 
 ---
 
@@ -82,7 +82,7 @@ frontend/src/
 리팩토링으로 확립한 계층 경계가 향후 개발 과정에서 무너지지 않도록 Python과 TypeScript 모두에 자동화된 경계 검사를 CI에 연결했습니다.
 
 - **Python 경계 테스트 ([tests/test_architecture_boundaries.py](tests/test_architecture_boundaries.py))**: `shared -> infra -> domains -> api` 단방향 의존성, `api/` 및 코어 모듈의 `legacy_streamlit` 임포트 차단, `api/routers/` 간 상호 참조 및 전체 순환 의존성 0건을 검증합니다.
-- **TypeScript 경계 검사 ([frontend/scripts/check-boundaries.mjs](frontend/scripts/check-boundaries.mjs))**: `npm run lint:boundaries`로 실행되며 `.github/workflows/pacs-web-ci.yml`에서 자동 수행됩니다. 6계층 전체(60개 모듈)의 상향 임포트 금지, 동급 슬라이스 교차 임포트 금지, 정적 및 동적 `import()` 순환 의존성 0건, `frontend/src/` 루트 잔존 파일 차단을 강제합니다.
+- **TypeScript 경계 검사 ([frontend/scripts/check-boundaries.mjs](frontend/scripts/check-boundaries.mjs))**: `npm run lint:boundaries`로 실행되며 `.github/workflows/pacs-web-ci.yml`에서 자동 수행됩니다. 6계층 전체(64개 모듈)의 상향 임포트 금지, 동급 슬라이스 교차 임포트 금지, 정적 및 동적 `import()` 순환 의존성 0건, `frontend/src/` 루트 잔존 파일 차단을 강제합니다.
 
 ---
 
@@ -150,7 +150,8 @@ lake build
 
 | 검증 영역 | 범위 및 결과 | 상세 문서 |
 |---|---|---|
-| **소프트웨어 아키텍처 경계 검증** | 백엔드 4계층(`src/pacs/`, `api/`) 회귀 및 경계 테스트 **PASS**, 프론트엔드 6계층 FSD(62개 모듈) 0 위반/0 순환 및 178개 테스트 **PASS** | [test_architecture_boundaries.py](tests/test_architecture_boundaries.py), [check-boundaries.mjs](frontend/scripts/check-boundaries.mjs) |
+| **소프트웨어 아키텍처 경계 검증** | 백엔드 4계층(`src/pacs/`, `api/`) 회귀 및 경계 테스트 **PASS**, 프론트엔드 6계층 FSD(64개 모듈) 0 위반/0 순환 및 26개 파일 195개 테스트 **PASS** | [test_architecture_boundaries.py](tests/test_architecture_boundaries.py), [check-boundaries.mjs](frontend/scripts/check-boundaries.mjs) |
+| **HTTP/2 + AIMD Selective Repeat 전송 최적화** | JCloud HTTP/2 실측 벤치마크(`W = 2..16`)에서 최적점 `W = 12` 확인(24프레임 `4.44초`, `5.41 req/s`, 순차 대비 약 7.8배 단축), 50프레임 스트레스 `8.99초`(`5.56 req/s`, 오류 0건), 1시간 장기 안정성 및 RBAC/예외 DICOM 차단 **PASS** | [hardware-topology.md](docs/architecture/hardware-topology.md), [selectiveRepeat.ts](frontend/src/shared/api/selectiveRepeat.ts) |
 | **JCloud 2서버 하드웨어 토폴로지 및 포트 보안** | 운영 웹서버(`202446129-pacs`, 4 vCPU/4 GiB/20 GiB)와 고용량 처리 서버(`202446129`, 16 vCPU/32 GiB/20+10 GiB) 분리, 양 서버 `ufw` 기본 차단 적용 및 백엔드 89개 테스트 통과 | [hardware-topology.md](docs/architecture/hardware-topology.md) |
 | **라이브 실사 QA 및 국제표준 검증** | 2D/3D 전 기능, IEC 62366-1 uFMEA(U-01~U-07), WCAG 2.1 AA, 정전 및 서버 다운 복구(RTO `966 ms`), DoS `429` 차단, DICOM PS3.15 비식별화, IHE ATNA 감사 로그, PDF `pdfcraft` 검수, Orthanc QIDO/STOW/WADO 전 항목 **PASS** (실전 결함 13건 발견 및 수정) | [live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md) |
 | **뷰어 편집과 내보내기** | 로컬 합성 Enhanced CT에서 Alt 올가미 부분 삭제와 실행 취소, 3D 가위 절단 입력과 복원, CSV/SR JSON과 2D/3D PNG 파일을 확인했다. 실기기와 JCloud 로그인 후 재검증은 인수인계 체크리스트를 참조한다. | [뷰어 검증 기록 및 인수인계](docs/verification/viewer-object-editing-2026-11-29.md) |
