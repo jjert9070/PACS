@@ -70,7 +70,7 @@ def measure(page):
     expect(page.locator(".mpr-box-label")).to_contain_text("모의값 (모델 결과 아님) 1개")
 
 
-def reconstruct(page, source, *, axial_index=None, timeout=60000):
+def reconstruct(page, source, *, axial_index=None, timeout=60000, correct=False):
     open_guide = page.get_by_role("button", name="축상 영상 열기")
     response(page, "dental-panorama/guide", open_guide, timeout)
     if axial_index is not None:
@@ -82,8 +82,23 @@ def reconstruct(page, source, *, axial_index=None, timeout=60000):
             assert updated.value.ok, updated.value.status
     automatic = response(page, "dental-panorama/auto-curve", page.get_by_role("button", name="자동 곡선 추출"), timeout)
     assert automatic["status"] == "ok", automatic.get("fallback")
-    expect(page.get_by_label("치열 곡선").locator("circle")).to_have_count(len(automatic["control_points"]))
+    points = page.get_by_label("치열 곡선").locator("circle")
+    expect(points).to_have_count(len(automatic["control_points"]))
     expect(page.get_by_text("자동 곡선 후보", exact=False)).to_be_visible()
+    if correct:
+        centre = points.nth(points.count() // 2)
+        centre.scroll_into_view_if_needed()
+        box = centre.bounding_box()
+        assert box
+        x = box["x"] + box["width"] / 2
+        y = box["y"] + box["height"] / 2
+        old = centre.get_attribute("cx")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 4, y, steps=3)
+        page.mouse.up()
+        expect(centre).not_to_have_attribute("cx", old)
+        expect(points).to_have_count(len(automatic["control_points"]))
     page.get_by_label("위 mm").fill("8")
     page.get_by_label("아래 mm").fill("8")
     return build_panorama(page, source, timeout)
@@ -153,7 +168,7 @@ def run_matrix(browser, fixture, screenshot_dir=None):
                 expect(page.get_by_text("3D 결손 공간 계측", exact=True)).to_have_count(0)
                 expect(page.locator(".mpr-box-label")).to_have_count(0)
             if PANORAMA in plugins:
-                made = reconstruct(page, source)
+                made = reconstruct(page, source, correct=plugins == (PANORAMA,))
                 if MEASUREMENT in plugins:
                     made = check_measurement_overlay(page, source, made)
                 error = navigate(page, made)

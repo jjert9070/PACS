@@ -16,8 +16,6 @@ import {
 import { readToothNotes, writeToothNote } from "./panoramaToothNotes";
 
 type Pixel = [number, number];
-// Guide, extraction and reconstruction each reopen the verified CBCT series.
-const PANORAMA_VOLUME_TIMEOUT_MS = 420_000;
 type PanoramaSectionProps = {
   draft: DentalDraft;
   busy: boolean;
@@ -61,7 +59,7 @@ function PanoramaSource({
     const cached = selections.get(draft.source);
     return ownerScope && cached?.scope === ownerScope ? cached : null;
   });
-  const [guide, setGuide] = useState<Guide | null>(null),
+  const [guideView, setGuideView] = useState<{ guide: Guide; slab: number } | null>(null),
     [slab, setSlab] = useState(10),
     [points, setPoints] = useState<Pixel[]>([]),
     [above, setAbove] = useState(20),
@@ -77,6 +75,7 @@ function PanoramaSource({
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
   const building = useRef(false);
+  const guide = guideView?.guide;
   const snapshot = draft.source.source_snapshot_id;
   const noteScope = toothNoteScope && [...toothNoteScope, snapshot];
   const [toothNotes, setToothNotes] = useState(() => noteScope ? readToothNotes(noteScope) : []);
@@ -103,15 +102,17 @@ function PanoramaSource({
   const loadGuide = (index: number | null, slabMm = slab) =>
     run("축상 영상 불러오는 중", async () => {
       setAutoNotice("");
-      setGuide(await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm }, PANORAMA_VOLUME_TIMEOUT_MS));
+      const loaded = await send<Guide>("dental-panorama/guide", { index, slab_mm: slabMm });
+      setGuideView({ guide: loaded, slab: slabMm });
     });
   const extractAuto = () =>
     run("치열 곡선 자동 추출 중", async () => {
       if (!guide) return;
       setAutoNotice("");
-      const answer = await send<AutoCurveResult>(
-        "dental-panorama/auto-curve", { index: guide.index, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS,
-      );
+      const answer = await send<AutoCurveResult>("dental-panorama/auto-curve", {
+        index: guide.index,
+        slab_mm: slab,
+      });
       if (answer.status === "unavailable" || answer.control_points.length < 3) {
         setAutoNotice(
           answer.fallback?.message ?? "자동 곡선 추출에 실패했습니다. 수동으로 점을 찍어 주세요.",
@@ -127,11 +128,11 @@ function PanoramaSource({
     run("저장된 곡선 불러오는 중", async () => {
       const arch = draft.arch;
       if (!arch) return;
-      let view = await send<Guide>("dental-panorama/guide", { index: null, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS);
+      let view = await send<Guide>("dental-panorama/guide", { index: null, slab_mm: slab });
       const index = guideIndexOf(view, arch.control_points[0]);
       if (index !== view.index)
-        view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab }, PANORAMA_VOLUME_TIMEOUT_MS);
-      setGuide(view);
+        view = await send<Guide>("dental-panorama/guide", { index, slab_mm: slab });
+      setGuideView({ guide: view, slab });
       setPoints(arch.control_points.map((p) => lpsToGuide(view, p)));
       setAbove(arch.above_mm);
       setBelow(arch.below_mm);
@@ -157,9 +158,7 @@ function PanoramaSource({
       setPlace(null);
       setSection("");
       try {
-        const made = await send<PanoramaResult>(
-          "dental-panorama/reconstruct", { curve, findings }, PANORAMA_VOLUME_TIMEOUT_MS,
-        );
+        const made = await send<PanoramaResult>("dental-panorama/reconstruct", { curve, findings });
         if (generation !== clicks.current || made.source.source_snapshot_id !== snapshot) return;
         setResult(made);
         setBuiltFrom(cardsKey);
@@ -255,7 +254,9 @@ function PanoramaSource({
                 max={30}
                 value={slab}
                 onChange={(e) => setSlab(Number(e.target.value))}
-                onBlur={() => void loadGuide(guide.index)}
+                onBlur={() => {
+                  if (guideView?.slab !== slab) void loadGuide(guide.index);
+                }}
               />
             </label>
           </div>

@@ -135,6 +135,18 @@ it("keeps a verified panorama selection after the panel remounts for the same dr
   expect(screen.queryByAltText("재구성한 파노라마")).toBeNull();
 });
 
+it("requests another axial guide only when the projection thickness changes", async () => {
+  const { request } = await openPanorama();
+  const field = screen.getByRole("spinbutton", { name: "축상 투영 두께" });
+  request.mockClear();
+  await act(async () => { fireEvent.blur(field); });
+  expect(request).not.toHaveBeenCalled();
+
+  fireEvent.change(field, { target: { value: "8" } });
+  await act(async () => { fireEvent.blur(field); });
+  expect(request).toHaveBeenCalledExactlyOnceWith("dental-panorama/guide", { index: 0, slab_mm: 8 });
+});
+
 it("keeps a manually numbered location for the same owner and originals after reopening", async () => {
   const scope = ["owner", "project", "issuer", "patient", "study", "series"];
   const harness = await openPanorama(scope);
