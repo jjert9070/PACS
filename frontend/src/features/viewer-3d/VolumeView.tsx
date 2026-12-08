@@ -164,7 +164,7 @@ export function VolumeView({
   } | null>(null);
   const hosts = useRef<(HTMLDivElement | null)[]>([]),
     views = useRef<any[]>([]),
-    volumeControls = useRef<{ mapper: any; planes: any[]; opacity: any } | null>(null),
+    volumeControls = useRef<{ mapper: any; planes: any[]; opacity: any; color: any } | null>(null),
     originalScalarsRef = useRef<Float32Array | null>(null),
     cutScalarsRef = useRef<Float32Array | null>(null),
     slabApplied = useRef(false),
@@ -247,6 +247,7 @@ export function VolumeView({
     [indices, setIndices] = useState([0, 0, 0]),
     [crop, setCrop] = useState(FULL_CROP),
     [opacityPercent, setOpacityPercent] = useState(100),
+    [brightnessPercent, setBrightnessPercent] = useState(100),
     [pickPoint, setPickPoint] = useState(false),
     [pointError, setPointError] = useState(""),
     [orbitPoint, setOrbitPoint] = useState<Vec3 | null>(null),
@@ -586,7 +587,7 @@ export function VolumeView({
             actor.setMapper(mapper);
             const color = Color.newInstance(),
               opacity = Opacity.newInstance();
-            volumeControls.current = { mapper, planes, opacity };
+            volumeControls.current = { mapper, planes, opacity, color };
             const transfer = volumePresetTransfer(volumePreset, p.data_range);
             transfer.colorPoints.forEach(([x, r, g, b]) =>
               color.addRGBPoint(x, r, g, b),
@@ -953,19 +954,20 @@ export function VolumeView({
       windowLevel?.width !== null && windowLevel?.width !== undefined
         ? Math.max(1, windowLevel.width)
         : Math.max(1, p.data_range[1] - p.data_range[0]);
-    const l =
+    const baseLevel =
       windowLevel?.center !== null && windowLevel?.center !== undefined
         ? windowLevel.center
         : (p.data_range[1] + p.data_range[0]) / 2;
+    const adjustedLevel = baseLevel - ((brightnessPercent - 100) / 100) * w * 0.45;
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
       if (v?.actor && v?.rw) {
         v.actor.getProperty().setColorWindow(w);
-        v.actor.getProperty().setColorLevel(l);
+        v.actor.getProperty().setColorLevel(adjustedLevel);
         v.rw.getRenderWindow().render();
       }
     }
-  }, [windowLevel?.center, windowLevel?.width, bundle, sceneNonce]);
+  }, [windowLevel?.center, windowLevel?.width, brightnessPercent, bundle, sceneNonce]);
   const resetClipPlanes = () => {
     setCrop(FULL_CROP);
   };
@@ -992,11 +994,23 @@ export function VolumeView({
   useEffect(() => {
     const controls = volumeControls.current;
     if (!controls || !bundle) return;
-    const { opacityPoints } = volumePresetTransfer(volumePreset, bundle.vtk_image_data.data_range);
+    const { colorPoints, opacityPoints } = volumePresetTransfer(volumePreset, bundle.vtk_image_data.data_range);
+    const gain = brightnessPercent / 100;
+    if (controls.color) {
+      controls.color.removeAllPoints();
+      colorPoints.forEach(([x, r, g, b]) =>
+        controls.color.addRGBPoint(
+          x,
+          Math.min(1, r * gain),
+          Math.min(1, g * gain),
+          Math.min(1, b * gain),
+        ),
+      );
+    }
     controls.opacity.removeAllPoints();
     opacityPoints.forEach(([x, value]) => controls.opacity.addPoint(x, value * opacityPercent / 100));
     views.current[3]?.rw.getRenderWindow().render();
-  }, [bundle, opacityPercent, sceneNonce, volumePreset]);
+  }, [bundle, opacityPercent, brightnessPercent, sceneNonce, volumePreset]);
   const fit3D = () => {
     const view = views.current[3];
     if (!view) return;
@@ -1395,6 +1409,24 @@ export function VolumeView({
             />
           </label>
         )}
+        {showVtkTools && <label
+          className="preset-pill"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+          title="MPR 단면 및 3D 볼륨 밝기 조절 (더블클릭 시 100% 초기화)"
+          onDoubleClick={() => setBrightnessPercent(100)}
+        >
+          밝기 {brightnessPercent}%
+          <input
+            aria-label="MPR/3D 밝기"
+            type="range"
+            min={50}
+            max={200}
+            step={5}
+            value={brightnessPercent}
+            onChange={(e) => setBrightnessPercent(Number(e.target.value))}
+            style={{ width: 64 }}
+          />
+        </label>}
         {showVtkTools && <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
           사선 {crosshairAngle}°
           <input
