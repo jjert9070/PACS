@@ -130,7 +130,12 @@ def install_rate_limiter(application: FastAPI) -> None:
     async def rate_limit_middleware(request: Request, call_next):
         if request.method == "OPTIONS" or request.url.path == "/api/v1/health":
             return await call_next(request)
-        bucket_kind = "read" if request.method in ("GET", "HEAD") else "write"
+        read_only_post_paths = {"/api/v1/overlays/load"}
+        bucket_kind = (
+            "read"
+            if request.method in ("GET", "HEAD") or request.url.path in read_only_post_paths
+            else "write"
+        )
         limit = rate_read_limit if bucket_kind == "read" else rate_write_limit
         if limit <= 0:
             return await call_next(request)
