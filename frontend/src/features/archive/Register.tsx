@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
 import dicomParser from "dicom-parser";
-import { ApiClient, ApiError, assertUpload, query, seriesPath } from "../../shared/api";
+import {
+  ApiClient,
+  ApiError,
+  assertUpload,
+  query,
+  runSelectiveRepeat,
+  seriesPath,
+} from "../../shared/api";
 import { Dialog } from "../../shared/ui";
 import { sha256Hex } from "../../shared/lib";
 import type { Study } from "../../entities";
@@ -17,10 +24,12 @@ export function Register({
   api,
   onClose,
   onDone,
+  windowSize = 3,
 }: {
   api: ApiClient;
   onClose: () => void;
   onDone: (study: Study) => void;
+  windowSize?: number;
 }) {
   const [form, setForm] = useState({
       issuer: "",
@@ -139,38 +148,67 @@ export function Register({
             const received = new Set(status.received);
             setUploadedCount(received.size);
             setExpectedCount(status.total);
-            for (const { file, uid } of files) {
-              if (received.has(uid)) continue;
-              const index = received.size;
-              setTransfer({ index, percent: 0 });
-              const data = new FormData();
-              data.set("issuer", form.issuer);
-              data.set("patient_id", form.patient_id);
-              data.set("allow_multiframe", "true");
-              data.set("file", file);
-              const send = () => api.upload<{ completed: boolean; stage: string; error_code?: string; status?: string; message?: string }>(
-                base + "/instances",
-                data,
-                (percent) => setTransfer({ index, percent }),
-              );
-              const result = await send().catch(async (error) => {
-                const seconds = retryAfterSeconds(error);
-                if (!seconds || seconds > 120) throw error;
-                setTransfer(null);
-                setMessage(`서버의 요청 한도에 도달했습니다. ${seconds}초 뒤 이 파일부터 자동으로 이어서 등록합니다.`);
-                await new Promise<void>((resolve) => window.setTimeout(resolve, seconds * 1000));
-                setMessage("");
-                setTransfer({ index, percent: 0 });
-                return send();
-              });
-              if (!result.completed) {
-                setMessage(
-                  `등록 보류 / 부분 실패 (${index + 1}/${status.total}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`,
+            const pending = files.filter(({ uid }) => !received.has(uid));
+            let partialFailureMessage = "";
+            await runSelectiveRepeat(
+              pending,
+              async ({ file }, seq, attempt) => {
+                if (attempt > 1) setMessage("");
+                const index = received.size + Math.min(seq, pending.length - 1);
+                const displayIndex = Math.min(index, Math.max(0, status.total - 1));
+                setTransfer({ index: displayIndex, percent: 0 });
+                const data = new FormData();
+                data.set("issuer", form.issuer);
+                data.set("patient_id", form.patient_id);
+                data.set("allow_multiframe", "true");
+                data.set("file", file);
+                return await api.upload<{
+                  completed: boolean;
+                  stage: string;
+                  error_code?: string;
+                  status?: string;
+                  message?: string;
+                }>(base + "/instances", data, (percent) =>
+                  setTransfer({ index: displayIndex, percent }),
                 );
-                return;
-              }
-              received.add(uid);
-              setUploadedCount(received.size);
+              },
+              {
+                windowSize,
+                maxRetries: 2,
+                getRetryDelayMs: (error, attempt) => {
+                  const seconds = retryAfterSeconds(error);
+                  if (seconds && seconds <= 120) return seconds * 1000;
+                  if (
+                    error instanceof ApiError &&
+                    (error.status === 502 || error.status === 503 || error.status === 504)
+                  ) {
+                    return 500 * attempt;
+                  }
+                  return null;
+                },
+                onRetransmit: (_seq, _attempt, delayMs, error) => {
+                  const seconds = retryAfterSeconds(error);
+                  setTransfer(null);
+                  setMessage(
+                    seconds
+                      ? `서버의 요청 한도에 도달했습니다. ${seconds}초 뒤 이 파일부터 자동으로 이어서 등록합니다.`
+                      : `일시적 서버 응답 지연으로 ${Math.ceil(delayMs / 1000)}초 뒤 해당 파일만 선택적 재전송합니다.`,
+                  );
+                },
+                onAck: (_seq, result, { uid }) => {
+                  if (!result.completed) {
+                    partialFailureMessage = `등록 보류 / 부분 실패 (${received.size + 1}/${status.total}) · ${result.stage} · ${result.error_code || result.status} · ${result.message || "원본 저장과 목록 연결을 확인하세요."}`;
+                    return false;
+                  }
+                  received.add(uid);
+                  setUploadedCount(received.size);
+                  return true;
+                },
+              },
+            );
+            if (partialFailureMessage) {
+              setMessage(partialFailureMessage);
+              return;
             }
             let total = 0;
             if (files.length) {

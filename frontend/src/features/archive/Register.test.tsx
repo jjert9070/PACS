@@ -54,7 +54,7 @@ it("automatically retries only the rate-limited file after the requested wait", 
     received.push(files.find((item) => item.file.name === file.name)!.uid);
     return { completed: true } as never;
   });
-  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} windowSize={1} />);
   const user = userEvent.setup();
   await user.upload(screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"), files.map(({ file }) => file));
   await screen.findByText("3개 DICOM 파일이 선택되었습니다.");
@@ -101,12 +101,12 @@ it("continues a 510-file import after remount and skips the first 27 confirmed o
     await screen.findByText("510개 DICOM 파일이 선택되었습니다.", {}, { timeout: 8000 });
     await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
   }
-  const first = render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  const first = render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} windowSize={1} />);
   await selectAndStart();
   expect(await screen.findByText(/연결 상태를 확인하고 다시 시도/)).toBeVisible();
   expect(saved).toHaveLength(27);
   first.unmount();
-  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} windowSize={1} />);
   await selectAndStart();
   expect(await screen.findByText("510/510개 원본 저장")).toBeVisible();
   expect(sent).toEqual(files.map(({ file }) => file.name));
@@ -168,4 +168,52 @@ it("reports a missing DICOM issuer before writing patient or study records", asy
   expect(await screen.findByText(/DICOM 헤더에 환자 ID 또는 발급 주체가 없습니다/)).toBeVisible();
   expect(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" })).toBeDisabled();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("uploads multiple DICOM slices concurrently with Selective Repeat (W=3) and retransmits only the failed slice", async () => {
+  const api = new ApiClient();
+  api.setSession({ uid: "owner", email: "synthetic@example.com", id_token: "memory" });
+  const files = originals(6);
+  const received: string[] = [];
+  vi.spyOn(api, "post").mockImplementation(async (path) => (
+    path.endsWith("/import-manifest") ? { total: 6, received } : {}
+  ) as never);
+  vi.spyOn(api, "get").mockImplementation(async () => ({ total: 6, received }) as never);
+
+  let active = 0;
+  let maxActive = 0;
+  const attempts: Record<string, number> = {};
+  vi.spyOn(api, "upload").mockImplementation(async (_path, form) => {
+    const file = form.get("file") as File;
+    active++;
+    maxActive = Math.max(maxActive, active);
+    attempts[file.name] = (attempts[file.name] ?? 0) + 1;
+    await new Promise((r) => setTimeout(r, 15));
+    active--;
+    if (file.name === "2.dcm" && attempts[file.name] === 1) {
+      throw new ApiError(503);
+    }
+    const match = files.find((item) => item.file.name === file.name)!;
+    received.push(match.uid);
+    return { completed: true } as never;
+  });
+
+  render(<Register api={api} onClose={vi.fn()} onDone={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.upload(
+    screen.getByLabelText("DICOM 원본 (.dcm, 최대 20 MB)"),
+    files.map(({ file }) => file),
+  );
+  await screen.findByText("6개 DICOM 파일이 선택되었습니다.");
+  await user.click(screen.getByRole("button", { name: "검사 및 선택한 원본 등록" }));
+  expect(await screen.findByText("환자·검사와 원본 6장 일괄 등록 완료", {}, { timeout: 5000 })).toBeVisible();
+  expect(maxActive).toBe(3);
+  expect(attempts).toEqual({
+    "1.dcm": 1,
+    "2.dcm": 2,
+    "3.dcm": 1,
+    "4.dcm": 1,
+    "5.dcm": 1,
+    "6.dcm": 1,
+  });
 });
