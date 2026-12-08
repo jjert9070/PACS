@@ -8,9 +8,9 @@ import {
 } from "../../shared/api";
 
 const frameDownloadWindow = new SelectiveRepeatWindowQueue({
-  windowSize: 6,
+  windowSize: 4,
   minWindowSize: 1,
-  maxWindowSize: 20,
+  maxWindowSize: 12,
   maxRetries: 2,
 });
 const gpuPredecodeWindow = new SelectiveRepeatWindowQueue({
@@ -20,7 +20,7 @@ const gpuPredecodeWindow = new SelectiveRepeatWindowQueue({
   maxRetries: 1,
 });
 const MAX_FALLBACK_FRAME_CACHE = 64;
-const PREFETCH_AHEAD_FRAMES = 32;
+const PREFETCH_AHEAD_FRAMES = 8;
 
 // Per-ApiClient caches persist across 2D <-> MPR/3D mode switches in the same session,
 // stay isolated across tests/clients, and are cleared on logout/workspace reset.
