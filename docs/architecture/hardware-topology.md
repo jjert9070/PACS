@@ -23,7 +23,7 @@ flowchart LR
         Data10["데이터 디스크 10 GiB\n(/mnt/pacs-media)\ndatasets, predictions, backups"]
     end
 
-    User -->|"HTTP (http://s.jedutools.io:23042/)"| Nginx
+    User -->|"HTTPS / HTTP/2 (https://s.jedutools.io:23042/)"| Nginx
     User -->|"로그인"| FB
     Nginx --> API
     API -->|"토큰 검증 및 메타데이터"| FB
@@ -40,7 +40,7 @@ flowchart LR
 |---|---|---|
 | **인스턴스 ID** | `092c5dbc-aff7-45e1-8fb8-b17365e2cdb6` | `9b84c912-df82-4052-8070-38678a48e708` |
 | **SSH 접속** | `s.jedutools.io:13042` (`ubuntu`) | `s.jedutools.io:10203` (`ubuntu`) |
-| **웹 접속 주소** | `http://s.jedutools.io:23042/` | 외부 웹 미노출 (SSH 전용) |
+| **웹 접속 주소** | `https://s.jedutools.io:23042/` (HTTP/2, `http://` 자동 301 리다이렉트) | 외부 웹 미노출 (SSH 전용) |
 | **CPU 및 메모리** | `4 vCPU`, `4 GiB RAM` | `16 vCPU`, `32 GiB RAM` |
 | **디스크 구성** | 루트 `/dev/vda4` `20 GiB` (여유 약 `13 GiB`) | 루트 `/dev/vda4` `20 GiB` (여유 약 `13 GiB`) + 데이터 `/dev/vdb` `10 GiB` (`/mnt/pacs-media`, 여유 `9.3 GiB`) |
 | **주요 역할** | Nginx, React 정적 파일, FastAPI(`precomputed`), Orthanc DICOMweb, 활성 검사 저장 | PyTorch(`2.15.0+cpu`) 및 Ultralytics(`8.4.229`) 기반 사전 추론 JSON 생성, 대용량 테스트, 백업 보관 |
@@ -63,7 +63,9 @@ flowchart LR
 | **운영 웹서버 (`202446129-pacs`)** | `7777/tcp` (SSH), `80/tcp` (Nginx), `8080/tcp` (Nginx 보조) | Orthanc(`8042`, `4242`), 레거시 Streamlit(`8501`), FastAPI(`8000`, `127.0.0.1` 바인딩) |
 | **고용량 처리 서버 (`202446129`)** | `7777/tcp` (SSH) | 그 외 모든 인바운드 포트 차단 |
 
-### Nginx HTTP 보안 헤더 및 캐시 정책 (`202446129-pacs`)
+### Nginx HTTP/2, TLS, 보안 헤더 및 캐시 정책 (`202446129-pacs`)
+- **전송 계층(HTTP/2 및 TLS)**: `listen 80 ssl http2 default_server;`로 자체 서명 X.509 인증서(`CN=s.jedutools.io`, SAN 포함) 위에서 `TLSv1.2`/`TLSv1.3` 및 `ALPN h2` 협상을 활성화했습니다. 평문 HTTP 요청은 `error_page 497 =301 https://$http_host$request_uri;`로 자동 리다이렉트하며, 기존 HTTP/1.1 설정은 `/etc/nginx/sites-available/pacs.bak.http11`에 보관합니다.
+- **대용량 스트리밍 보호**: `/api/v1/studies/.../vtk-bundle` 전용 블록(`proxy_read_timeout 420s`, `proxy_send_timeout 420s`, `proxy_buffering off`)과 치과 AI 분석 420초 타임아웃을 적용했습니다.
 - 전역 보안 헤더(`/etc/nginx/snippets/pacs-security-headers.conf`): `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - 숨김 점파일(`/.env`, `/.git` 등): `location ~ /\. { return 404; }`로 직접 차단
 - 캐시 정책: `index.html`과 `/api/`는 `Cache-Control: no-store`, 해시 정적 자산(`/assets/`)은 `Cache-Control: public, max-age=31536000, immutable` 적용
@@ -76,5 +78,9 @@ flowchart LR
   - 단일 스레드 직렬화 구간은 코어 수보다 단일 코어 성능에 의존하므로, 웹 뷰어 응답은 `202446129-pacs` 단독으로 처리하고 `16 vCPU`는 다중 슬라이스 AI 추론과 전체 회귀 테스트에 집중합니다.
 - **라이브 웹 및 파노라마 검증 (`202446129-pacs`, N09 255장)**:
   - 첫 페이지 2D 로드 `2.95초`, 라이브 MPR/3D 준비 `14.06초`, 파노라마 CPR(`313x133`) `7.11초`, MPR/3D LPS 좌표 일치 통과
+- **HTTP/2 + AIMD 가변 윈도우 Selective Repeat 실측 (`202446129-pacs`, 24개 실제 CT 프레임)**:
+  - `W = 2`: `18.35초` (`1.31 req/s`), `W = 4`: `10.08초` (`2.38 req/s`), `W = 6`: `7.51초` (`3.20 req/s`), `W = 8`: `6.05초` (`3.96 req/s`), `W = 10`: `5.52초` (`4.35 req/s`), **`W = 12` (최적점)**: **`4.44초` (`5.41 req/s`, `p95 2331ms`, 오류 0건)**, `W = 16`: `4.26초` (`5.64 req/s`, `p95 2539ms`로 수확 체감)
+  - 50프레임 동시 스트레스(`W = 12`): 50/50 `HTTP/2 200`, `8.99초` (`5.56 req/s`), 오류 0건
+  - 업로드(`Register.tsx`)는 `initial = 4`, `min = 1`, `max = 12`, 썸네일 다운로드(`SourcePicker.tsx`)는 `initial = 4`, `min = 1`, `max = 10`으로 AIMD 가변 윈도우를 운용합니다.
 - **유지보수성**:
   - 운영 웹서버와 무거운 AI 런타임(`torch`, `ultralytics`)을 물리적으로 분리하여 의존성 충돌을 막고, `202446129`가 작업 중이거나 중지되어도 웹 PACS 서비스는 중단 없이 동작합니다.
