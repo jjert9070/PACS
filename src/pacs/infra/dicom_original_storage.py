@@ -1,11 +1,13 @@
 """Immutable raw-byte preservation; decoding and clinical validation belong to the importer."""
 
+from collections import OrderedDict
 from errno import EINVAL, ENOSYS, EOPNOTSUPP
 from hashlib import sha256
 import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 
 from src.pacs.infra.local_storage import LocalStorageError, _cleanup_temporary, _sync_original_location, _user_dir
 from src.pacs.shared.viewer_core import MAX_FILE_BYTES
@@ -21,14 +23,38 @@ def _file(root: Path, uid: str, key: str) -> Path:
     return path
 
 
+_ORIGINAL_CACHE_LOCK = threading.Lock()
+_ORIGINAL_BYTES_CACHE: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_ORIGINAL_CACHE_MIN_BYTES = 2 * 1024 * 1024
+_ORIGINAL_CACHE_MAX_ENTRIES = 1
+
+
 def read_dicom_original(root: Path, uid: str, key: str) -> bytes:
+    path = _file(root, uid, key)
     try:
-        with _file(root, uid, key).open("rb") as stream:
+        st = path.stat()
+    except OSError:
+        raise LocalStorageError("DICOM 원본을 읽지 못했습니다. 파일 누락과 권한을 확인하세요.") from None
+    cache_id = (str(path), st.st_size, st.st_mtime_ns)
+    if st.st_size >= _ORIGINAL_CACHE_MIN_BYTES:
+        with _ORIGINAL_CACHE_LOCK:
+            cached = _ORIGINAL_BYTES_CACHE.get(cache_id)
+            if cached is not None:
+                _ORIGINAL_BYTES_CACHE.move_to_end(cache_id)
+                return cached
+    try:
+        with path.open("rb") as stream:
             data = stream.read(MAX_FILE_BYTES + 1)
     except OSError:
         raise LocalStorageError("DICOM 원본을 읽지 못했습니다. 파일 누락과 권한을 확인하세요.") from None
     if not data or len(data) > MAX_FILE_BYTES or sha256(data).hexdigest() + ".dcm" != key:
         raise LocalStorageError("DICOM 원본 크기 또는 해시가 일치하지 않습니다.")
+    if len(data) >= _ORIGINAL_CACHE_MIN_BYTES:
+        with _ORIGINAL_CACHE_LOCK:
+            _ORIGINAL_BYTES_CACHE[cache_id] = data
+            _ORIGINAL_BYTES_CACHE.move_to_end(cache_id)
+            while len(_ORIGINAL_BYTES_CACHE) > _ORIGINAL_CACHE_MAX_ENTRIES:
+                _ORIGINAL_BYTES_CACHE.popitem(last=False)
     return data
 
 

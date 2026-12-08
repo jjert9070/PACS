@@ -24,10 +24,15 @@ export async function cornerstone(progress: (text: string) => void) {
       const tools = await import("@cornerstonejs/tools");
       await core.init({ rendering: { webGlContextCount: 1 } } as any);
       // Part 10 blobs use wadouri's dataset metadata provider, not the WADO-RS registry.
-      loader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true });
+      const workers =
+        typeof navigator !== "undefined" && navigator.hardwareConcurrency
+          ? Math.min(4, Math.max(2, Math.floor(navigator.hardwareConcurrency / 2)))
+          : 2;
+      loader.init({ maxWebWorkers: workers, useLegacyMetadataProvider: true });
       await tools.init();
       library = { core, loader, tools };
-      core.cache.setMaxCacheSize(256 * 1024 * 1024);
+      // 1 GiB allows full 255-510 frame CBCT stacks to stay decoded without stalling at ~91 frames (256 MiB).
+      core.cache.setMaxCacheSize(1024 * 1024 * 1024);
       return library;
     })();
   return initialization;
