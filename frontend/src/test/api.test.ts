@@ -118,6 +118,30 @@ describe("authenticated transport", () => {
       vi.useRealTimers();
     }
   });
+  it("names the Firestore failure instead of a generic gateway error", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          detail: { code: "firestore_quota_exceeded", message: "server text" },
+        }),
+        { status: 429, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const client = new ApiClient();
+      client.setSession(session);
+      const error = (await client.get("/studies").catch((e) => e)) as ApiError;
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error.status).toBe(429);
+      expect(error.code).toBe("firestore_quota_exceeded");
+      expect(error.message).toContain("Firestore");
+      expect(new ApiError(503, { code: "firestore_unavailable" }).message).toContain("연결할 수 없습니다");
+      expect(new ApiError(502).message).toBe("저장소 또는 외부 서비스 요청에 실패했습니다.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("escapes identifiers and query text without path injection", () => {
     expect(seriesPath("a/b", "c?d")).toBe("/studies/a%2Fb/series/c%3Fd");
     expect(query({ issuer: "A&B", frame: 0, empty: "" })).toBe(

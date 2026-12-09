@@ -262,6 +262,10 @@ export default function WorkstationPage() {
   const [role, setRole] = useState("조회 중");
   if (!apiRef.current)
     apiRef.current = new ApiClient(() => {
+      // QA fix (F2): an expired session clears viewer caches like a logout.
+      rawSourceCacheRef.current.clear();
+      rawSourceInFlightRef.current.clear();
+      window.dispatchEvent(new Event("pacs:clear-caches"));
       const draftsSaved = persistDrafts();
       localEpoch.current++;
       studyEpoch.current++;
@@ -3281,13 +3285,28 @@ export default function WorkstationPage() {
                           panes[index]?.source.study || study;
                         protect(
                           `영상 ${index + 1}의 원본을 바꿀까요?`,
-                          () =>
+                          () => {
                             void openImage(
                               selectedStudy,
                               selectedSeries,
                               instance,
                               index,
-                            ),
+                            );
+                            // QA: slice navigation needs this series' instance list in the
+                            // workstation state; the pane picker keeps its own copy.
+                            const known = series.find(
+                              (row) =>
+                                row.series.series_id ===
+                                selectedSeries.series_id,
+                            );
+                            if (
+                              known &&
+                              !known.instances.length &&
+                              !known.busy &&
+                              selectedStudy.study_id === study?.study_id
+                            )
+                              void loadInstances(selectedSeries, selectedStudy);
+                          },
                           index,
                         );
                       }}

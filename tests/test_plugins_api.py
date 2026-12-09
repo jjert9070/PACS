@@ -508,7 +508,8 @@ class StorageApiTests(PluginApiCase):
         self.fail_commit = "after"
         self.assertEqual(self.save()["status"], "reused")
         self.fail_commit = "before"
-        self.save(operation_id="4" * 32, expected_version=self.post("findings/load")["version_token"], status=502)
+        # An upstream Firestore 503 is reported as 503 (temporarily unavailable), not a generic 502.
+        self.save(operation_id="4" * 32, expected_version=self.post("findings/load")["version_token"], status=503)
         self.fail_commit = None
         self.assertEqual(self.post("findings/load")["revision"], 1)
 

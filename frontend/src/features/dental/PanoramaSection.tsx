@@ -75,6 +75,10 @@ function PanoramaSource({
   const drag = useRef<number | null>(null);
   const clicks = useRef(0);
   const building = useRef(false);
+  // QA U1: a new panorama lands at the bottom of the scrolling reading panel. Once the image has
+  // decoded (its height is unknown before that), scroll it into view.
+  const resultImage = useRef<HTMLDivElement>(null);
+  const revealResult = useRef(false);
   const guide = guideView?.guide;
   const snapshot = draft.source.source_snapshot_id;
   const noteScope = toothNoteScope && [...toothNoteScope, snapshot];
@@ -160,6 +164,7 @@ function PanoramaSource({
       try {
         const made = await send<PanoramaResult>("dental-panorama/reconstruct", { curve, findings });
         if (generation !== clicks.current || made.source.source_snapshot_id !== snapshot) return;
+        revealResult.current = true;
         setResult(made);
         setBuiltFrom(cardsKey);
         onArch({
@@ -371,8 +376,16 @@ function PanoramaSource({
               계측 결과가 바뀌었습니다. 표시를 맞추려면 파노라마를 다시 만드세요.
             </p>
           )}
-          <div className="dental-image">
-            <img src={"data:image/png;base64," + result.png_b64} alt="재구성한 파노라마" />
+          <div className="dental-image" ref={resultImage}>
+            <img
+              src={"data:image/png;base64," + result.png_b64}
+              alt="재구성한 파노라마"
+              onLoad={() => {
+                if (!revealResult.current) return;
+                revealResult.current = false;
+                resultImage.current?.scrollIntoView?.({ block: "nearest" });
+              }}
+            />
             <svg
               aria-label="파노라마 위치 선택"
               viewBox={`-0.5 -0.5 ${result.width} ${result.height}`}

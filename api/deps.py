@@ -45,6 +45,16 @@ def http_from_error(error: Exception) -> HTTPException:
     if isinstance(error, HTTPException):
         return error
     if isinstance(error, FirebaseRequestError):
+        if error.status == 429 or error.reason == "RESOURCE_EXHAUSTED":
+            return HTTPException(status_code=429, detail={
+                "code": "firestore_quota_exceeded",
+                "message": "Firestore 사용 한도를 초과했습니다. 잠시 후 다시 시도하세요.",
+            })
+        if (error.status or 0) >= 500 or error.reason == "network":
+            return HTTPException(status_code=503, detail={
+                "code": "firestore_unavailable",
+                "message": "Firestore에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
+            })
         status = {None: 502, 401: 401, 403: 403, 404: 404, 409: 409}.get(error.status, 502)
         return HTTPException(status_code=status, detail=str(error))
     if isinstance(error, ReviewSourceError):

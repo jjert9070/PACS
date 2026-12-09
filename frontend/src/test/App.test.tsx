@@ -16,7 +16,7 @@ vi.mock("../entities/dicom", () => ({
     hash: "a".repeat(64),
     columns: 17,
     rows: 11,
-    frameCount: 4,
+    frameCount: instance?.frame_count ?? 4,
     study,
     series,
     instance,
@@ -597,4 +597,43 @@ it("navigates 2D frames via keyboard slice keys and opens the updated shortcut h
   });
   expect(within(dialog).getByText(/2D 뷰어 단축키/)).toBeVisible();
   expect(within(dialog).getByText(/MPR 및 3D 뷰어 단축키/)).toBeVisible();
+});
+
+it("enables slice navigation for a single-frame series opened from the pane source picker", async () => {
+  const base = (globalThis.fetch as any).getMockImplementation();
+  const stackOrder: string[] = [];
+  const slices = ["sop-2a", "sop-2b"].map((sop_uid) => ({
+    sop_uid,
+    sop_class_uid: "ct",
+    frame_count: 1,
+    modality: "CT",
+    body_region: "HEAD",
+    original_key: sop_uid.padEnd(64, "0") + ".dcm",
+  }));
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const path = String(input).replace("/api/v1", "").split("?")[0];
+    if (path === "/studies/study-1/series")
+      return json({
+        series: [
+          { study_id: "study-1", series_id: "series-1", modality: "CT", body_region: "HEAD" },
+          { study_id: "study-1", series_id: "series-2", modality: "CT", body_region: "STACK" },
+        ],
+        next_page_token: "",
+      });
+    if (path === "/studies/study-1/series/series-2/instances")
+      return json({ instances: slices, next_page_token: "" });
+    if (path === "/studies/study-1/series/series-2/stack-order") {
+      stackOrder.push(path);
+      return json({ instances: slices });
+    }
+    return base(input, init);
+  });
+  render(<App />);
+  const user = await loginAndOpen();
+  await user.selectOptions(screen.getByLabelText("영상 1 시리즈"), "series-2");
+  const source = screen.getByLabelText("영상 1 원본");
+  await waitFor(() => expect(source).toBeEnabled());
+  await waitFor(() => expect(within(source).getAllByRole("option")).toHaveLength(3));
+  await user.selectOptions(source, "sop-2a");
+  await waitFor(() => expect(stackOrder).toHaveLength(1));
 });

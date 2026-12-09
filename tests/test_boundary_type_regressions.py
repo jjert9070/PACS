@@ -51,6 +51,41 @@ class BoundaryTypeRegressions(unittest.TestCase):
         with self.assertRaises(FirebaseRequestError):
             request_json(request, array_response=True)
 
+    @patch("firebase_client.urlopen")
+    def test_upstream_failure_reason_is_kept_and_logged_without_secrets(self, urlopen):
+        from email.message import Message
+        from urllib.error import HTTPError, URLError
+
+        body = b'{"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded."}}'
+        urlopen.side_effect = [
+            HTTPError("https://firestore.googleapis.com/v1/x?key=SECRET", 429, "Too Many", Message(), BytesIO(body)),
+            HTTPError("https://firestore.googleapis.com/v1/x?key=SECRET", 500, "ISE", Message(), BytesIO(b"<html>")),
+            URLError("timed out"),
+            TimeoutError(),
+        ]
+        request = Request(
+            "https://firestore.googleapis.com/v1/projects/p/documents/studies?key=SECRET",
+            headers={"Authorization": "Bearer TOKEN"},
+        )
+        with self.assertLogs("uvicorn.error", "WARNING") as logs:
+            with self.assertRaises(FirebaseRequestError) as quota:
+                request_json(request)
+            with self.assertRaises(FirebaseRequestError) as server:
+                request_json(request)
+            with self.assertRaises(FirebaseRequestError) as network:
+                request_json(request)
+            with self.assertRaises(FirebaseRequestError) as timeout:
+                request_json(request)
+        self.assertEqual((quota.exception.status, quota.exception.reason), (429, "RESOURCE_EXHAUSTED"))
+        self.assertEqual((server.exception.status, server.exception.reason), (500, None))
+        self.assertEqual((network.exception.status, network.exception.reason), (None, "network"))
+        self.assertEqual(timeout.exception.reason, "network")
+        joined = " | ".join(logs.output)
+        self.assertIn("RESOURCE_EXHAUSTED", joined)
+        self.assertIn("firestore.googleapis.com/v1/projects/p/documents/studies", joined)
+        self.assertNotIn("SECRET", joined)
+        self.assertNotIn("TOKEN", joined)
+
     def test_logout_cleanup_accepts_integer_widget_keys(self):
         state = {123: "unrelated", "viewer_source": "image", "case_title": "draft"}
         with patch.object(viewer.st, "session_state", state):
