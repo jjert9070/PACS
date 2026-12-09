@@ -511,37 +511,10 @@ export default function WorkstationPage() {
     }
     setMode("stack");
   }
+  const canSelectTool = (next: Tool) =>
+    !annotationsHidden || next === "select" || isViewTool(next);
   function selectTool(next: Tool) {
-    if (next !== "select" && !isViewTool(next) && annotationsHidden) {
-      // Drawing needs the overlay back, but the user asked to keep the existing marks out of sight:
-      // move them to the per-object hidden list (restorable from "숨긴 도형") and lift the bulk hide.
-      setPanes((old) =>
-        old.map((p) =>
-          p
-            ? {
-                ...p,
-                frames: Object.fromEntries(
-                  Object.entries(p.frames).map(([index, f]) => [
-                    index,
-                    {
-                      ...f,
-                      hiddenObjectIds: [
-                        ...new Set([
-                          ...(f.hiddenObjectIds ?? []),
-                          ...f.annotations.map((a) => a.annotation_id),
-                          ...(f.drawings ?? []).map((d) => d.id),
-                        ]),
-                      ],
-                    },
-                  ]),
-                ),
-              }
-            : p,
-        ),
-      );
-      setAnnotationsHidden(false);
-    }
-    setTool(next);
+    if (canSelectTool(next)) setTool(next);
   }
   function toggleAnnotations() {
     if (!annotationsHidden && !isViewTool(tool)) setTool("select");
@@ -1156,7 +1129,7 @@ export default function WorkstationPage() {
     redoStack.current[k] = [];
   }
   function undoFrame() {
-    if (!frame) return;
+    if (!frame || annotationsHidden) return;
     const k = refKey(frame.ref);
     const list = undoStack.current[k];
     if (!list?.length) return;
@@ -1176,7 +1149,7 @@ export default function WorkstationPage() {
     void syncOverlaysToCloud(frame.ref, prev.drawings, Boolean(frame.keyImage));
   }
   function redoFrame() {
-    if (!frame) return;
+    if (!frame || annotationsHidden) return;
     const k = refKey(frame.ref);
     const list = redoStack.current[k];
     if (!list?.length) return;
@@ -1218,7 +1191,7 @@ export default function WorkstationPage() {
     void syncOverlaysToCloud(frame.ref, nextDrawings, Boolean(frame.keyImage));
   }
   function eraseById(targetIds: string | string[]) {
-    if (!frame) return;
+    if (!frame || annotationsHidden) return;
     const ids = Array.isArray(targetIds) ? targetIds : [targetIds];
     if (ids.length === 0) return;
     if (annotationsLocked) {
@@ -1801,8 +1774,9 @@ export default function WorkstationPage() {
   const activeMeasureItem = measureTools.find(([k]) => k === tool);
   const activeDrawItem = drawTools.find(([k]) => k === tool);
   const activeAdvancedItem = advancedTools.find(([k]) => k === tool);
+  const annotationToolsDisabled = !pane || mode !== "stack" || annotationsHidden;
   const clearAllFrameAnnotations = () => {
-    if (!frame) return;
+    if (!frame || annotationsHidden) return;
     if (annotationsLocked) {
       setNotice("주석 잠금 상태입니다. 초기화하려면 잠금을 해제하세요.");
       return;
@@ -1824,7 +1798,6 @@ export default function WorkstationPage() {
           drawings: [],
           hiddenObjectIds: [],
         }));
-        setAnnotationsHidden(false);
         void syncOverlaysToCloud(frame.ref, [], Boolean(frame.keyImage));
         setPanes((old) =>
           old.map((p, i) => (p && i === active ? { ...p, selected: null } : p)),
@@ -1864,12 +1837,12 @@ export default function WorkstationPage() {
     편집: [
       {
         label: "실행 취소 (Ctrl+Z)",
-        disabled: !frame || mode !== "stack",
+        disabled: !frame || mode !== "stack" || annotationsHidden,
         run: () => undoFrame(),
       },
       {
         label: "다시 실행 (Ctrl+Y)",
-        disabled: !frame || mode !== "stack",
+        disabled: !frame || mode !== "stack" || annotationsHidden,
         run: () => redoFrame(),
       },
       {
@@ -1879,7 +1852,7 @@ export default function WorkstationPage() {
       },
       {
         label: "지우개 도구 (X)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("eraser"),
       },
       {
@@ -1891,6 +1864,7 @@ export default function WorkstationPage() {
         label: "현재 프레임 주석 전체 초기화",
         disabled:
           mode !== "stack" ||
+          annotationsHidden ||
           (!frame?.annotations.length && !frame?.drawings?.length),
         run: () => clearAllFrameAnnotations(),
       },
@@ -1960,57 +1934,57 @@ export default function WorkstationPage() {
       },
       {
         label: "선/길이 계측 (L)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("line"),
       },
       {
         label: "사각형 ROI",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("rectangle"),
       },
       {
         label: "원/타원 그리기",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("ellipse"),
       },
       {
         label: "각도기 (A)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("angle"),
       },
       {
         label: "Cobb 각도기 (C)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("cobb"),
       },
       {
         label: "심흉비 CTR (K)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("ctr"),
       },
       {
         label: "화살표 주석 (G)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("arrow"),
       },
       {
         label: "펜 그리기 (F)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("pen"),
       },
       {
         label: "직접 메모 (T)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("note"),
       },
       {
         label: "지우개 (X)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("eraser"),
       },
       {
         label: "선 HU 프로파일 (H)",
-        disabled: !pane || mode !== "stack",
+        disabled: annotationToolsDisabled,
         run: () => selectTool("profile"),
       },
       {
@@ -2482,7 +2456,7 @@ export default function WorkstationPage() {
           <div className="tool-flyout">
             <button
               type="button"
-              disabled={!pane}
+              disabled={annotationToolsDisabled}
               aria-haspopup="menu"
               aria-expanded={openToolMenu === "measure"}
               className={activeMeasureItem ? "selected" : ""}
@@ -2505,6 +2479,7 @@ export default function WorkstationPage() {
                     key={key}
                     type="button"
                     role="menuitem"
+                    disabled={!canSelectTool(key)}
                     className={tool === key ? "selected" : ""}
                     onClick={() => {
                       selectTool(key);
@@ -2530,7 +2505,7 @@ export default function WorkstationPage() {
             >
               <PenTool size={15} />
               <span>
-                {annotationsHidden ? "그리기 (기존 주석은 숨김 유지)" : activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
+                {activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
               </span>
               <ChevronDown size={13} />
             </button>
@@ -2541,6 +2516,7 @@ export default function WorkstationPage() {
                     key={key}
                     type="button"
                     role="menuitem"
+                    disabled={!canSelectTool(key)}
                     className={tool === key ? "selected" : ""}
                     onClick={() => {
                       selectTool(key);
@@ -2590,6 +2566,7 @@ export default function WorkstationPage() {
                         key={key}
                         type="button"
                         role="menuitem"
+                        disabled={!canSelectTool(key)}
                         className={tool === key ? "selected" : ""}
                         onClick={() => {
                           selectTool(key);
@@ -2670,7 +2647,7 @@ export default function WorkstationPage() {
             type="button"
             title="실행 취소 (Ctrl+Z)"
             aria-label="실행 취소"
-            disabled={!frame}
+            disabled={!frame || annotationsHidden}
             onClick={undoFrame}
           >
             <Undo2 size={14} />
@@ -2679,7 +2656,7 @@ export default function WorkstationPage() {
             type="button"
             title="다시 실행 (Ctrl+Y)"
             aria-label="다시 실행"
-            disabled={!frame}
+            disabled={!frame || annotationsHidden}
             onClick={redoFrame}
           >
             <Redo2 size={14} />
@@ -3961,6 +3938,7 @@ export default function WorkstationPage() {
                           <input
                             value={a.label}
                             maxLength={128}
+                            disabled={annotationsHidden}
                             onChange={(e) => {
                               const targetRef = makeRef(
                                 pane!.source,
@@ -4037,12 +4015,15 @@ export default function WorkstationPage() {
                               className="drawing-row-del"
                               aria-label={`${formatDrawingLabel(d)} 삭제`}
                               title={
-                                annotationsLocked
+                                annotationsHidden
+                                  ? "주석을 다시 표시한 뒤 삭제할 수 있습니다"
+                                  : annotationsLocked
                                   ? "주석 잠금 상태에서는 삭제할 수 없습니다"
                                   : "삭제"
                               }
-                              disabled={annotationsLocked}
+                              disabled={annotationsHidden || annotationsLocked}
                               onClick={() => {
+                                if (annotationsHidden) return;
                                 if (annotationsLocked) {
                                   setNotice(
                                     "주석 잠금 상태입니다. 삭제하려면 잠금을 해제하세요.",
@@ -4116,8 +4097,8 @@ export default function WorkstationPage() {
                     </button>
                     <button
                       disabled={
-                        !frame.annotations.length &&
-                        !(frame.drawings && frame.drawings.length)
+                        annotationsHidden ||
+                        (!frame.annotations.length && !frame.drawings?.length)
                       }
                       onClick={clearAllFrameAnnotations}
                     >

@@ -87,24 +87,52 @@ def main():
         assert box is not None, "The image overlay is not visible"
         x = box["x"] + box["width"] / 2
         y = box["y"] + box["height"] / 2
-        with page.expect_response(re.compile(r"/api/v1/overlays/save$")):
+        save_path = re.compile(r"/api/v1/overlays/save$")
+        with page.expect_response(save_path) as initial_save:
             page.mouse.move(x - 30, y + 40)
             page.mouse.down()
             page.mouse.move(x + 30, y + 40, steps=4)
             page.mouse.up()
-        expect(overlay.locator("path[stroke]")).to_have_count(1)
+        assert initial_save.value.ok
+        first_drawing = initial_save.value.json()["drawings"][0]
+        color = first_drawing["color"]
+        pen = overlay.locator(f'path[stroke="{color}"]')
+        expect(pen).to_have_count(1)
+        original_path = pen.get_attribute("d")
+        blocked_saves = []
+        page.on("request", lambda r: blocked_saves.append(r.url) if save_path.search(r.url) else None)
+
         page.keyboard.press("Shift+H")
-        expect(page.locator(".image-area")).to_have_attribute("data-tool", "select")
+        image = page.locator(".image-area")
+        expect(image).to_have_attribute("data-tool", "select")
+        hidden_toggle = page.get_by_role("button", name="주석 숨김 중 (편집하려면 다시 표시)")
+        expect(hidden_toggle).to_be_visible()
+        for shortcut in ("f", "t", "l", "x", "Delete", "Control+z", "Control+y"):
+            page.keyboard.press(shortcut)
+        expect(hidden_toggle).to_be_visible()
+        expect(image).to_have_attribute("data-tool", "select")
         page.mouse.move(x - 20, y)
         page.mouse.down()
         page.mouse.move(x + 20, y, steps=4)
         page.mouse.up()
-        page.get_by_role("button", name="그리기 (기존 주석은 숨김 유지)", exact=True).click()
-        page.get_by_role("menuitem", name="펜 그리기 (F)").click()
-        expect(page.locator(".image-area")).to_have_attribute("data-tool", "pen")
-        # Picking a drawing tool keeps the existing pen hidden.
-        expect(overlay.locator("path[stroke]")).to_have_count(0)
-        with page.expect_response(re.compile(r"/api/v1/overlays/save$")) as saving:
+        expect(pen).to_have_count(0)
+        page.get_by_role("button", name="그리기", exact=True).click()
+        expect(page.get_by_role("menuitem", name="펜 그리기 (F)")).to_be_disabled()
+        expect(page.get_by_role("menuitem", name="돋보기 (M)")).to_be_enabled()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("button", name="계측", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="실행 취소", exact=True)).to_be_disabled()
+        page.get_by_role("tab", name="측정 추적").click()
+        expect(page.get_by_role("button", name=re.compile(r"펜.*삭제"))).to_be_disabled()
+        expect(page.get_by_role("button", name="현재 프레임 전체 초기화")).to_be_disabled()
+        assert not blocked_saves, "A hidden annotation action attempted to save"
+
+        hidden_toggle.click()
+        expect(pen).to_have_count(1)
+        expect(pen).to_have_attribute("d", original_path)
+        page.keyboard.press("f")
+        expect(image).to_have_attribute("data-tool", "pen")
+        with page.expect_response(save_path) as saving:
             page.mouse.move(x - 30, y)
             page.mouse.down()
             page.mouse.move(x, y - 20, steps=4)
@@ -114,11 +142,8 @@ def main():
         assert result.ok, f"Overlay save returned HTTP {result.status}"
         saved = result.json()
         assert saved["status"] == "saved"
-        assert len(saved["drawings"]) == 2 and {d["kind"] for d in saved["drawings"]} == {"pen"}
-        color = saved["drawings"][-1]["color"]
-        expect(overlay.locator("path[stroke]")).to_have_count(1)     # only the new pen is shown
-        pen = overlay.locator(f'path[stroke="{color}"]')
-        expect(pen).to_be_visible()
+        assert len(saved["drawings"]) == 2 and saved["drawings"][0] == first_drawing
+        expect(pen).to_have_count(2)
         first.close()
 
         second = browser.new_context(viewport={"width": 1280, "height": 900})
@@ -133,7 +158,7 @@ def main():
         expect(overlay.locator(f'path[stroke="{color}"]').first).to_be_visible()
         second.close()
         browser.close()
-    print("Browser smoke passed: hidden annotations blocked drawing, a drawing tool kept the old marks hidden while drawing, and the overlay reopened.")
+    print("Browser smoke passed: bulk hide blocked shortcuts, pointer and annotation controls; showing restored the unchanged original, and both drawings reopened.")
 
 
 if __name__ == "__main__":
