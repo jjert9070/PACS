@@ -1924,12 +1924,12 @@ export default function WorkstationPage() {
         run: () => selectTool("line"),
       },
       {
-        label: "사각형 ROI (R)",
+        label: "사각형 ROI",
         disabled: !pane || mode !== "stack",
         run: () => selectTool("rectangle"),
       },
       {
-        label: "원/타원 그리기 (E)",
+        label: "원/타원 그리기",
         disabled: !pane || mode !== "stack",
         run: () => selectTool("ellipse"),
       },

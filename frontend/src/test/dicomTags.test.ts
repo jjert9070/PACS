@@ -29,3 +29,16 @@ it("names file-meta tags and tells private tags from unlisted standard tags", as
   expect(name("0008,0005")).toBe("(표준 태그 · 이름 미등록)");
   expect(name("0010,0010")).toBe("PatientName");
 });
+
+it("names the standard tags the live inspector showed as unlisted", async () => {
+  const meta = [el(2, 0x0010, "UI", "1.2.840.10008.1.2.1\0")];
+  const parts = [new Uint8Array(128), new TextEncoder().encode("DICM"), ul(2, 0, meta[0].length), ...meta,
+    el(0x10, 0x0021, "LO", "PACS-EDU-SYNTH"), el(0x20, 0x0010, "SH", "STUDY-CT"),
+    el(0x20, 0x0052, "UI", "2.25.1\0"), el(0x20, 0x4000, "LT", "phantom")];
+  const tags = await parseDicomTags(new Blob(parts));
+  const name = (tag: string) => tags.find((row) => row.tag === tag)?.name;
+  expect(name("0010,0021")).toBe("IssuerOfPatientID");
+  expect(name("0020,0010")).toBe("StudyID");
+  expect(name("0020,0052")).toBe("FrameOfReferenceUID");
+  expect(name("0020,4000")).toBe("ImageComments");
+});
