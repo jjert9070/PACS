@@ -20,7 +20,6 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import replace
 from io import BytesIO
 import math
 import json
@@ -349,17 +348,17 @@ def _extract_enhanced_multiframe_geometry(raw: bytes, frame_count: int) -> dict:
     return info
 
 
-def _display_grid(first, count, allow_reduced):
+def _display_grid(first, count, allow_reduced, *, original_resolution=False):
     rows, cols = first.rows, first.columns
     shape = (rows, cols)
-    if allow_reduced:
+    if allow_reduced and not original_resolution:
         factor = 1
         while count * math.prod(shape) > mpr_volume.MAX_VOLUME_VOXELS:
             factor += 1
             shape = tuple(max(min(2, size), math.ceil(size / factor)) for size in (rows, cols))
             if shape == tuple(min(2, size) for size in (rows, cols)):
                 break
-    mpr_volume.validate_volume_size(count, *shape)
+    mpr_volume.validate_volume_size(count, *shape, original_resolution=original_resolution)
     if shape == (rows, cols):
         return None, {}
     step = tuple((size - 1) / (target - 1) if target > 1 else 1.0
@@ -394,7 +393,16 @@ def _resize_plane(item, shape, first_shape):
                        item.source_id, item.rescale_slope, item.rescale_intercept, geom)
 
 
-def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slices: int, *, allow_reduced=False) -> tuple[list, dict]:
+def _volume_slice(item, geometry):
+    return VolumeSlice(item.stored_pixels, item.rows, item.columns, item.series_uid,
+                       item.sop_class_uid, item.sop_uid, item.frame_index, item.source_id,
+                       item.rescale_slope, item.rescale_intercept, geometry)
+
+
+def _expand_multiframe_slices(
+    name: str, raw: bytes, frame_count: int, max_slices: int, *,
+    allow_reduced=False, original_resolution=False,
+) -> tuple[list, dict]:
     from src.pacs.domains.dicom.dicom_input import DicomInvalidValueError, read_dicom_frames
     from src.pacs.domains.imaging.mpr_volume import ORIENTATION_TOLERANCE
 
@@ -402,7 +410,7 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
         raise ValueError(f"시리즈 슬라이스 수가 상한({max_slices}장)을 초과합니다.")
     decoded = read_dicom_frames(name, raw, frame_count)
     first = next(decoded)
-    shape, sampling = _display_grid(first, frame_count, allow_reduced)
+    shape, sampling = _display_grid(first, frame_count, allow_reduced, original_resolution=original_resolution)
     frames = chain((first,), decoded)
     enhanced = _extract_enhanced_multiframe_geometry(raw, frame_count)
     if enhanced["per_frame_error"]:
@@ -411,7 +419,7 @@ def _expand_multiframe_slices(name: str, raw: bytes, frame_count: int, max_slice
     base_geom = first.plane_geometry or {}
 
     def place_frame(item, geom):
-        located = replace(item, plane_geometry=geom)
+        located = _volume_slice(item, geom)
         return _resize_plane(located, shape, (first.rows, first.columns)) if shape else located
     top_ori = base_geom.get("image_orientation_patient")
     shared_ori = enhanced["shared_orientation"]
@@ -567,7 +575,7 @@ def load_native_stack_order(project_id, session, root, selected, series_uid):
 
 def load_series_volume_with_meta(
     project_id: str, session, root: Path, selected, series_uid: str, *, max_slices: int = MAX_SERIES_SLICES,
-    allow_reduced: bool = False,
+    allow_reduced: bool = False, original_resolution: bool = False,
 ) -> tuple[Volume, int, dict]:
     """Reopen an owner-verified series and reconstruct a checked volume."""
     from src.pacs.domains.dicom.dicom_input import (
@@ -590,8 +598,9 @@ def load_series_volume_with_meta(
             int(inst.metadata.frame_count),
             max_slices,
             allow_reduced=allow_reduced,
+            original_resolution=original_resolution,
         )
-        return build_volume(slices), len(slices), z_meta
+        return build_volume(slices, original_resolution=original_resolution), len(slices), z_meta
 
     def _load_one(inst):
         item = None
@@ -604,12 +613,12 @@ def load_series_volume_with_meta(
                                  item.modality, item.body_region)
 
         read_registered_dicom_original(root, session, inst, decode)
-        return item
+        return _volume_slice(item, item.plane_geometry or {})
 
     if len(instances) < 2:
         raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
     first = _load_one(instances[0])
-    shape, sampling = _display_grid(first, len(instances), allow_reduced)
+    shape, sampling = _display_grid(first, len(instances), allow_reduced, original_resolution=original_resolution)
     first_shape = (first.rows, first.columns)
 
     def _load_matching(inst):
@@ -624,7 +633,8 @@ def load_series_volume_with_meta(
         slices = [_resize_plane(first, shape, first_shape) if shape else first,
                   *pool.map(_load_matching, instances[1:])]
 
-    return build_volume(slices), len(slices), {"z_spacing_source": "slice_positions", "z_spacing_verified": True, **sampling}
+    return (build_volume(slices, original_resolution=original_resolution), len(slices),
+            {"z_spacing_source": "slice_positions", "z_spacing_verified": True, **sampling})
 
 
 _load_series_volume_with_meta = load_series_volume_with_meta
@@ -659,6 +669,7 @@ def load_series_vtk_bundle(
     max_slices: int = MAX_SERIES_SLICES,
     return_volume: bool = False,
     allow_reduced: bool = False,
+    original_resolution: bool = False,
 ) -> dict | tuple[dict, Volume]:
     """Reopen an owner-verified DICOM series through C storage and return a VTK.js handoff bundle."""
     from src.pacs.domains.imaging.mpr_volume import surface_points
@@ -667,7 +678,8 @@ def load_series_vtk_bundle(
         raise ValueError("threshold는 유한한 실수 또는 None이어야 합니다.")
 
     volume, slice_count, z_meta = load_series_volume_with_meta(
-        project_id, session, root, selected, series_uid, max_slices=max_slices, allow_reduced=allow_reduced,
+        project_id, session, root, selected, series_uid, max_slices=max_slices,
+        allow_reduced=allow_reduced, original_resolution=original_resolution,
     )
     image_data = volume_to_vtk_image_data(volume, dtype=dtype, include_scalars=include_scalars)
     image_data["derivation"].update(z_meta)

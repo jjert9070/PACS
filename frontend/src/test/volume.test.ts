@@ -92,6 +92,23 @@ it("round trips a view centre to the correct native frame even when frame order 
   expect(volumeSourceFrame(bundle, reducedPoint!)).toEqual({ frame: ["sop", 0], pixel: [2, 0] });
 });
 
+it("rejects a reduced stream or oversized GPU texture when original resolution was requested", async () => {
+  function headerOnly(sourcePixelStep?: [number, number]) {
+    const metadata = new TextEncoder().encode(JSON.stringify({
+      bundle: { series_uid: "series", vtk_image_data: payload(), source_pixel_step: sourcePixelStep },
+    }));
+    const header = new Uint8Array(4 + metadata.length);
+    new DataView(header.buffer).setUint32(0, metadata.length, true);
+    header.set(metadata, 4);
+    return new Response(header, { headers: { "Content-Type": "application/octet-stream" } });
+  }
+  const ignore = () => {};
+  await expect(readVolumeResponse(headerOnly([2, 2]), "series", ignore, ignore, 2048))
+    .rejects.toThrow("축소 해상도");
+  await expect(readVolumeResponse(headerOnly(), "series", ignore, ignore, 1))
+    .rejects.toThrow("3D 텍스처 한도");
+});
+
 it("cuts the voxel displayed inside a rotated lasso and preserves the MPR source", () => {
   const rotated = {
     ...payload(),

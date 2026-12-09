@@ -1,5 +1,5 @@
 import type { VtkBundle } from "../../entities";
-import { decodeVolume } from "./volume";
+import { decodeVolume, MAX_ORIGINAL_VOLUME_VOXELS } from "./volume";
 
 export type VolumePreview = {
   plane: string;
@@ -16,8 +16,12 @@ export async function readVolumeResponse(
   expectedSeries: string,
   onPreview: (previews: VolumePreview[]) => void,
   onProgress: (percent: number) => void,
+  originalMaxTextureSize?: number,
 ) {
+  const originalResolution = originalMaxTextureSize !== undefined;
+  const maxVoxels = originalResolution ? MAX_ORIGINAL_VOLUME_VOXELS : 64_000_000;
   if (!response.headers.get("Content-Type")?.startsWith("application/octet-stream")) {
+    if (originalResolution) throw new Error("서버가 원본 해상도 3D 스트림을 반환하지 않았습니다.");
     const bundle: VtkBundle = await response.json();
     if (bundle.series_uid !== expectedSeries) throw new Error("볼륨 시리즈 식별 정보가 다릅니다.");
     return { bundle, scalars: decodeVolume(bundle.vtk_image_data) };
@@ -58,9 +62,19 @@ export async function readVolumeResponse(
     };
     if (bundle.series_uid !== expectedSeries) throw new Error("볼륨 시리즈 식별 정보가 다릅니다.");
     const data = bundle.vtk_image_data;
+    if (!Array.isArray(data.dimensions) || data.dimensions.length !== 3 ||
+        !data.dimensions.every((axis) => Number.isInteger(axis) && axis > 0)) {
+      throw new Error("볼륨 크기가 올바르지 않습니다.");
+    }
+    if (originalResolution && bundle.source_pixel_step) {
+      throw new Error("서버가 축소 해상도 볼륨을 반환했습니다.");
+    }
+    if (originalResolution && Math.max(...data.dimensions) > originalMaxTextureSize) {
+      throw new Error("이 GPU의 3D 텍스처 한도를 넘었습니다. 기본 해상도로 다시 열어 주세요.");
+    }
     if (!Number.isInteger(data.scalars_length) || data.scalars_length < 1 ||
-        data.scalars_length > 64_000_000 || data.scalars_dtype !== "float32" ||
-        data.scalars_length !== data.dimensions?.reduce((total, size) => total * size, 1)) {
+        data.scalars_length > maxVoxels || data.scalars_dtype !== "float32" ||
+        data.scalars_length !== data.dimensions.reduce((total, size) => total * size, 1)) {
       throw new Error("볼륨 스칼라 규격이 올바르지 않습니다.");
     }
     if (Array.isArray(preview) && preview.length === 3) onPreview(preview);
@@ -68,7 +82,7 @@ export async function readVolumeResponse(
     await fill(bytes, true);
     if (offset !== chunk.length || !(await reader.read()).done)
       throw new Error("볼륨 스트림 바이트 수가 다릅니다.");
-    return { bundle, scalars: decodeVolume(data, bytes) };
+    return { bundle, scalars: decodeVolume(data, bytes, maxVoxels) };
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();

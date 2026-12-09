@@ -22,6 +22,7 @@ from src.pacs.domains.dicom.dicom_input import DicomImport, DicomInvalidValueErr
 
 MPR_METHOD_VERSION = "mpr_v1"
 MAX_VOLUME_VOXELS = 64_000_000
+MAX_ORIGINAL_VOLUME_VOXELS = 128 * 1024 * 1024
 ORIENTATION_TOLERANCE = 1e-4
 POSITION_TOLERANCE_MM = 1e-3
 AXIS_TOLERANCE = 1e-3
@@ -81,12 +82,13 @@ def _unit(vector, name) -> np.ndarray:
     return v
 
 
-def validate_volume_size(slice_count: int, rows: int, columns: int) -> None:
-    if slice_count * rows * columns > MAX_VOLUME_VOXELS:
-        raise DicomUnsupportedError(f"볼륨 복셀 수가 {MAX_VOLUME_VOXELS:,}개를 넘습니다.")
+def validate_volume_size(slice_count: int, rows: int, columns: int, *, original_resolution: bool = False) -> None:
+    limit = MAX_ORIGINAL_VOLUME_VOXELS if original_resolution else MAX_VOLUME_VOXELS
+    if slice_count * rows * columns > limit:
+        raise DicomUnsupportedError(f"볼륨 복셀 수가 {limit:,}개를 넘습니다.")
 
 
-def build_volume(slices) -> Volume:
+def build_volume(slices, *, original_resolution: bool = False) -> Volume:
     """Sort and check one series into a volume. Never fills gaps or reorders ambiguous positions."""
     if not isinstance(slices, (list, tuple)) or len(slices) < 2:
         raise DicomInvalidValueError("볼륨은 같은 시리즈의 슬라이스 2장 이상으로 만듭니다.")
@@ -102,7 +104,7 @@ def build_volume(slices) -> Volume:
             raise DicomInvalidValueError("슬라이스 크기가 서로 다릅니다.")
     geometry = [item.plane_geometry or {} for item in slices]
     order, spacing, origin, row_dir, col_dir, normal = order_volume_planes(geometry, require_uniform_spacing=True)
-    validate_volume_size(len(slices), first.rows, first.columns)
+    validate_volume_size(len(slices), first.rows, first.columns, original_resolution=original_resolution)
 
     voxels = np.empty((len(slices), first.rows, first.columns), dtype=np.float64)
     for target, index in enumerate(order):

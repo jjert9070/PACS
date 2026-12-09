@@ -3,14 +3,18 @@ import { pointInPolygon2D } from "../../entities/measurement";
 import type { Vec3 } from "../../shared/lib/geometry3d";
 
 // Decode B's little-endian, x-fastest scalars without reordering LPS geometry.
-export function decodeVolume(data: VtkImagePayload, binary?: Uint8Array<ArrayBuffer>): Float32Array | Int16Array {
+export const MAX_ORIGINAL_VOLUME_VOXELS = 128 * 1024 * 1024;
+
+export function decodeVolume(
+  data: VtkImagePayload, binary?: Uint8Array<ArrayBuffer>, maxVoxels = 100_000_000,
+): Float32Array | Int16Array {
   if (
     !data.dimensions?.every((n) => Number.isInteger(n) && n > 0) ||
     data.dimensions.length !== 3
   )
     throw new Error("볼륨 크기가 올바르지 않습니다.");
   const count = data.dimensions.reduce((a, b) => a * b, 1);
-  if (count > 100_000_000 || count !== data.scalars_length)
+  if (count > maxVoxels || count !== data.scalars_length)
     throw new Error("볼륨 데이터 길이 또는 메모리 한도를 확인하세요.");
   if (
     data.spacing?.length !== 3 ||

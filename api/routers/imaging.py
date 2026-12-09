@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
+from threading import BoundedSemaphore
 from typing import Callable
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from api.config import ApiSettings
@@ -35,6 +36,22 @@ from src.pacs.domains.imaging.vtk_handoff import (
 
 def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> APIRouter:
     router = APIRouter()
+    original_volume_slot = BoundedSemaphore(1)
+
+    def reserve_original_volume(body: VtkBundleRequest, _session: Session = Depends(require_session)):
+        if not body.original_resolution:
+            yield
+            return
+        if not body.stream or not body.include_scalars or body.dtype != "float32" or body.allow_reduced:
+            raise HTTPException(422, "원본 해상도는 축소 없이 float32 스트리밍으로 요청해야 합니다.")
+        if body.threshold is not None:
+            raise HTTPException(422, "원본 해상도 볼륨에서는 표면 점 생성을 지원하지 않습니다.")
+        if not original_volume_slot.acquire(blocking=False):
+            raise HTTPException(429, {"code": "original_volume_busy"}, headers={"Retry-After": "5"})
+        try:
+            yield
+        finally:
+            original_volume_slot.release()
 
     @router.post("/api/v1/roi/evaluate")
     def api_roi_evaluate(
@@ -146,7 +163,10 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
         except Exception as error:
             raise http_from_error(error) from None
 
-    @router.post("/api/v1/studies/{study_id}/series/{series_uid}/vtk-bundle", response_model=None)
+    @router.post(
+        "/api/v1/studies/{study_id}/series/{series_uid}/vtk-bundle", response_model=None,
+        dependencies=[Depends(reserve_original_volume)],
+    )
     def api_vtk_bundle(
         study_id: str,
         series_uid: str,
@@ -162,6 +182,7 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
                     cfg.firebase_project_id, session, cfg.local_storage_dir, selected, series_uid,
                     threshold=body.threshold, include_scalars=False, return_volume=True,
                     allow_reduced=body.allow_reduced,
+                    original_resolution=body.original_resolution,
                 )
                 preview = body.preview
                 target = (preview.sop_uid, preview.frame, preview.pixel) if preview else None
