@@ -89,6 +89,12 @@ select {
   border-radius: 4px;
   padding: 8px;
 }
+/* 슬라이더에 입력칸 상자(여백·배경·테두리)가 씌워지면 최대값에서도 손잡이가 상자 끝에 닿지 않는다. */
+input[type="range"] {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
 select {
   width: auto;
 }
@@ -3287,15 +3293,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 4px;
 }
+/* 전역 label은 세로 배치라, 리본에서는 이름 오른쪽에 슬라이더를 한 줄로 둔다. */
 .volume-ribbon-tools label {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
   font-size: 10px;
   white-space: nowrap;
 }
 .volume-ribbon-tools input[type="range"] {
-  width: 70px;
+  width: 90px;
+  margin: 0;
 }
 .volume-ribbon-tools .segmented {
   display: inline-flex;
