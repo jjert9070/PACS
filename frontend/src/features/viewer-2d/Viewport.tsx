@@ -5801,6 +5801,7 @@ export function Viewport({
                     <button
                       type="button"
                       role="menuitem"
+                      disabled={annotationsHidden}
                       onClick={() => {
                         onUndo();
                         setContextMenu(null);

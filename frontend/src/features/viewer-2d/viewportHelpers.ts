@@ -1,7 +1,7 @@
 import type { Tool } from "../../entities";
 
 export const isViewTool = (tool: Tool) =>
-  ["window", "zoom", "pan", "rotate", "loupe"].includes(tool);
+  ["window", "zoom", "pan", "rotate", "loupe", "box_zoom", "auto_wl", "shutter"].includes(tool);
 
 let initialization: Promise<any> | null = null;
 let library: any = null;
