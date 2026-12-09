@@ -87,6 +87,7 @@ beforeEach(() => {
       });
     if (expire) return json({ detail: "expired" }, 401);
     if (path === "/auth/me") return json({ uid: owner, role: "viewer" });
+    if (path.endsWith("/import-manifest")) return json(null);
     if (path.endsWith("/context")) {
       const index = Number(path.match(/frames\/(\d+)\/context/)?.[1] || 0);
       const source_ref = {
@@ -224,6 +225,34 @@ async function loginAndOpen() {
   await screen.findByRole("region", { name: "시험 뷰포트" });
   return user;
 }
+it.each([
+  { received: ["sop-1"], enabled: false },
+  { received: ["sop-1", "sop-2"], enabled: true },
+])("checks registration after a quota error before allowing 3D (enabled=$enabled)", async ({ received, enabled }) => {
+  const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  let quotaExceeded = true;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    if (String(input).split("?")[0].endsWith("/import-manifest")) {
+      return quotaExceeded
+        ? json({ detail: { code: "firestore_quota_exceeded" } }, 429)
+        : json({ total: 2, received });
+    }
+    return base(input, init);
+  });
+  render(<App />);
+  const user = await loginAndOpen();
+  expect(await screen.findByText(/원본 등록 상태를 확인할 수 없습니다/)).toHaveTextContent("Firestore");
+  const volume = screen.getByRole("button", { name: "MPR/3D" });
+  expect(volume).toBeDisabled();
+  quotaExceeded = false;
+  await user.click(screen.getByRole("button", { name: "등록 상태 다시 조회" }));
+  await waitFor(() => expect(screen.queryByText(/원본 등록 상태를 확인할 수 없습니다/)).toBeNull());
+  if (enabled) expect(volume).toBeEnabled();
+  else {
+    expect(volume).toBeDisabled();
+    expect(screen.getByText(/원본 1\/2개 저장/)).toBeVisible();
+  }
+});
 it("previews the report form before selecting a study and never saves the preview", async () => {
   render(<App />);
   const user = userEvent.setup();
