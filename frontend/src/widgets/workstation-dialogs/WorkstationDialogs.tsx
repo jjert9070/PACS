@@ -36,8 +36,12 @@ export function Help({ onClose }: { onClose: () => void }) {
       <h3>교육용 고지</h3>
       <p>
         의료기기로 검증되지 않았습니다. 환자 정보와 좌표 및 원본 식별자를 확인하고,
-        미확인 물리 단위는 임의로 해석하지 마세요. Cornerstone3D와 VTK.js의
-        라이선스는 저장소 frontend/THIRD_PARTY_NOTICES.md에 기록합니다.
+        미확인 물리 단위는 임의로 해석하지 마세요.
+      </p>
+      <p>
+        <a href={`${import.meta.env.BASE_URL}third-party-notices.txt`} target="_blank" rel="noreferrer">
+          오픈소스 라이선스 및 저작권 고지 (새 탭)
+        </a>
       </p>
     </Dialog>
   );
