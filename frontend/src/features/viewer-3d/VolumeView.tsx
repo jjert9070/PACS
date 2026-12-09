@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Hand, Maximize2, Minimize2, Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw, RotateCw } from "lucide-react";
 import { ApiClient, collectPages, query, seriesPath } from "../../shared/api";
 import { boxLines, type Vec3 } from "../../shared/lib/geometry3d";
 import {
@@ -11,6 +12,7 @@ import {
   cutVolumeScalars,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
+  robustWindow,
   volumeAxisSpacing,
   volumeBounds,
   volumeContainsPoint,
@@ -21,6 +23,8 @@ import {
   type VolumePreset,
 } from "./volume";
 import { readVolumeResponse, type VolumePreview } from "./volumeStream";
+import { OrientationCube } from "./OrientationCube";
+import { viewForDirection } from "./cubeOrientation";
 import {
   getCachedVolume,
   getInFlightVolume,
@@ -51,16 +55,9 @@ import type {
 
 const AXES = [0, 1, 2] as const;
 const FULL_CROP = [[0, 1], [0, 1], [0, 1]];
+// 월드 좌표는 LPS라 X는 오른쪽→왼쪽, Y는 앞→뒤, Z는 아래→위다.
+const CROP_AXES = [["좌우", "R→L"], ["앞뒤", "A→P"], ["상하", "I→S"]] as const;
 const fallbackAxis = (plane: string) => plane === "sagittal" ? 0 : plane === "coronal" ? 1 : 2;
-const CAMERA_DIRECTIONS = [
-  { label: "앞 (A)", from: [0, -1, 0], up: [0, 0, 1] },
-  { label: "뒤 (P)", from: [0, 1, 0], up: [0, 0, 1] },
-  { label: "왼쪽 (L)", from: [1, 0, 0], up: [0, 0, 1] },
-  { label: "오른쪽 (R)", from: [-1, 0, 0], up: [0, 0, 1] },
-  { label: "위 (S)", from: [0, 0, 1], up: [0, -1, 0] },
-  { label: "아래 (I)", from: [0, 0, -1], up: [0, -1, 0] },
-];
-
 const CAMERA_STEPS = [
   ["ArrowLeft", "3D 왼쪽 15도 회전", RotateCcw, "azimuth", -15],
   ["ArrowRight", "3D 오른쪽 15도 회전", RotateCw, "azimuth", 15],
@@ -114,6 +111,7 @@ export function VolumeView({
   tool3D,
   onTool3DChange,
   command3D,
+  toolbarHost,
 }: {
   source: DicomSource;
   api: ApiClient;
@@ -137,6 +135,8 @@ export function VolumeView({
   tool3D?: "rotate" | "pan" | "zoom";
   onTool3DChange?: (tool: "rotate" | "pan" | "zoom") => void;
   command3D?: { type: "fit3d" | "reset3d" | "preset3d"; preset?: VolumePreset; nonce: number } | null;
+  /** 상단 리본에 MPR/3D 도구를 그릴 자리. 없으면 뷰어 위 도구줄에 그린다. */
+  toolbarHost?: HTMLElement | null;
 }) {
   const keyboardHelpId = useId();
   const boxKit = useRef<{ PolyData: any; Mapper: any; Actor: any; Renderer: any } | null>(null);
@@ -167,6 +167,7 @@ export function VolumeView({
     volumeControls = useRef<{ mapper: any; planes: any[]; opacity: any; color: any } | null>(null),
     originalScalarsRef = useRef<Float32Array | null>(null),
     cutScalarsRef = useRef<Float32Array | null>(null),
+    defaultWindowRef = useRef<{ scalars: Float32Array; center: number; width: number } | null>(null),
     slabApplied = useRef(false),
     scissorsPointsRef = useRef<Point[] | null>(null),
     mprDragRef = useRef<{
@@ -259,6 +260,7 @@ export function VolumeView({
     [showCrosshairs, setShowCrosshairs] = useState(true),
     [show2DOverlays, setShow2DOverlays] = useState(true),
     [showCrop, setShowCrop] = useState(false),
+    [cropAxis, setCropAxis] = useState<0 | 1 | 2>(0),
     [obliqueAngle, setObliqueAngle] = useState(15);
   const [png, setPng] = useState(""),
     [loadInfo, setLoadInfo] = useState({ listed: 0, total: 0, loaded: 0 }),
@@ -518,12 +520,9 @@ export function VolumeView({
             mapper.setSlice((bounds[i][0] + bounds[i][1]) / 2);
             const actor = Slice.newInstance();
             actor.setMapper(mapper);
-            actor
-              .getProperty()
-              .setColorWindow(Math.max(1, p.data_range[1] - p.data_range[0]));
-            actor
-              .getProperty()
-              .setColorLevel((p.data_range[1] + p.data_range[0]) / 2);
+            const initial = mprDefaultWindow();
+            actor.getProperty().setColorWindow(windowLevel?.width ?? initial?.width ?? 1);
+            actor.getProperty().setColorLevel(windowLevel?.center ?? initial?.center ?? 0);
             renderer.addActor(actor);
             renderer.getActiveCamera().setParallelProjection(true);
             const { from, up } = MPR_VIEWS[i];
@@ -830,6 +829,16 @@ export function VolumeView({
       }
     }
   }, [indices, bundle, onPosition, onSliceChange]);
+  /** Percentile window of the decoded volume, cached per scalars array (see robustWindow). */
+  function mprDefaultWindow() {
+    const scalars = originalScalarsRef.current;
+    if (!scalars || !bundle) return null;
+    const cached = defaultWindowRef.current;
+    if (cached?.scalars === scalars) return cached;
+    const next = { scalars, ...robustWindow(scalars, bundle.vtk_image_data.data_range) };
+    defaultWindowRef.current = next;
+    return next;
+  }
   function selectFallbackSlice(plane: string, index?: number) {
     setFallbackPlane(plane);
     if (!bundle || !verifiedVolumeGeometry(bundle.vtk_image_data)) {
@@ -951,14 +960,18 @@ export function VolumeView({
   useEffect(() => {
     if (!bundle) return;
     const p = bundle.vtk_image_data;
+    const fallbackWindow = mprDefaultWindow() ?? {
+      center: (p.data_range[1] + p.data_range[0]) / 2,
+      width: Math.max(1, p.data_range[1] - p.data_range[0]),
+    };
     const w =
       windowLevel?.width !== null && windowLevel?.width !== undefined
         ? Math.max(1, windowLevel.width)
-        : Math.max(1, p.data_range[1] - p.data_range[0]);
+        : fallbackWindow.width;
     const baseLevel =
       windowLevel?.center !== null && windowLevel?.center !== undefined
         ? windowLevel.center
-        : (p.data_range[1] + p.data_range[0]) / 2;
+        : fallbackWindow.center;
     for (let i = 0; i < 3; i++) {
       const v = views.current[i];
       if (v?.actor && v?.rw) {
@@ -992,6 +1005,70 @@ export function VolumeView({
     }
     views.current[3]?.rw.getRenderWindow().render();
   }, [bundle, crop, showCrop, sceneNonce]);
+  // 절단 범위를 켜면 남은 상자를 옅은 선으로, 지금 조절하는 축의 두 절단면을 노란 사각형으로 3D에 그린다.
+  useEffect(() => {
+    const kit = boxKit.current,
+      view = views.current[3];
+    if (!kit || !view || !bundle || !showCrop || !volumeControls.current) return;
+    const limits = volumeBounds(bundle.vtk_image_data);
+    const range = AXES.map((axis) => {
+      const [lo, hi] = limits[axis];
+      return [lo + (hi - lo) * crop[axis][0], lo + (hi - lo) * crop[axis][1]];
+    });
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+      AXES.map((axis) => range[axis][(n >> axis) & 1]) as Vec3,
+    );
+    const outline = boxLines([corners]);
+    const [b, c] = AXES.filter((axis) => axis !== cropAxis);
+    const planePoints: number[] = [];
+    const planeLines: number[] = [];
+    range[cropAxis].forEach((value, side) => {
+      const loop = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => {
+        const point: Vec3 = [0, 0, 0];
+        point[cropAxis] = value;
+        point[b] = range[b][u];
+        point[c] = range[c][v];
+        return point;
+      });
+      planePoints.push(...loop.flat());
+      planeLines.push(5, side * 4, side * 4 + 1, side * 4 + 2, side * 4 + 3, side * 4);
+    });
+    const parts = [
+      { points: outline.points, lines: outline.lines, color: [0.58, 0.64, 0.72] as Vec3, width: 1 },
+      { points: new Float32Array(planePoints), lines: new Uint32Array(planeLines), color: [0.98, 0.8, 0.15] as Vec3, width: 3 },
+    ].map(({ points, lines, color, width }) => {
+      const poly = kit.PolyData.newInstance();
+      poly.getPoints().setData(points, 3);
+      poly.getLines().setData(lines);
+      const mapper = kit.Mapper.newInstance();
+      mapper.setInputData(poly);
+      const actor = kit.Actor.newInstance();
+      actor.setMapper(mapper);
+      actor.getProperty().setColor(...color);
+      actor.getProperty().setLineWidth(width);
+      view.renderer.addActor(actor);
+      return { poly, mapper, actor };
+    });
+    view.rw.getRenderWindow().render();
+    return () => {
+      const live = views.current[3] === view;
+      for (const { poly, mapper, actor } of parts) {
+        try {
+          if (live) view.renderer.removeActor(actor);
+          actor.delete();
+          mapper.delete();
+          poly.delete();
+        } catch {
+          /* scene already disposed */
+        }
+      }
+      if (live) view.rw.getRenderWindow().render();
+    };
+  }, [bundle, crop, cropAxis, showCrop, sceneNonce]);
+  // 영역 지우기는 3D 화면에서만 그리므로 다른 뷰를 고르면 끈다.
+  useEffect(() => {
+    if (activePane !== 3) setScissorsActive(false);
+  }, [activePane]);
   useEffect(() => {
     const controls = volumeControls.current;
     if (!controls || !bundle) return;
@@ -1167,6 +1244,324 @@ export function VolumeView({
   const showVtkTools = Boolean(bundle && !loading && !fallback);
   const showVolumeTools = showVtkTools && renderMode === "volume";
   const planeEdges = MPR_VIEWS.map((view) => view.edges);
+  const sectionPane = activePane < 3;
+  const paneName = (["Sagittal", "Coronal", "Axial", "3D"] as const)[activePane];
+  const setActiveBrightness = (value: number) =>
+    setPaneBrightness((prev) => {
+      if (prev[activePane] === value) return prev;
+      const next: [number, number, number, number] = [...prev];
+      next[activePane] = value;
+      return next;
+    });
+  const [cropLo, cropHi] = crop[cropAxis];
+  const cropWidth = cropHi - cropLo;
+  const toolbarControls = (
+    <div
+      className="volume-ribbon-tools"
+      role="group"
+      aria-label={showVtkTools ? `${paneName} 뷰 도구` : "MPR/3D 표시 방식"}
+      data-pane={activePane}
+    >
+      {showVtkTools && <button
+        type="button"
+        className={showCrosshairs ? "preset-pill active" : "preset-pill"}
+        aria-pressed={showCrosshairs}
+        title="세 단면의 교차 위치 표시"
+        onClick={() => setShowCrosshairs((v) => !v)}
+      >
+        교차선 {showCrosshairs ? "ON" : "OFF"}
+      </button>}
+      {showVtkTools && sectionPane && <>
+        <button
+          type="button"
+          className={pickPoint ? "preset-pill active" : "preset-pill"}
+          aria-pressed={pickPoint}
+          title="단면을 클릭해 세 단면이 만나는 관심점을 옮깁니다."
+          onClick={() => {
+            setPointError("");
+            setPickPoint((active) => !active);
+            setShowCrosshairs(true);
+          }}
+        >
+          {pickPoint ? "관심점 선택 취소" : "관심점 선택"}
+        </button>
+        <label
+          className="preset-pill"
+          title="W/L(밝기·대비) 값은 그대로 두고 선택한 단면의 화면 밝기만 보정합니다. 더블클릭하면 100%로 돌아갑니다."
+          onDoubleClick={() => setActiveBrightness(100)}
+        >
+          {paneName} 화면 밝기 보정 {paneBrightness[activePane]}%
+          <input
+            aria-label="선택한 단면 화면 밝기 보정"
+            type="range"
+            min={50}
+            max={200}
+            step={5}
+            value={paneBrightness[activePane]}
+            onChange={(e) => setActiveBrightness(Number(e.target.value))}
+          />
+        </label>
+        <label className="preset-pill" title="세 단면의 교차선을 기울여 사선 단면을 봅니다.">
+          사선 각도 {crosshairAngle}°
+          <input
+            aria-label="Oblique 교차선 회전 각도"
+            type="range"
+            min={-45}
+            max={45}
+            step={5}
+            value={crosshairAngle}
+            onChange={(e) => setCrosshairAngle(Number(e.target.value))}
+          />
+        </label>
+        {activePane === 2 && <select
+          aria-label="Thick-Slab MPR 투영 방식"
+          className="preset-pill"
+          title="Axial 단면을 여러 장 겹쳐 투영합니다."
+          value={slabMode}
+          onChange={(e) => setSlabMode(e.target.value as SlabMode)}
+        >
+          <option value="single">Axial 두께 투영: 끔</option>
+          <option value="mip">Axial 두께 투영: MIP</option>
+          <option value="minip">Axial 두께 투영: MinIP</option>
+          <option value="aip">Axial 두께 투영: AIP</option>
+        </select>}
+        {activePane === 2 && slabMode !== "single" && (
+          <label className="preset-pill">
+            두께 {slabThickness}장
+            <input
+              aria-label="Thick-Slab 두께"
+              type="range"
+              min={3}
+              max={15}
+              step={2}
+              value={slabThickness}
+              onChange={(e) => setSlabThickness(Number(e.target.value))}
+            />
+          </label>
+        )}
+      </>}
+      {showVtkTools && !sectionPane && <>
+        <select
+          aria-label="3D 렌더링 프리셋"
+          className="preset-pill"
+          value={renderMode === "points" ? "points" : volumePreset}
+          onChange={(e) => {
+            const val = e.target.value;
+            if (val === "points") {
+              setScissorsActive(false);
+              setRenderMode("points");
+              if (!bundle?.vtk_surface_points) {
+                const [lo, hi] = bundle?.vtk_image_data.data_range ?? [0, 800];
+                const smartDefault = Math.round((lo + hi) / 2);
+                const defaultTh =
+                  threshold && Number.isFinite(Number(threshold))
+                    ? Number(threshold)
+                    : smartDefault;
+                setThreshold(String(defaultTh));
+                setRequestThreshold(defaultTh);
+              }
+            } else {
+              selectVolumePreset(val as VolumePreset);
+            }
+          }}
+        >
+          <option value="ct_bone">3D 표현: CT-Bone</option>
+          <option value="ct_soft">3D 표현: CT-Soft</option>
+          <option value="default">3D 표현: Full Range</option>
+          <option value="points">3D 표현: Surface</option>
+        </select>
+        {renderMode === "points" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const n = Number(threshold);
+              if (threshold && Number.isFinite(n)) setRequestThreshold(n);
+            }}
+          >
+            <label className="sr-only" htmlFor="threshold">
+              표면 점 임계값
+            </label>
+            <input
+              id="threshold"
+              type="number"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value)}
+              placeholder="임계값"
+            />
+            <button>표면 점 생성</button>
+          </form>
+        )}
+        {showVolumeTools && <>
+          <label
+            className="preset-pill"
+            title="3D 볼륨의 색 밝기. 3D 화면을 오른쪽 버튼으로 위아래로 끌어도 바뀝니다. 더블클릭하면 100%."
+            onDoubleClick={() => setActiveBrightness(100)}
+          >
+            3D 밝기 {paneBrightness[3]}%
+            <input
+              aria-label="3D 밝기"
+              type="range"
+              min={50}
+              max={200}
+              step={5}
+              value={paneBrightness[3]}
+              onChange={(e) => setActiveBrightness(Number(e.target.value))}
+            />
+          </label>
+          <label className="preset-pill" title="3D 볼륨 전체의 투명도">
+            3D 불투명도 {opacityPercent}%
+            <input
+              type="range"
+              aria-label="3D 불투명도"
+              min={0}
+              max={100}
+              value={opacityPercent}
+              onChange={(e) => setOpacityPercent(e.currentTarget.valueAsNumber)}
+            />
+          </label>
+          <button
+            type="button"
+            className={showCrop ? "preset-pill active" : "preset-pill"}
+            aria-pressed={showCrop}
+            title="축을 고른 뒤 시작·끝 위치로 3D 볼륨을 상자 모양으로 잘라 봅니다. 끄면 원래대로 돌아갑니다."
+            onClick={() => {
+              if (showCrop) resetClipPlanes();
+              setShowCrop((v) => !v);
+            }}
+          >
+            절단 범위 {showCrop ? "ON" : "OFF"}
+          </button>
+          {showCrop && bounds && <>
+            <span className="segmented" role="group" aria-label="절단할 축 선택">
+              {CROP_AXES.map(([name, ends], axis) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={cropAxis === axis}
+                  title={`${name} (${ends}) 방향 범위 조절`}
+                  onClick={() => setCropAxis(axis as 0 | 1 | 2)}
+                >
+                  {name}
+                </button>
+              ))}
+            </span>
+            {[
+              { label: "시작", min: 0, max: cropHi - 0.02, value: cropLo, range: (value: number) => [value, cropHi] },
+              { label: "끝", min: cropLo + 0.02, max: 1, value: cropHi, range: (value: number) => [cropLo, value] },
+              { label: "이동", min: 0, max: 1 - cropWidth, value: cropLo, range: (value: number) => [value, Math.min(1, value + cropWidth)] },
+            ].map(({ label, min, max, value, range }) => (
+              <label key={label} className="preset-pill">
+                {label}
+                <input
+                  type="range"
+                  aria-label={`절단 범위 ${CROP_AXES[cropAxis][0]} ${label}`}
+                  min={min}
+                  max={Math.max(min, max)}
+                  step="any"
+                  value={value}
+                  disabled={min >= max}
+                  onChange={(e) => {
+                    const next = range(e.currentTarget.valueAsNumber);
+                    setCrop((prev) => prev.map((old, i) => i === cropAxis ? next : old));
+                  }}
+                />
+              </label>
+            ))}
+            <button type="button" className="preset-pill" onClick={resetClipPlanes}>절단 범위 초기화</button>
+          </>}
+          <button
+            type="button"
+            className={scissorsActive ? "preset-pill active" : "preset-pill"}
+            aria-pressed={scissorsActive}
+            title="3D 화면에 영역을 그려 그 부분의 볼륨을 지웁니다."
+            onClick={() => {
+              setPan3D(false);
+              setScissorsActive((v) => !v);
+            }}
+          >
+            영역 지우기 {scissorsActive ? "ON" : "OFF"}
+          </button>
+          {scissorsActive && (
+            <span className="segmented" role="group" aria-label="지울 쪽 선택">
+              <button type="button" aria-pressed={scissorsCutInside} onClick={() => setScissorsCutInside(true)}>
+                그린 영역 안쪽
+              </button>
+              <button type="button" aria-pressed={!scissorsCutInside} onClick={() => setScissorsCutInside(false)}>
+                그린 영역 바깥쪽
+              </button>
+            </span>
+          )}
+          {scissorsCutCount > 0 && (
+            <button type="button" className="preset-pill" onClick={() => reset3DScissors()}>
+              지운 영역 복원
+            </button>
+          )}
+        </>}
+        {frames && <button
+          type="button"
+          className={show2DOverlays ? "preset-pill active" : "preset-pill"}
+          aria-pressed={show2DOverlays}
+          onClick={() => setShow2DOverlays((v) => !v)}
+        >
+          2D 주석 3D 투영 {show2DOverlays ? "ON" : "OFF"}
+        </button>}
+        {bundle && verifiedVolumeGeometry(bundle.vtk_image_data) && <button
+          type="button"
+          className={orbitPoint ? "preset-pill active" : "preset-pill"}
+          onClick={focusCurrentPoint}
+          aria-pressed={!!orbitPoint}
+          title={orbitPoint
+            ? `3D 회전 중심 LPS: ${orbitPoint.map((value) => value.toFixed(1)).join(", ")} mm`
+            : "현재 MPR 관심점을 3D 회전 중심으로 이동"}
+        >
+          관심점 중심
+        </button>}
+      </>}
+      {showVtkTools && <button
+        type="button"
+        className={soloPane === activePane ? "preset-pill active" : "preset-pill"}
+        aria-pressed={soloPane === activePane}
+        title={soloPane === activePane ? "4분할 보기로 복귀 (더블클릭으로도 전환)" : `${paneName} 화면만 크게 보기 (더블클릭으로도 전환)`}
+        onClick={() => setSoloPane((pane) => (pane === activePane ? null : activePane))}
+      >
+        {soloPane === activePane ? "4분할 보기" : `${paneName}만 크게 보기`}
+      </button>}
+      <button
+        type="button"
+        className="preset-pill"
+        title={fallback ? "WebGL 2 3D 렌더링을 다시 시도합니다." : "WebGL 없이 서버가 만든 2D 단면으로 봅니다."}
+        onClick={() => {
+          if (fallback && !bundle) {
+            setRetry((n) => n + 1);
+          } else {
+            setFailed("");
+            setFallback((n) => !n);
+          }
+        }}
+      >
+        {fallback ? "WebGL 2 다시 시도" : "서버 2D"}
+      </button>
+    </div>
+  );
+  const orient3D = (direction: Vec3) => {
+    const view = views.current[3];
+    if (!view?.renderer || !view.rw) return;
+    const camera = view.renderer.getActiveCamera();
+    const { from, up } = viewForDirection(direction);
+    const center = camera.getFocalPoint() as Vec3;
+    const distance = camera.getDistance();
+    camera.setPosition(...AXES.map((axis) => center[axis] + from[axis] * distance));
+    camera.setViewUp(...up);
+    view.renderer.resetCameraClippingRange();
+    view.rw.getRenderWindow().render();
+  };
+  const roll3D = (degrees: number) => {
+    const view = views.current[3];
+    if (!view?.renderer || !view.rw) return;
+    // 링을 시계 방향으로 끌면 영상도 시계 방향으로 돈다. vtk roll은 반시계가 양수다.
+    view.renderer.getActiveCamera().roll(-degrees);
+    view.rw.getRenderWindow().render();
+  };
   const bundleDeriv =
     bundle?.vtk_image_data?.derivation &&
     typeof bundle.vtk_image_data.derivation === "object"
@@ -1258,264 +1653,9 @@ export function VolumeView({
         <span className="badge" role="status">
           로드됨 {loadInfo.loaded}/{loadInfo.total || "확인 중"}
         </span>
-        {showVtkTools && <button
-          type="button"
-          className={showCrosshairs ? "preset-pill active" : "preset-pill"}
-          aria-pressed={showCrosshairs}
-          onClick={() => setShowCrosshairs((v) => !v)}
-        >
-          교차선 {showCrosshairs ? "ON" : "OFF"}
-        </button>}
-        {showVtkTools && <button
-          type="button"
-          className={pickPoint ? "preset-pill active" : "preset-pill"}
-          aria-pressed={pickPoint}
-          onClick={() => {
-            setPointError("");
-            setPickPoint((active) => !active);
-            setShowCrosshairs(true);
-          }}
-        >
-          {pickPoint ? "관심점 선택 취소" : "MPR 관심점 선택"}
-        </button>}
         {showVtkTools && pickPoint && <span role="status">단면에서 관심점을 클릭하세요.</span>}
         {showVtkTools && pointError && <span className="warning" role="status">{pointError}</span>}
-        {showVtkTools && frames && <button
-          type="button"
-          className={show2DOverlays ? "preset-pill active" : "preset-pill"}
-          aria-pressed={show2DOverlays}
-          onClick={() => setShow2DOverlays((v) => !v)}
-        >
-          2D 주석 3D 투영 {show2DOverlays ? "ON" : "OFF"}
-        </button>}
-        {showVolumeTools && <details className="volume-advanced" onToggle={(e) => {
-          if (!e.currentTarget.open) setScissorsActive(false);
-        }}>
-          <summary>3D 고급 도구</summary>
-          <div className="volume-advanced-controls">
-        <button
-          type="button"
-          className={showCrop ? "preset-pill active" : "preset-pill"}
-          aria-pressed={showCrop}
-          onClick={() => {
-            if (showCrop) resetClipPlanes();
-            setShowCrop((v) => !v);
-          }}
-        >
-          3D 절단 {showCrop ? "ON" : "OFF"}
-        </button>
-        {showVolumeTools && showCrop && bounds && (
-          <div className="clip-controls-bar" role="group" aria-label="3D 절단 상자">
-            {(["X", "Y", "Z"] as const).map((axisLabel, axis) => {
-              const [lo, hi] = crop[axis];
-              const width = hi - lo;
-              return (
-                <div className="clip-axis" key={axisLabel} role="group" aria-label={`${axisLabel}축`}>
-                  <span>{axisLabel}</span>
-                  {[
-                    { label: "시작", min: 0, max: hi - 0.02, value: lo, range: (value: number) => [value, hi] },
-                    { label: "끝", min: lo + 0.02, max: 1, value: hi, range: (value: number) => [lo, value] },
-                    { label: "이동", min: 0, max: 1 - width, value: lo, range: (value: number) => [value, Math.min(1, value + width)] },
-                  ].map(({ label, min, max, value, range }) => (
-                    <label key={label}>
-                      {label}
-                      <input
-                        type="range"
-                        aria-label={`3D 절단 ${axisLabel}축 ${label}`}
-                        min={min}
-                        max={Math.max(min, max)}
-                        step="any"
-                        value={value}
-                        disabled={min >= max}
-                        onChange={(e) => {
-                          const next = range(e.currentTarget.valueAsNumber);
-                          setCrop((prev) => prev.map((old, i) => i === axis ? next : old));
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-              );
-            })}
-            <button type="button" className="preset-pill" onClick={resetClipPlanes}>절단 범위 초기화</button>
-          </div>
-        )}
-        {showVolumeTools && (
-          <label className="clip-opacity">
-            3D 불투명도 {opacityPercent}%
-            <input
-              type="range"
-              aria-label="3D 불투명도"
-              min={0}
-              max={100}
-              value={opacityPercent}
-              onChange={(e) => setOpacityPercent(e.currentTarget.valueAsNumber)}
-            />
-          </label>
-        )}
-        {showVolumeTools && <button
-          type="button"
-          className={scissorsActive ? "preset-pill active" : "preset-pill"}
-          aria-pressed={scissorsActive}
-          onClick={() => {
-            setPan3D(false);
-            setScissorsActive((v) => !v);
-          }}
-        >
-          3D 가위 {scissorsActive ? "ON" : "OFF"}
-        </button>}
-        {showVolumeTools && scissorsActive && (
-          <button
-            type="button"
-            className="preset-pill active"
-            onClick={() => setScissorsCutInside((v) => !v)}
-          >
-            {scissorsCutInside ? "내부 자르기" : "외부 자르기"}
-          </button>
-        )}
-        {showVolumeTools && scissorsCutCount > 0 && (
-          <button
-            type="button"
-            className="preset-pill"
-            onClick={() => reset3DScissors()}
-          >
-            가위 복원
-          </button>
-        )}
-          </div>
-        </details>}
-        {showVtkTools && <select
-          aria-label="Thick-Slab MPR 투영 방식"
-          className="preset-pill"
-          value={slabMode}
-          onChange={(e) => setSlabMode(e.target.value as SlabMode)}
-        >
-          <option value="single">Axial Slab: 단일</option>
-          <option value="mip">Axial Slab: MIP</option>
-          <option value="minip">Axial Slab: MinIP</option>
-          <option value="aip">Axial Slab: AIP</option>
-        </select>}
-        {showVtkTools && slabMode !== "single" && (
-          <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            두께 {slabThickness}
-            <input
-              aria-label="Thick-Slab 두께"
-              type="range"
-              min={3}
-              max={15}
-              step={2}
-              value={slabThickness}
-              onChange={(e) => setSlabThickness(Number(e.target.value))}
-              style={{ width: 54 }}
-            />
-          </label>
-        )}
-        {showVtkTools && <label
-          className="preset-pill"
-          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-          title="선택한 뷰어 개별 밝기 조절 (더블클릭 시 100% 초기화)"
-          onDoubleClick={() =>
-            setPaneBrightness((prev) => {
-              const next: [number, number, number, number] = [...prev];
-              next[activePane] = 100;
-              return next;
-            })
-          }
-        >
-          {(["Sagittal", "Coronal", "Axial", "3D"] as const)[activePane]} 밝기 {paneBrightness[activePane]}%
-          <input
-            aria-label="선택한 MPR/3D 뷰어 밝기"
-            type="range"
-            min={50}
-            max={200}
-            step={5}
-            value={paneBrightness[activePane]}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              setPaneBrightness((prev) => {
-                const next: [number, number, number, number] = [...prev];
-                next[activePane] = val;
-                return next;
-              });
-            }}
-            style={{ width: 64 }}
-          />
-        </label>}
-        {showVtkTools && <label className="preset-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          사선 {crosshairAngle}°
-          <input
-            aria-label="Oblique 교차선 회전 각도"
-            type="range"
-            min={-45}
-            max={45}
-            step={5}
-            value={crosshairAngle}
-            onChange={(e) => setCrosshairAngle(Number(e.target.value))}
-            style={{ width: 54 }}
-          />
-        </label>}
-        {showVtkTools && <select
-          aria-label="3D 렌더링 프리셋"
-          className="preset-pill"
-          value={renderMode === "points" ? "points" : volumePreset}
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val === "points") {
-              setRenderMode("points");
-              if (!bundle?.vtk_surface_points) {
-                const [lo, hi] = bundle?.vtk_image_data.data_range ?? [0, 800];
-                const smartDefault = Math.round((lo + hi) / 2);
-                const defaultTh =
-                  threshold && Number.isFinite(Number(threshold))
-                    ? Number(threshold)
-                    : smartDefault;
-                setThreshold(String(defaultTh));
-                setRequestThreshold(defaultTh);
-              }
-            } else {
-              selectVolumePreset(val as VolumePreset);
-            }
-          }}
-        >
-          <option value="ct_bone">3D: CT-Bone</option>
-          <option value="ct_soft">3D: CT-Soft</option>
-          <option value="default">3D: Full Range</option>
-          <option value="points">3D: Surface</option>
-        </select>}
-        <button
-          type="button"
-          onClick={() => {
-            if (fallback && !bundle) {
-              setRetry((n) => n + 1);
-            } else {
-              setFailed("");
-              setFallback((n) => !n);
-            }
-          }}
-        >
-          {fallback ? "WebGL 2 다시 시도" : "서버 2D"}
-        </button>
-        {showVtkTools && renderMode === "points" && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const n = Number(threshold);
-            if (threshold && Number.isFinite(n)) setRequestThreshold(n);
-          }}
-        >
-          <label className="sr-only" htmlFor="threshold">
-            표면 점 임계값
-          </label>
-          <input
-            id="threshold"
-            type="number"
-            value={threshold}
-            onChange={(e) => setThreshold(e.target.value)}
-            placeholder="임계값"
-          />
-          <button>표면 점 생성</button>
-        </form>
-        )}
+        {toolbarHost ? createPortal(toolbarControls, toolbarHost) : toolbarControls}
       </div>
       {loading && preview.length ? (
         <div className="mpr-grid mpr-preview" aria-label="MPR 미리보기">
@@ -1669,7 +1809,7 @@ export function VolumeView({
               } : undefined}
               onDoubleClick={(e) => {
                 if (pickPoint && i < 3) return;
-                if ((e.target as HTMLElement)?.closest("button,input,select"))
+                if ((e.target as HTMLElement)?.closest("button,input,select,.orientation-cube"))
                   return;
                 setSoloPane((cur) => (cur === i ? null : i));
               }}
@@ -1687,7 +1827,7 @@ export function VolumeView({
               onPointerDownCapture={(e) => {
                 selectPane(i as 0 | 1 | 2 | 3);
                 if (i !== 3 || e.button !== 0 ||
-                    (e.target as HTMLElement).closest("button,input,select")) return;
+                    (e.target as HTMLElement).closest("button,input,select,.orientation-cube")) return;
                 if (isZoom3D && !scissorsActive) {
                   zoom3DStart.current = { pointer: e.pointerId, lastY: e.clientY };
                   e.preventDefault();
@@ -1764,11 +1904,13 @@ export function VolumeView({
                 }
               }}
               onPointerDown={(e) => {
-                if ((e.button !== 0 && e.button !== 2) || (e.target as HTMLElement)?.closest("button,input,select")) return;
+                if ((e.button !== 0 && e.button !== 2) || (e.target as HTMLElement)?.closest("button,input,select,.orientation-cube")) return;
                 const isRightDrag = e.button === 2;
                 if (i === 3) {
                   e.currentTarget.focus({ preventScroll: true });
-                  if (isRightDrag || activeTool === "window") {
+                  // The 3D pane follows its own tool (rotate/zoom/pan); the sections' W/L tool must not turn a
+                  // left drag here into a brightness change. Right drag still adjusts 3D brightness.
+                  if (isRightDrag) {
                     mprDragRef.current = {
                       pane: 3,
                       startX: e.clientX,
@@ -1999,90 +2141,19 @@ export function VolumeView({
               {i === 3 && (
                 <>
                   <span id={keyboardHelpId} className="sr-only">
-                    방향키로 회전, 더하기와 빼기로 확대 및 축소, Home으로 전체 맞춤
+                    방향키로 회전, 더하기와 빼기로 확대 및 축소, Home으로 전체 맞춤. 오른쪽 위 방향 큐브의 면을 누르면 해당 방향에서 봅니다.
                   </span>
                   <div className="mpr-3d-controls" role="group" aria-label="3D 시점 조작">
-                    <button
-                      type="button"
-                      aria-label="3D 이동 도구"
-                      aria-pressed={isPan3D}
-                      title={isPan3D ? "드래그로 이동 중. 다시 누르면 회전" : "이동으로 전환 (Shift+드래그로도 이동)"}
-                      onClick={() => {
-                        setScissorsActive(false);
-                        const nextPan = !isPan3D;
-                        setPan3D(nextPan);
-                        onTool3DChange?.(nextPan ? "pan" : "rotate");
-                      }}
-                    >
-                      <Hand size={14} aria-hidden="true" />
-                    </button>
-                    <select
-                      aria-label="3D 해부학 방향"
-                      value=""
-                      onChange={(e) => {
-                        const direction = CAMERA_DIRECTIONS[Number(e.currentTarget.value)];
-                        const view = views.current[3];
-                        if (!view || !direction) return;
-                        const camera = view.renderer.getActiveCamera();
-                        const center = camera.getFocalPoint() as Vec3;
-                        const distance = camera.getDistance();
-                        camera.setPosition(...AXES.map((axis) => center[axis] + direction.from[axis] * distance));
-                        camera.setViewUp(...direction.up);
-                        view.renderer.resetCameraClippingRange();
-                        view.rw.getRenderWindow().render();
-                      }}
-                    >
-                      <option value="" disabled>해부학 방향</option>
-                      {CAMERA_DIRECTIONS.map(({ label }, index) => (
-                        <option value={index} key={label}>{label}</option>
-                      ))}
-                    </select>
-                    {bundle && verifiedVolumeGeometry(bundle.vtk_image_data) && <button
-                      type="button"
-                      onClick={focusCurrentPoint}
-                      aria-pressed={!!orbitPoint}
-                      title={orbitPoint
-                        ? `3D 회전 중심 LPS: ${orbitPoint.map((value) => value.toFixed(1)).join(", ")} mm`
-                        : "현재 MPR 관심점을 회전 중심으로 이동"}
-                    >
-                      관심점 중심
-                    </button>}
-                    <button type="button" onClick={fit3D} title="전체 맞춤 (Home)">전체 맞춤</button>
-                    {CAMERA_STEPS.map(([, label, Icon, action, value]) => (
-                      <button
-                        key={label}
-                        type="button"
-                        aria-label={label}
-                        title={label}
-                        onClick={() => step3D(action, value)}
-                      >
-                        <Icon size={14} aria-hidden="true" />
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      aria-label="3D 시점 초기화"
-                      title="3D 시점 초기화"
-                      onClick={() => {
-                        setOrbitPoint(null);
-                        views.current[3]?.resetView?.();
-                      }}
-                    >
-                      <Scan size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="3D 화면만 보기"
-                      aria-pressed={soloPane === 3}
-                      title={soloPane === 3 ? "4분할 보기로 복귀" : "3D 화면만 보기"}
-                      onClick={() => {
-                        selectPane(3);
-                        setSoloPane((pane) => (pane === 3 ? null : 3));
-                      }}
-                    >
-                      {soloPane === 3 ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
-                    </button>
+                    <button type="button" onClick={fit3D} title="볼륨 전체가 보이게 맞춤 (R / Home)">전체 맞춤</button>
                   </div>
+                  {!fallback && (
+                    <OrientationCube
+                      camera={views.current[3]?.renderer?.getActiveCamera?.() ?? null}
+                      approximate={!bundle || !verifiedVolumeGeometry(bundle.vtk_image_data)}
+                      onView={orient3D}
+                      onRoll={roll3D}
+                    />
+                  )}
                   {renderMode === "points" &&
                     bundle?.vtk_surface_points &&
                     bundle.vtk_surface_points.count === 0 && (
@@ -2250,7 +2321,7 @@ export function VolumeView({
                   setContextMenu(null);
                 }}
               >
-                3D 절단 {showCrop ? "OFF" : "ON"}
+                절단 범위 {showCrop ? "OFF" : "ON"}
               </button>}
               {onBackTo2D && (
                 <button

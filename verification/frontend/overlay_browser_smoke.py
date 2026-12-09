@@ -87,15 +87,23 @@ def main():
         assert box is not None, "The image overlay is not visible"
         x = box["x"] + box["width"] / 2
         y = box["y"] + box["height"] / 2
+        with page.expect_response(re.compile(r"/api/v1/overlays/save$")):
+            page.mouse.move(x - 30, y + 40)
+            page.mouse.down()
+            page.mouse.move(x + 30, y + 40, steps=4)
+            page.mouse.up()
+        expect(overlay.locator("path[stroke]")).to_have_count(1)
         page.keyboard.press("Shift+H")
         expect(page.locator(".image-area")).to_have_attribute("data-tool", "select")
         page.mouse.move(x - 20, y)
         page.mouse.down()
         page.mouse.move(x + 20, y, steps=4)
         page.mouse.up()
-        page.get_by_role("button", name="주석을 표시하고 그리기", exact=True).click()
+        page.get_by_role("button", name="그리기 (기존 주석은 숨김 유지)", exact=True).click()
         page.get_by_role("menuitem", name="펜 그리기 (F)").click()
         expect(page.locator(".image-area")).to_have_attribute("data-tool", "pen")
+        # Picking a drawing tool keeps the existing pen hidden.
+        expect(overlay.locator("path[stroke]")).to_have_count(0)
         with page.expect_response(re.compile(r"/api/v1/overlays/save$")) as saving:
             page.mouse.move(x - 30, y)
             page.mouse.down()
@@ -106,8 +114,9 @@ def main():
         assert result.ok, f"Overlay save returned HTTP {result.status}"
         saved = result.json()
         assert saved["status"] == "saved"
-        assert len(saved["drawings"]) == 1 and saved["drawings"][0]["kind"] == "pen"
-        color = saved["drawings"][0]["color"]
+        assert len(saved["drawings"]) == 2 and {d["kind"] for d in saved["drawings"]} == {"pen"}
+        color = saved["drawings"][-1]["color"]
+        expect(overlay.locator("path[stroke]")).to_have_count(1)     # only the new pen is shown
         pen = overlay.locator(f'path[stroke="{color}"]')
         expect(pen).to_be_visible()
         first.close()
@@ -121,10 +130,10 @@ def main():
         loaded = result.json()
         assert loaded["overlay_key"] == saved["overlay_key"]
         assert loaded["drawings"] == saved["drawings"]
-        expect(overlay.locator(f'path[stroke="{color}"]')).to_be_visible()
+        expect(overlay.locator(f'path[stroke="{color}"]').first).to_be_visible()
         second.close()
         browser.close()
-    print("Browser smoke passed: hidden annotations blocked drawing, explicit tool restored visibility, and one overlay reopened.")
+    print("Browser smoke passed: hidden annotations blocked drawing, a drawing tool kept the old marks hidden while drawing, and the overlay reopened.")
 
 
 if __name__ == "__main__":

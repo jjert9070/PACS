@@ -56,6 +56,9 @@ export function drawSnapshotLabel(
   ctx.restore();
 }
 
+/** How long to wait for a WebGL renderer to hand over its frame before drawing its canvas directly. */
+export const WEBGL_CAPTURE_TIMEOUT_MS = 3000;
+
 export async function captureElementSnapshot(
   container: HTMLElement | null,
 ): Promise<Blob | null> {
@@ -98,7 +101,11 @@ export async function captureElementSnapshot(
     await Promise.all(
       webglCaptures.map(async ({ canvas, promise }) => {
         try {
-          const dataUrl = await promise;
+          // A renderer that never presents a new frame would otherwise hold the snapshot forever.
+          const dataUrl = await Promise.race([
+            promise,
+            new Promise<string>((resolve) => setTimeout(() => resolve(""), WEBGL_CAPTURE_TIMEOUT_MS)),
+          ]);
           if (dataUrl) {
             const img = await loadImage(dataUrl);
             capturedImages.set(canvas, img);

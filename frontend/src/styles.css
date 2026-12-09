@@ -2185,8 +2185,24 @@ dialog > header button {
   color: #ffffff;
 }
 
+/* 좌측만 숨겨도 우측 패널 폭은 화면 폭별 기본값과 같게 유지한다. */
 .workstation.left-hidden {
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 291px;
+}
+@media (min-width: 1251px) and (max-width: 1500px) {
+  .workstation.left-hidden {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+@media (min-width: 901px) and (max-width: 1250px) {
+  .workstation.left-hidden {
+    grid-template-columns: minmax(0, 1fr) 265px;
+  }
+}
+@media (max-width: 900px) {
+  .workstation.left-hidden {
+    grid-template-columns: minmax(0, 1fr) 235px;
+  }
 }
 
 .workstation.left-hidden.right-hidden {
@@ -3203,6 +3219,99 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.65;
 }
 
+/* 3D 방향 큐브와 회전 링 */
+.orientation-cube {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 17;
+  width: 112px;
+  height: 112px;
+  user-select: none;
+}
+.orientation-cube svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.orientation-ring {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.45);
+  stroke-width: 9;
+  cursor: grab;
+  pointer-events: stroke;
+}
+.orientation-ring:hover,
+.orientation-ring:focus-visible {
+  stroke: rgba(56, 189, 248, 0.75);
+  outline: none;
+}
+.orientation-ring:active {
+  cursor: grabbing;
+}
+.cube-cell {
+  stroke: #0b1220;
+  stroke-width: 0.8;
+  cursor: pointer;
+}
+.cube-face {
+  fill: rgba(30, 58, 95, 0.92);
+}
+.cube-edge {
+  fill: rgba(51, 65, 85, 0.92);
+}
+.cube-corner {
+  fill: rgba(71, 85, 105, 0.95);
+}
+.cube-cell:hover,
+.cube-cell:focus-visible {
+  fill: #0284c7;
+  outline: none;
+}
+.orientation-label {
+  fill: #f8fafc;
+  font-weight: 700;
+  pointer-events: none;
+}
+.orientation-cube.approximate .orientation-label {
+  fill: #fbbf24;
+}
+
+/* MPR/3D 상단 리본: 선택한 뷰에서 쓰는 도구만 표시 */
+.volume-ribbon-slot {
+  display: contents;
+}
+.volume-ribbon-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.volume-ribbon-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.volume-ribbon-tools input[type="range"] {
+  width: 70px;
+}
+.volume-ribbon-tools .segmented {
+  display: inline-flex;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.volume-ribbon-tools .segmented button {
+  border: 0;
+  border-radius: 0;
+}
+.volume-ribbon-tools .segmented button[aria-pressed="true"] {
+  background: #0369a1;
+  color: #ffffff;
+}
+
 /* Unified typography across top menu bar, flyout menus, and right-panel tabs */
 .menu-bar button,
 .flyout-panel button,
@@ -3392,19 +3501,26 @@ button.selected .tool-kbd {
   min-height: 28px;
   padding: 0 6px;
 }
+/* MPR/3D 커서는 2D 뷰어(.image-area)와 같은 모양을 쓴다. */
 .mpr-cell[data-tool="pan"],
-.mpr-cell[data-tool="rotate"] {
+.mpr-cell[data-tool="pan"] canvas {
   cursor: grab;
 }
 .mpr-cell[data-tool="pan"]:active,
-.mpr-cell[data-tool="rotate"]:active {
+.mpr-cell[data-tool="pan"]:active canvas {
   cursor: grabbing;
 }
-.mpr-cell[data-tool="zoom"] {
-  cursor: ns-resize;
+.mpr-cell[data-tool="rotate"],
+.mpr-cell[data-tool="rotate"] canvas {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2'%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E") 11 11, grab;
 }
-.mpr-cell[data-tool="window"] {
-  cursor: move;
+.mpr-cell[data-tool="zoom"],
+.mpr-cell[data-tool="zoom"] canvas {
+  cursor: zoom-in;
+}
+.mpr-cell[data-tool="window"],
+.mpr-cell[data-tool="window"] canvas {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 4a8 8 0 0 1 0 16z' fill='%2338bdf8'/%3E%3C/svg%3E") 11 11, ew-resize;
 }
 .mpr-cell[data-tool="pick"],
 .mpr-cell[data-tool="scissors"] {

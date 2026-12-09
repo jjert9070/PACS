@@ -121,6 +121,39 @@ export function volumeAxisSpacing(data: VtkImagePayload, axis: number) {
 
 export type VolumePreset = "default" | "ct_bone" | "ct_soft";
 
+/**
+ * Default MPR window when the 2D viewer has no W/L of its own. The full data range is useless for dental
+ * CBCT: a few metal or padding voxels (e.g. -2000..30516 with 99.9% below 4120) push every tissue value
+ * to the black end. Use the 0.5 percentile as the floor and the 99.5 percentile of the voxels above it as the
+ * ceiling, from a strided sample.
+ */
+export function robustWindow(
+  values: ArrayLike<number>,
+  range: [number, number],
+): { center: number; width: number } {
+  const full = { center: (range[0] + range[1]) / 2, width: Math.max(1, range[1] - range[0]) };
+  const n = values.length;
+  if (!n) return full;
+  const step = Math.max(1, Math.floor(n / 262144));
+  const sample = new Float64Array(Math.ceil(n / step));
+  let count = 0;
+  for (let i = 0; i < n; i += step) {
+    const v = values[i];
+    if (Number.isFinite(v)) sample[count++] = v;
+  }
+  if (!count) return full;
+  const sorted = sample.subarray(0, count).sort();
+  const lo = sorted[Math.floor((count - 1) * 0.005)];
+  // Air and the area outside the scan cylinder can fill most of the volume, so take the upper bound
+  // from the voxels above the background only.
+  let first = 0;
+  while (first < count && sorted[first] <= lo) first++;
+  if (first >= count) return full;
+  const hi = sorted[first + Math.ceil((count - 1 - first) * 0.995)];
+  if (!(hi - lo >= 1)) return full;
+  return { center: (lo + hi) / 2, width: hi - lo };
+}
+
 export function volumePresetTransfer(
   preset: VolumePreset,
   range: [number, number],
