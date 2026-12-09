@@ -142,10 +142,17 @@ def saved_picture(page):
     rows, cols = np.nonzero(expert_colour(part(pane)))
     assert len(rows) > 100, "The expert box is missing from the PNG"
     red, _, blue = np.array(part(label).convert("RGB"), int).transpose(2, 0, 1)
-    return (cols.mean() / scale, rows.mean() / scale), int(((blue > 180) & (blue - red > 60)).sum())
+    # Label text is sky blue (#7dd3fc), or pale blue (#e0f2fe) while its pane is selected.
+    return (cols.mean() / scale, rows.mean() / scale), int(((blue > 180) & (blue - red >= 25)).sum())
 
 
 def screen_centre(page):
+    # The snapshot notice sits in the page flow and shrinks the viewer while shown; measure the
+    # settled layout that the PNG was taken from.
+    close = page.get_by_role("button", name="안내 닫기")
+    if close.count():
+        close.first.click()
+        page.wait_for_timeout(800)
     pane = Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot()))
     rows, cols = np.nonzero(expert_colour(pane))
     return cols.mean(), rows.mean()
