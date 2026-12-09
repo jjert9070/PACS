@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 import json
+import logging
 import time
 from typing import Literal, overload
 from urllib.error import HTTPError, URLError
@@ -7,10 +8,35 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 
+_logger = logging.getLogger("uvicorn.error")
+
+
 class FirebaseRequestError(Exception):
-    def __init__(self, status: int | None = None):
+    """status is the upstream HTTP code; reason is Google's error status or "network"."""
+
+    def __init__(self, status: int | None = None, reason: str | None = None):
         super().__init__("Firebase 요청을 완료하지 못했습니다.")
         self.status = status
+        self.reason = reason
+
+
+def _google_error_status(error: HTTPError) -> str | None:
+    try:
+        body = json.loads(error.read(4096) or b"{}")
+    except (OSError, ValueError):
+        return None
+    detail = body.get("error") if isinstance(body, dict) else None
+    if isinstance(detail, list) and detail:
+        detail = detail[0]
+    if not isinstance(detail, dict):
+        return None
+    status = detail.get("status") or detail.get("message")
+    return status[:64] if isinstance(status, str) else None
+
+
+def _endpoint(request: Request) -> str:
+    # Query strings may carry the API key, so only host and path are logged.
+    return f"{request.host}{request.selector.split('?', 1)[0]}"
 
 
 @dataclass(frozen=True)
@@ -43,9 +69,20 @@ def request_json(request: Request, *, array_response: bool = False) -> dict | li
         with urlopen(request, timeout=10) as response:
             data = json.load(response)
     except HTTPError as error:
+        reason = _google_error_status(error)
         error.close()
-        raise FirebaseRequestError(error.code) from None
-    except (URLError, OSError, ValueError):
+        _logger.warning(
+            "Firebase %s %s failed: HTTP %s %s",
+            request.get_method(), _endpoint(request), error.code, reason or "-",
+        )
+        raise FirebaseRequestError(error.code, reason) from None
+    except (URLError, OSError) as error:
+        _logger.warning(
+            "Firebase %s %s failed: %s",
+            request.get_method(), _endpoint(request), type(error).__name__,
+        )
+        raise FirebaseRequestError(reason="network") from None
+    except ValueError:
         raise FirebaseRequestError() from None
 
     if not isinstance(data, list if array_response else dict):

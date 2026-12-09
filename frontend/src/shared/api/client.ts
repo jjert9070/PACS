@@ -19,6 +19,12 @@ export const ERROR_TEXT: Record<number, string> = {
   503: "서비스 또는 Orthanc 연결을 사용할 수 없습니다.",
   504: "응답 대기 시간을 초과했습니다. 저장 요청은 보존했으니 같은 요청으로 다시 시도하세요.",
 };
+export const CODE_TEXT: Record<string, string> = {
+  firestore_quota_exceeded:
+    "저장소(Firestore) 사용 한도를 초과했습니다. 잠시 후 다시 시도하세요.",
+  firestore_unavailable:
+    "저장소(Firestore)에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
+};
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -26,7 +32,8 @@ export class ApiError extends Error {
     public retryAfter: string | null = null,
   ) {
     super(
-      ERROR_TEXT[status] ||
+      CODE_TEXT[payload?.code] ||
+        ERROR_TEXT[status] ||
         "요청에 실패했습니다. 연결 상태를 확인하고 다시 시도하세요.",
     );
     this.name = "ApiError";
