@@ -113,6 +113,7 @@ import {
   resolveShortcutKey,
   resolveVolumeShortcut,
   SHORTCUT_2D_TOOLS,
+  sliceShortcutTarget,
   VOLUME_PANE_LABELS,
 } from "./shortcuts";
 import type {
@@ -363,7 +364,9 @@ export default function WorkstationPage() {
     return () => request.abort();
   }, [api, nativePath, nativeKey, nativeStack?.seriesKey]);
   const rawSourceCacheRef = useRef<Map<string, DicomSource>>(new Map());
-  const rawSourceInFlightRef = useRef<Map<string, Promise<DicomSource>>>(new Map());
+  const rawSourceInFlightRef = useRef(
+    new Map<string, { promise: Promise<DicomSource>; signal?: AbortSignal }>(),
+  );
   const rawSourceKey = (
     selected: Study,
     s: Series,
@@ -394,8 +397,10 @@ export default function WorkstationPage() {
       rawSourceCacheRef.current.set(key, cached);
       return Promise.resolve(cached);
     }
-    const pending = rawSourceInFlightRef.current.get(key);
-    if (pending) return pending;
+    const inFlight = rawSourceInFlightRef.current;
+    const pending = inFlight.get(key);
+    // Opening a slice clears the pane and aborts its background prefetches.
+    if (pending && (signal || !pending.signal)) return pending.promise;
     const promise = rawDicomDownloadWindow
       .enqueue(
         () =>
@@ -421,13 +426,13 @@ export default function WorkstationPage() {
         ),
       )
       .then((source) => {
-        rememberRawSource(key, source);
+        if (inFlight.get(key)?.promise === promise) rememberRawSource(key, source);
         return source;
       })
       .finally(() => {
-        rawSourceInFlightRef.current.delete(key);
+        if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
       });
-    rawSourceInFlightRef.current.set(key, promise);
+    inFlight.set(key, { promise, signal });
     return promise;
   };
   const currentNativeSlice = indexedStack?.findIndex((item) => item.sop_uid === pane?.source.instance.sop_uid) ?? -1;
@@ -469,8 +474,9 @@ export default function WorkstationPage() {
     checkingImport,
     partialImport,
   ]);
-  function stepNativeStack(direction: number) {
-    const item = indexedStack?.[currentNativeSlice + direction];
+  function openNativeSlice(index: number) {
+    if (currentNativeSlice < 0 || index === currentNativeSlice) return;
+    const item = indexedStack?.[index];
     if (!item || !pane) return;
     const { study, series } = pane.source;
     protect("다음 슬라이스로 이동할까요?", () =>
@@ -1628,6 +1634,20 @@ export default function WorkstationPage() {
         }
         return;
       }
+      if (pane) {
+        const multiFrame = pane.source.frameCount > 1;
+        const nextSlice = sliceShortcutTarget(
+          event,
+          multiFrame ? pane.frame : currentNativeSlice,
+          multiFrame ? pane.source.frameCount : (indexedStack?.length ?? 0),
+        );
+        if (nextSlice !== null) {
+          event.preventDefault();
+          if (multiFrame) frameChange(active, nextSlice);
+          else openNativeSlice(nextSlice);
+          return;
+        }
+      }
       if (SHORTCUT_2D_TOOLS[k]) selectTool(SHORTCUT_2D_TOOLS[k]);
       else if (k === "s" && pane) void takeSnapshot();
       else if (k === "0") reset();
@@ -1637,31 +1657,14 @@ export default function WorkstationPage() {
       else if (k === " ") {
         event.preventDefault();
         if (pane && pane.source.frameCount > 1) setCine((n) => !n);
-      } else if (
-        pane &&
-        pane.source.frameCount > 1 &&
-        (event.key === "PageDown" || event.code === "BracketRight")
-      ) {
-        event.preventDefault();
-        frameChange(active, pane.frame + 1);
-      } else if (
-        pane &&
-        pane.source.frameCount > 1 &&
-        (event.key === "PageUp" || event.code === "BracketLeft")
-      ) {
-        event.preventDefault();
-        frameChange(active, pane.frame - 1);
-      } else if (pane && pane.source.frameCount > 1 && event.key === "Home") {
-        event.preventDefault();
-        frameChange(active, 0);
-      } else if (pane && pane.source.frameCount > 1 && event.key === "End") {
-        event.preventDefault();
-        frameChange(active, pane.source.frameCount - 1);
       } else if (["1", "2", "3", "4"].includes(k)) preset(Number(k) - 1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [frame, pane, active, mode, volumeMode, volumePane, tool, annotationsLocked, annotationsHidden]);
+  }, [
+    frame, pane, active, indexedStack, currentNativeSlice, linked, paneSync,
+    mode, volumeMode, volumePane, tool, annotationsLocked, annotationsHidden,
+  ]);
   useEffect(() => {
     if (!session || busy || !isAutoDismissNotice(notice)) return;
     const timer = window.setTimeout(() => setNotice(""), 4500);
@@ -3360,7 +3363,9 @@ export default function WorkstationPage() {
                           stackFocus.sopUid === panes[index]?.source.instance.sop_uid &&
                           stackFocus.frame === panes[index]?.frame ? stackFocus.pixel : undefined}
                         onCenterRestored={() => setStackFocus(null)}
-                        onStackStep={index === active && currentNativeSlice >= 0 ? stepNativeStack : undefined}
+                        onStackStep={index === active && currentNativeSlice >= 0
+                          ? (direction) => openNativeSlice(currentNativeSlice + direction)
+                          : undefined}
                         onGeometry={(geometry, profile) => {
                           if (index === active && !annotationsHidden) void measure(geometry, profile);
                         }}

@@ -71,6 +71,19 @@ export function resolveShortcutKey(event: Pick<KeyboardEvent, "code" | "key">): 
   return SHORTCUT_CODE_MAP[event.code] ?? event.key.toLowerCase();
 }
 
+export function sliceShortcutTarget(
+  event: Pick<KeyboardEvent, "code" | "key">,
+  current: number,
+  count: number,
+): number | null {
+  if (current < 0 || count < 2) return null;
+  if (event.key === "PageDown" || event.code === "BracketRight") return current + 1;
+  if (event.key === "PageUp" || event.code === "BracketLeft") return current - 1;
+  if (event.key === "Home") return 0;
+  if (event.key === "End") return count - 1;
+  return null;
+}
+
 export function isHelpShortcut(
   event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key" | "code">,
 ): boolean {
