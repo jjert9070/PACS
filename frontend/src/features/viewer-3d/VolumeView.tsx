@@ -91,6 +91,7 @@ function centerMprCamera(camera: any, plane: number, point: Vec3) {
 export function VolumeView({
   source,
   api,
+  indexedOriginals,
   frames,
   activeTool = "window",
   windowLevel,
@@ -115,6 +116,7 @@ export function VolumeView({
 }: {
   source: DicomSource;
   api: ApiClient;
+  indexedOriginals?: Instance[] | null;
   frames?: Record<number, FrameDraft>;
   activeTool?: Tool;
   windowLevel?: { center: number | null; width: number | null };
@@ -330,55 +332,44 @@ export function VolumeView({
     setBundle(null);
     setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
-    const inFlight = getInFlightVolume(api, volumeCacheKey);
-    if (inFlight) {
-      void inFlight
-        .then((hit) => {
-          if (cancelled) return;
-          if (hit) {
-            applyLoadedVolume(hit);
-            return;
-          }
-          // Background prefetch returned null (aborted or failed): trigger normal load by bumping threshold state?
-          // Fall through cleanly by running a direct fetch below.
-          setFailed("백그라운드 3D 준비가 중단되었습니다. 다시 시도해 주세요.");
-          setFallback(true);
-          setLoading(false);
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setFallback(true);
-            setLoading(false);
-          }
-        });
-      return () => {
-        cancelled = true;
-        controller.abort();
-      };
-    }
     (async () => {
+      const inFlight = getInFlightVolume(api, volumeCacheKey);
+      if (inFlight) {
+        const hit = await inFlight;
+        if (cancelled) return null;
+        if (hit) {
+          applyLoadedVolume(hit);
+          return null;
+        }
+      }
+
       let listed = 0;
-      const originals = await collectPages<Instance>(async (token) => {
-        const page = await api.get<{
-          instances: Instance[];
-          next_page_token?: string;
-        }>(
-          path + "/instances" + query({ page_token: token }),
-          true,
-          controller.signal,
-        );
-        listed += page.instances.length;
-        if (!cancelled) setLoadInfo({ listed, total: 0, loaded: 0 });
-        return { items: page.instances, next: page.next_page_token || "" };
+      const listOriginals = indexedOriginals
+        ? Promise.resolve(indexedOriginals)
+        : collectPages<Instance>(async (token) => {
+            const page = await api.get<{
+              instances: Instance[];
+              next_page_token?: string;
+            }>(
+              path + "/instances" + query({ page_token: token }),
+              true,
+              controller.signal,
+            );
+            listed += page.instances.length;
+            if (!cancelled) setLoadInfo({ listed, total: 0, loaded: 0 });
+            return { items: page.instances, next: page.next_page_token || "" };
+          });
+      const reportedOriginals = listOriginals.then((originals) => {
+        if (!controller.signal.aborted) {
+          setLoadInfo({
+            listed: originals.length,
+            total: originals.reduce((sum, row) => sum + row.frame_count, 0),
+            loaded: 0,
+          });
+        }
+        return originals;
       });
-      if (cancelled) return null;
-      originalsRef.current = originals;
-      setLoadInfo({
-        listed,
-        total: originals.reduce((sum, row) => sum + row.frame_count, 0),
-        loaded: 0,
-      });
-      const response = await api.response(
+      const loadVolume = api.response(
         path + "/vtk-bundle",
         {
           method: "POST",
@@ -395,40 +386,31 @@ export function VolumeView({
         },
         true,
         420_000,
-      );
-      return readVolumeResponse(response, source.series.series_id,
+      ).then((response) => readVolumeResponse(response, source.series.series_id,
         (parts) => { if (!cancelled) setPreview(parts); },
         (percent) => { if (!cancelled) setTransferPercent(percent); },
-      );
+      ));
+      const [originals, result] = await Promise.all([reportedOriginals, loadVolume]);
+      return { originals, ...result };
     })()
       .then((result) => {
         if (!cancelled && result) {
-          const { bundle: volume, scalars: decoded } = result;
+          const { bundle: volume, scalars: decoded, originals } = result;
           const scalarArray = decoded instanceof Float32Array
             ? decoded
             : Float32Array.from(decoded);
-          originalScalarsRef.current = scalarArray;
-          setCachedVolume(api, {
+          const hit = {
             key: volumeCacheKey,
             bundle: volume,
             scalars: scalarArray,
-            originals: originalsRef.current,
-          });
-          setBundle(volume);
-          setLoadInfo((info) => ({
-            ...info,
-            total: volume.slice_count,
-            loaded: volume.slice_count,
-          }));
-          const limits = volumeBounds(volume.vtk_image_data);
-          const point = (entry && volumeEntryPoint(volume, source.instance.sop_uid, entry.frame, entry.pixel))
-            || limits.map(([lo, hi]) => (lo + hi) / 2);
-          setIndices(point);
-          setFallbackIndex(Math.round((point[2] - limits[2][0]) / volumeAxisSpacing(volume.vtk_image_data, 2)));
-          setFallback(!document.createElement("canvas").getContext("webgl2"));
+            originals,
+          };
+          setCachedVolume(api, hit);
+          applyLoadedVolume(hit);
         }
       })
       .catch((error) => {
+        controller.abort();
         if (!cancelled) {
           setFailed(volumeErrorMessage(error));
           setFallback(true);

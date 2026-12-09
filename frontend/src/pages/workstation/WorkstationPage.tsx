@@ -459,7 +459,7 @@ export default function WorkstationPage() {
       pane.source.frameCount > 1 || (indexedStack?.length ?? 0) > 2;
     if (!isMultiSlice) return;
     const timer = window.setTimeout(() => {
-      prefetchVolumeBundle(api, pane.source);
+      prefetchVolumeBundle(api, pane.source, indexedStack);
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [
@@ -3272,6 +3272,7 @@ export default function WorkstationPage() {
                     source={pane.source}
                     frames={annotationsHidden ? undefined : pane.frames}
                     api={api}
+                    indexedOriginals={indexedStack?.length ? indexedStack : null}
                     activeTool={mprTool}
                     selectedPane={volumePane}
                     onSelectPane={setVolumePane}
