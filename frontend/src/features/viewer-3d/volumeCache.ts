@@ -69,6 +69,7 @@ export function getInFlightVolume(
 export function prefetchVolumeBundle(
   api: ApiClient,
   source: DicomSource,
+  indexedOriginals?: Instance[] | null,
 ): () => void {
   const key = getVolumeCacheKey(source, undefined);
   if (getCachedVolume(api, key)) return () => {};
@@ -91,7 +92,7 @@ export function prefetchVolumeBundle(
 
   const promise: Promise<CachedVolumeEntry | null> = (async () => {
     try {
-      const originals = await collectPages<Instance>(async (token) => {
+      const originals = indexedOriginals ?? await collectPages<Instance>(async (token) => {
         const page = await api.get<{
           instances: Instance[];
           next_page_token?: string;

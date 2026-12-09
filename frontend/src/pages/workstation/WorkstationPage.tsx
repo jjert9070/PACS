@@ -329,8 +329,12 @@ export default function WorkstationPage() {
   const selectedSeries = series.find((item) => item.series.series_id === activeSource?.series.series_id);
   const importPath = activeSource ? seriesPath(activeSource.study.study_id, activeSource.series.series_id)
     + "/import-manifest" + query({ issuer: activeSource.study.issuer, patient_id: activeSource.study.patient_id }) : "";
-  const [importProgress, setImportProgress] = useState<{ path: string; saved: number; total: number } | null>(null);
+  const [importProgress, setImportProgress] = useState<
+    { path: string; saved: number; total: number } | { path: string; error: string } | null
+  >(null);
+  const [importCheckAttempt, setImportCheckAttempt] = useState(0);
   useEffect(() => {
+    setImportProgress(null);
     if (!importPath) return;
     const request = new AbortController();
     api.get<{ total: number; received: string[] } | null>(importPath, true, request.signal)
@@ -338,12 +342,19 @@ export default function WorkstationPage() {
         if (!request.signal.aborted) setImportProgress({ path: importPath, saved: progress?.received?.length ?? 0,
           total: progress?.total ?? 0 });
       })
-      .catch(() => { if (!request.signal.aborted) setImportProgress({ path: importPath, saved: 0, total: 0 }); });
+      .catch((error: unknown) => {
+        if (!request.signal.aborted) setImportProgress({
+          path: importPath,
+          error: error instanceof ApiError ? error.message : "연결 상태를 확인하세요.",
+        });
+      });
     return () => request.abort();
-  }, [api, importPath, selectedSeries]);
-  const partialImport = importProgress?.path === importPath && importProgress.saved < importProgress.total
-    ? importProgress : null;
-  const checkingImport = Boolean(importPath && importProgress?.path !== importPath);
+  }, [api, importPath, selectedSeries, importCheckAttempt]);
+  const currentImport = importProgress?.path === importPath ? importProgress : null;
+  const partialImport = currentImport && "saved" in currentImport && currentImport.saved < currentImport.total
+    ? currentImport : null;
+  const importError = currentImport && "error" in currentImport ? currentImport.error : null;
+  const importUnverified = Boolean(importPath && (!currentImport || importError));
   const isNativeSeries = activeSource?.frameCount === 1 && Boolean(
     selectedSeries && (selectedSeries.instances.length > 1 || selectedSeries.next),
   );
@@ -459,12 +470,12 @@ export default function WorkstationPage() {
   }, [indexedStack, currentNativeSlice, pane?.source.study.study_id, pane?.source.series.series_id, pane?.source.frameCount]);
   // Silently pre-warm the 3D/MPR vtk-bundle in the background while viewing a multi-frame/multi-slice study in 2D.
   useEffect(() => {
-    if (mode !== "stack" || !pane || checkingImport || partialImport) return;
+    if (mode !== "stack" || !pane || importUnverified || partialImport) return;
     const isMultiSlice =
       pane.source.frameCount > 1 || (indexedStack?.length ?? 0) > 2;
     if (!isMultiSlice) return;
     const timer = window.setTimeout(() => {
-      prefetchVolumeBundle(api, pane.source);
+      prefetchVolumeBundle(api, pane.source, indexedStack);
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [
@@ -474,7 +485,7 @@ export default function WorkstationPage() {
     pane?.source.series.series_id,
     pane?.source.frameCount,
     indexedStack?.length,
-    checkingImport,
+    importUnverified,
     partialImport,
   ]);
   function openNativeSlice(index: number) {
@@ -487,7 +498,7 @@ export default function WorkstationPage() {
     active);
   }
   function openVolume() {
-    if (!pane || mode === "volume" || checkingImport || partialImport) return;
+    if (!pane || mode === "volume" || importUnverified || partialImport) return;
     volumeEntry.current = { frame: pane.frame, pixel: centerReader.current?.() ?? null };
     volumeSlice.current = null;
     dental.clearTarget();
@@ -2668,7 +2679,7 @@ export default function WorkstationPage() {
           <span className="ribbon-sep" aria-hidden="true" />
           <button
             type="button"
-            disabled={!pane || (mode === "stack" && (checkingImport || Boolean(partialImport)))}
+            disabled={!pane || (mode === "stack" && (importUnverified || Boolean(partialImport)))}
             className={mode === "volume" ? "selected" : ""}
             onClick={() => {
               setCine(false);
@@ -2831,6 +2842,14 @@ export default function WorkstationPage() {
             </div>
           );
         })()}
+      {importError && (
+        <div role="alert" className="warning">
+          원본 등록 상태를 확인할 수 없습니다. {importError}{" "}
+          <button type="button" onClick={() => setImportCheckAttempt((attempt) => attempt + 1)}>
+            등록 상태 다시 조회
+          </button>
+        </div>
+      )}
       {partialImport && (
         <p role="status" className="warning">
           부분 등록 · 원본 {partialImport.saved}/{partialImport.total}개 저장 · 전체 등록 뒤 MPR/3D를 열 수 있습니다.
@@ -3252,6 +3271,7 @@ export default function WorkstationPage() {
                     source={pane.source}
                     frames={annotationsHidden ? undefined : pane.frames}
                     api={api}
+                    indexedOriginals={indexedStack?.length ? indexedStack : null}
                     activeTool={mprTool}
                     selectedPane={volumePane}
                     onSelectPane={setVolumePane}
