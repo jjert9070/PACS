@@ -1,6 +1,6 @@
 # PACS JCloud 하드웨어 토폴로지 및 운영 설계
 
-최종 확인일: 2026-12-08
+서버 간 WADO-RS 실측 추가: 2026-12-10
 
 본 문서는 JCloud 환경에서 웹 PACS 운영 서버와 고용량 AI 추론 및 검증 서버를 분리 구성한 하드웨어 토폴로지, 디스크 배치, 네트워크 포트 보안 정책, 유지보수 전략을 기록합니다.
 
@@ -15,6 +15,7 @@ flowchart LR
         Nginx["Nginx\n(정적 웹 및 /api 프록시)"]
         API["FastAPI 백엔드\n(인증, 2D 조회, precomputed 서빙)"]
         Orthanc["Orthanc DICOMweb\n(127.0.0.1:8042)"]
+        Pilot["임시 Orthanc\n(전송 실험용)"]
     end
 
     subgraph WORKER["고용량 처리 서버: 202446129 (16 vCPU, 32 GiB RAM)"]
@@ -30,6 +31,7 @@ flowchart LR
     API <-->|"DICOMweb"| Orthanc
 
     WorkerApp -->|"사전 예측 JSON 배포\n(PACS_DENTAL_PREDICTION_DIR)"| API
+    WorkerApp -.->|"실험 경로: TCP + TLS 1.3 + WADO-RS"| Pilot
     WorkerApp -.->|"실행 환경 및 코드"| Root20
     WorkerApp <-->|"데이터셋, 결과, 백업"| Data10
 ```
@@ -84,3 +86,30 @@ flowchart LR
   - 업로드(`Register.tsx`)는 `initial = 4`, `min = 1`, `max = 12`, 썸네일 다운로드(`SourcePicker.tsx`)는 `initial = 4`, `min = 1`, `max = 10`으로 AIMD 가변 윈도우를 운용합니다.
 - **유지보수성**:
   - 운영 웹서버와 무거운 AI 런타임(`torch`, `ultralytics`)을 물리적으로 분리하여 의존성 충돌을 막고, `202446129`가 작업 중이거나 중지되어도 웹 PACS 서비스는 중단 없이 동작합니다.
+
+### 두 서버 간 TCP, TLS 1.3 및 WADO-RS 실측
+
+고용량 서버가 내부망으로 웹서버의 임시 Orthanc에 접속해 시리즈 전체를 WADO-RS로 받았습니다. 실험 경로는 TCP와 TLS 1.3 위의 HTTP/1.x입니다. 요청마다 새 TCP와 TLS 연결을 열고 Orthanc의 DICOM 멀티파트 응답을 마지막 바이트까지 받는 시간을 쟀습니다. 원본과의 대조는 수신 뒤 별도로 수행했습니다.
+
+Linux 기본 자동 조절과 테스트 소켓에만 적용한 유효 수신 버퍼 2 MiB를 비교했습니다. 조건마다 6번씩 측정하고 두 조건의 순서를 번갈아 바꿨습니다. 시리즈별 첫 요청은 워밍업으로 처리했습니다. 각 응답은 DICOM 개수, Study/Series/SOP Instance UID와 원본 파일 SHA-256을 모두 대조했습니다.
+
+| 시리즈 | DICOM 객체 / 프레임 | 응답 (MiB) | 자동 조절 중앙값 (초) | 2 MiB 중앙값 (초) | 2 MiB가 빠른 쌍 |
+|---|---:|---:|---:|---:|---:|
+| N09 치과 CBCT | 510 / 510 | 255.824 | 1.1004 | 1.0801 | 3/6 |
+| 복부 CT | 950 / 950 | 476.794 | 2.4219 | 2.5910 | 1/6 |
+| 흉부 CT | 396 / 396 | 198.936 | 0.8710 | 0.8450 | 3/6 |
+| JPEG 압축 컬러 초음파 | 1 / 120 | 5.860 | 0.1161 | 0.1132 | 4/6 |
+
+자료 출처는 [ScienceDB N09](https://doi.org/10.57760/sciencedb.26465), [TCIA CT Colonography](https://www.cancerimagingarchive.net/collection/ct-colonography/), [TCIA Low Dose CT Image and Projection Data](https://www.cancerimagingarchive.net/collection/ldct-and-projection-data/), [pydicom 컬러 초음파 예제](https://github.com/pydicom/pydicom-data/blob/master/data_store/data/color3d_jpeg_baseline.dcm)입니다. 흉부 CT는 이 컬렉션의 통상 선량 재구성 영상입니다.
+
+추가 시험에서는 자동 조절과 1, 2, 4 MiB 고정을 조건당 4회 비교했습니다. 각 조건이 첫 번째부터 네 번째 위치에 한 번씩 오도록 순서를 돌렸습니다.
+
+| 추가 시험 | 자동 조절 (초) | 1 MiB (초) | 2 MiB (초) | 4 MiB (초) |
+|---|---:|---:|---:|---:|
+| 복부 CT, 950장 | 2.2151 | 2.1802 | 2.0883 | 2.1454 |
+| 흉부 CT, 396장 | 0.8709 | 1.0075 | 0.8462 | 0.8536 |
+| 컬러 초음파, 120프레임 | 0.1207 | 0.1259 | 0.1258 | 0.1217 |
+
+기존 치과 CBCT 기록을 합쳐 워밍업을 제외한 96개 응답에서 원본과 모두 일치했습니다. 2 MiB는 추가 시험의 두 CT에서 가장 짧은 중앙값을 보였지만, 복부 CT의 첫 비교에서는 자동 조절보다 7.0% 느렸고 추가 시험에서는 5.7% 빨랐습니다. 1 MiB는 흉부 CT에서 15.7% 느렸으며 4 MiB도 모든 자료에서 빨라지지는 않았습니다. 현재 운영 기준은 Linux의 TCP 수신 버퍼 자동 조절입니다.
+
+서버 간 실험은 브라우저의 HTTP/2 요청 동시성 `W`와 별개입니다. Linux의 자동 수신 버퍼 상한은 두 서버 모두 6 MiB이며, TCP 헤더의 광고 윈도 크기는 연결 상태에 따라 달라집니다. 이 실험의 시간에는 3D 볼륨 생성, 브라우저 렌더링, AI 추론이 포함되지 않습니다. 임시 Orthanc와 실험용 방화벽 규칙은 시험을 마친 뒤 제거했습니다.
