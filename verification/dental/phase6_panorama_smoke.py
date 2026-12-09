@@ -125,6 +125,7 @@ def navigate(page, made):
     point = found["point_lps"]
     error = dist(mpr_position(page), point)
     assert error < 0.2, (mpr_position(page), point)
+    page.get_by_role("region", name="3D 볼륨 조작").focus()      # 3D 도구는 3D 뷰를 고르면 상단 툴바에 나온다
     focus = page.get_by_role("button", name="관심점 중심")
     focus.click()
     expect(focus).to_have_attribute("aria-pressed", "true")

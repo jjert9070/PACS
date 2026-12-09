@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   MPR_VIEWS,
   mprCross,
@@ -8,6 +8,7 @@ import {
   decodeVolume,
   obliqueNormalFromDegrees,
   projectFrameOverlaysTo3D,
+  robustWindow,
   volumePresetTransfer,
   verifiedVolumeGeometry,
   volumeContainsPoint,
@@ -302,4 +303,20 @@ it("requires verified geometry for 3D links and checks oblique volume limits in 
   expect(volumeContainsPoint(data, vtkIndexToWorld(data, 1, 1, 1))).toBe(true);
   expect(volumeContainsPoint(data, vtkIndexToWorld(data, 1.6, 1.6, 1))).toBe(false);
   expect(volumeContainsPoint(data, [NaN, 0, 0])).toBe(false);
+});
+
+describe("robustWindow", () => {
+  it("keeps anatomy visible when a few metal voxels stretch the data range", () => {
+    const values = new Float32Array(100_000).fill(-2000);
+    for (let i = 0; i < 20_000; i++) values[i] = (i % 2000) + 10;
+    for (let i = 20_000; i < 20_050; i++) values[i] = 30516;
+    const { center, width } = robustWindow(values, [-2000, 30516]);
+    expect(center - width / 2).toBe(-2000);
+    expect(center + width / 2).toBeLessThan(2100);
+    expect(center + width / 2).toBeGreaterThan(1900);
+  });
+
+  it("falls back to the full range for a flat volume", () => {
+    expect(robustWindow(new Float32Array(10).fill(5), [5, 5])).toEqual({ center: 5, width: 1 });
+  });
 });

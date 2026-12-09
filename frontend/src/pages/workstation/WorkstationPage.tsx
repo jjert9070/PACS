@@ -28,7 +28,9 @@ import {
   MousePointer2,
   MoveHorizontal,
   PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
+  PanelRightOpen,
   PenTool,
   Play,
   Redo2,
@@ -162,6 +164,7 @@ export default function WorkstationPage() {
     [tool, setTool] = useState<Tool>("select"),
     [mprTool, setMprTool] = useState<"window" | "zoom" | "pan">("window"),
     [volumePane, setVolumePane] = useState<0 | 1 | 2 | 3>(3),
+    [volumeToolbarHost, setVolumeToolbarHost] = useState<HTMLDivElement | null>(null),
     [volumeTool3D, setVolumeTool3D] = useState<"rotate" | "pan" | "zoom">("rotate"),
     [volumeCommand3D, setVolumeCommand3D] = useState<{
       type: "fit3d" | "reset3d" | "preset3d";
@@ -509,7 +512,35 @@ export default function WorkstationPage() {
     setMode("stack");
   }
   function selectTool(next: Tool) {
-    if (next !== "select" && !isViewTool(next)) setAnnotationsHidden(false);
+    if (next !== "select" && !isViewTool(next) && annotationsHidden) {
+      // Drawing needs the overlay back, but the user asked to keep the existing marks out of sight:
+      // move them to the per-object hidden list (restorable from "숨긴 도형") and lift the bulk hide.
+      setPanes((old) =>
+        old.map((p) =>
+          p
+            ? {
+                ...p,
+                frames: Object.fromEntries(
+                  Object.entries(p.frames).map(([index, f]) => [
+                    index,
+                    {
+                      ...f,
+                      hiddenObjectIds: [
+                        ...new Set([
+                          ...(f.hiddenObjectIds ?? []),
+                          ...f.annotations.map((a) => a.annotation_id),
+                          ...(f.drawings ?? []).map((d) => d.id),
+                        ]),
+                      ],
+                    },
+                  ]),
+                ),
+              }
+            : p,
+        ),
+      );
+      setAnnotationsHidden(false);
+    }
     setTool(next);
   }
   function toggleAnnotations() {
@@ -1264,9 +1295,18 @@ export default function WorkstationPage() {
           ) ?? stageRef.current);
     const suffix =
       mode === "volume" ? "3d" : `f${pane.frame + 1}`;
-    const png = await captureElementSnapshot(target);
+    if (!target?.querySelector("canvas, img")) {
+      setNotice("캡처할 영상이 아직 화면에 없습니다. 영상이 표시된 뒤 다시 시도하세요.");
+      return;
+    }
+    let png: Blob | null = null;
+    try {
+      png = await captureElementSnapshot(target);
+    } catch {
+      png = null;
+    }
     if (!png) {
-      setNotice("현재 화면을 PNG 스냅샷으로 만들지 못했습니다.");
+      setNotice("현재 화면을 PNG 스냅샷으로 만들지 못했습니다. 영상이 다 그려진 뒤 다시 시도하세요.");
       return;
     }
     download(
@@ -2334,11 +2374,15 @@ export default function WorkstationPage() {
               const selected = (mode === "stack" ? tool : mprTool) === key;
               const mprKey = key === "window" ? "Q" : key === "zoom" ? "W" : "E";
               const hintKey = mode === "stack" ? shortcut : mprKey;
+              // MPR 단면에서 W/L은 화면 밝기 보정 슬라이더와 구분되도록 역할을 이름에 드러낸다.
+              const shownLabel = mode === "volume" && key === "window" ? "밝기·대비 (W/L)" : label;
               return (
                 <button
                   type="button"
-                  title={`${label} (${hintKey})`}
-                  aria-label={`${label} 도구`}
+                  title={mode === "volume" && key === "window"
+                    ? `밝기·대비 (W/L) 드래그: 좌우 대비, 상하 밝기 (${hintKey})`
+                    : `${shownLabel} (${hintKey})`}
+                  aria-label={`${shownLabel} 도구`}
                   aria-keyshortcuts={hintKey.toLowerCase()}
                   aria-pressed={selected}
                   className={selected ? "selected" : ""}
@@ -2351,7 +2395,7 @@ export default function WorkstationPage() {
                   }}
                 >
                   <Icon size={15} />
-                  <span>{label}</span>
+                  <span>{shownLabel}</span>
                   <kbd className="tool-kbd" aria-hidden="true">{hintKey}</kbd>
                 </button>
               );
@@ -2486,7 +2530,7 @@ export default function WorkstationPage() {
             >
               <PenTool size={15} />
               <span>
-                {annotationsHidden ? "주석을 표시하고 그리기" : activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
+                {annotationsHidden ? "그리기 (기존 주석은 숨김 유지)" : activeDrawItem ? activeDrawItem[1].split(" (")[0] : "그리기"}
               </span>
               <ChevronDown size={13} />
             </button>
@@ -2618,6 +2662,9 @@ export default function WorkstationPage() {
               </div>
             )}
           </div>}
+          {mode === "volume" && (
+            <div className="volume-ribbon-slot" ref={setVolumeToolbarHost} />
+          )}
           {mode === "stack" && <>
           <button
             type="button"
@@ -2711,11 +2758,21 @@ export default function WorkstationPage() {
           </button>
           <button
             type="button"
-            aria-label="우측 패널 표시 전환"
-            title="우측 판독 패널 접기/펼치기"
+            aria-label={leftVisible ? "좌측 검사 목록 숨기기" : "좌측 검사 목록 열기"}
+            aria-pressed={leftVisible}
+            title={leftVisible ? "좌측 검사·시리즈 목록 숨기기" : "좌측 검사·시리즈 목록 열기"}
+            onClick={() => setLeftVisible((n) => !n)}
+          >
+            {leftVisible ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+          </button>
+          <button
+            type="button"
+            aria-label={rightVisible ? "우측 작업 패널 숨기기" : "우측 작업 패널 열기"}
+            aria-pressed={rightVisible}
+            title={rightVisible ? "우측 판독·작업 패널 숨기기" : "우측 판독·작업 패널 열기"}
             onClick={() => setRightVisible((n) => !n)}
           >
-            <PanelRightClose size={15} />
+            {rightVisible ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
           </button>
         </div>}
         {study && <div className="patient-banner">
@@ -3169,8 +3226,8 @@ export default function WorkstationPage() {
                 <span tabIndex={0}>
                   {volumeMode === "vtk"
                     ? volumePane === 3
-                      ? `3D Volume 선택됨 | 단축키 Q: 회전, W: 확대, E: 이동, R: 전체 맞춤, 1~4: 뷰 선택 | 현재: ${volumeTool3D === "rotate" ? "회전" : volumeTool3D === "zoom" ? "확대 및 축소" : "이동"}`
-                      : `${VOLUME_PANE_LABELS[volumePane]} 선택됨 | 단축키 Q: W/L, W: 확대, E: 이동, R: 초기화, 1~4: 뷰 선택 | 현재: ${mprTool === "window" ? "밝기와 대비" : mprTool === "zoom" ? "확대 및 축소" : "이동"}`
+                      ? `3D Volume 선택됨 | 단축키 Q: 회전, W: 확대, E: 이동, R: 전체 맞춤, 1~4: 뷰 선택 | 방향 큐브: 면·모서리 클릭, 링 끌기 회전 | 현재: ${volumeTool3D === "rotate" ? "회전" : volumeTool3D === "zoom" ? "확대 및 축소" : "이동"}`
+                      : `${VOLUME_PANE_LABELS[volumePane]} 선택됨 | 단축키 Q: 밝기·대비(W/L), W: 확대, E: 이동, R: 초기화, 휠: 단면 이동, 1~4: 뷰 선택 | 현재: ${mprTool === "window" ? "밝기·대비(W/L)" : mprTool === "zoom" ? "확대 및 축소" : "이동"}`
                     : volumeMode === "fallback"
                       ? "서버 2D MPR에서 평면과 단면을 선택할 수 있습니다."
                       : volumeMode === "preview"
@@ -3221,6 +3278,7 @@ export default function WorkstationPage() {
                     tool3D={volumeTool3D}
                     onTool3DChange={setVolumeTool3D}
                     command3D={volumeCommand3D}
+                    toolbarHost={volumeToolbarHost}
                     windowLevel={{
                       center: frame?.view.center ?? null,
                       width: frame?.view.width ?? null,
