@@ -159,6 +159,8 @@ export function ProcessingPanel({
         processingAsSaved: false,
         processingCompatibility: null,
       }));
+      // QA: show the new result right away; otherwise the image looks unchanged after applying.
+      if (result.result_png_base64) onDisplay("processed");
       setMessage("B 서버 계산 완료 · 검토 저장 전 상태");
     } catch (error) {
       onError(error as Error);

@@ -183,3 +183,24 @@ it("reports a failed write without clearing the entered tooth number", async () 
   expect(screen.getByRole("alert")).toHaveTextContent("저장하지 못했습니다");
   expect(field).toHaveValue("46");
 });
+
+it("brings a newly built panorama into view but not a restored one", async () => {
+  const scrolled = vi.fn();
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scrolled;
+  try {
+    const scope = ["scroll-owner", "project", "issuer", "patient", "study", "series"];
+    const harness = await openPanorama(scope);
+    expect(scrolled).not.toHaveBeenCalled();
+    fireEvent.load(screen.getByAltText("재구성한 파노라마"));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scrolled.mock.contexts[0]).toContainElement(screen.getByAltText("재구성한 파노라마"));
+    harness.unmount();
+    render(<PanoramaSection {...harness.props} />);
+    fireEvent.load(screen.getByAltText("재구성한 파노라마"));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});

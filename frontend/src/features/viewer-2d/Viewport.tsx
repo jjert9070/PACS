@@ -54,7 +54,7 @@ if (typeof window !== "undefined") {
       entry.fallbackInFlight.clear();
       entry.loadedFramesByHash.clear();
     }
-    activeClientCaches.clear();
+    // QA fix (F1): keep the entries registered; they stay attached to the same ApiClient for the page lifetime.
   });
 }
 

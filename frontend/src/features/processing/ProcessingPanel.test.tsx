@@ -83,6 +83,7 @@ let current: FrameDraft,
   failSave: boolean;
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status });
+let display: ReturnType<typeof vi.fn<(mode: "original" | "processed" | "compare") => void>>;
 function Harness() {
   const [frame, setFrame] = useState<FrameDraft>(() => ({
     ...newFrame(ref),
@@ -103,12 +104,13 @@ function Harness() {
       frame={frame}
       api={api}
       onUpdate={setFrame}
-      onDisplay={vi.fn()}
+      onDisplay={display}
       onError={vi.fn()}
     />
   );
 }
 beforeEach(() => {
+  display = vi.fn();
   posts = [];
   failSave = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -273,4 +275,19 @@ it("rejects frame context identity changes and does not link dirty processing in
       request,
     ),
   ).toThrow();
+});
+
+it("switches the viewer to the processed image once B returns one, but not for statistics only", async () => {
+  const user = userEvent.setup();
+  render(<Harness />);
+  await user.click(screen.getByRole("button", { name: "B 서버 적용" }));
+  await screen.findByAltText(/현재 처리 결과/);
+  expect(display).toHaveBeenCalledWith("processed");
+  display.mockClear();
+  vi.mocked(globalThis.fetch).mockImplementationOnce(async () =>
+    json({ ...evaluation, processing: null, result_png_base64: null }),
+  );
+  await user.click(screen.getByRole("button", { name: "B 서버 적용" }));
+  await waitFor(() => expect(current.evaluation?.result_png_base64).toBeNull());
+  expect(display).not.toHaveBeenCalled();
 });

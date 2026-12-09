@@ -11,7 +11,13 @@ export type DicomTagEntry = {
 };
 
 const TAG_NAMES: Record<string, string> = {
+  "0002,0000": "FileMetaInformationGroupLength",
+  "0002,0001": "FileMetaInformationVersion",
+  "0002,0002": "MediaStorageSOPClassUID",
+  "0002,0003": "MediaStorageSOPInstanceUID",
   "0002,0010": "TransferSyntaxUID",
+  "0002,0012": "ImplementationClassUID",
+  "0002,0013": "ImplementationVersionName",
   "0008,0016": "SOPClassUID",
   "0008,0018": "SOPInstanceUID",
   "0008,0020": "StudyDate",
@@ -87,7 +93,12 @@ export async function parseDicomTags(blob: Blob): Promise<DicomTagEntry[]> {
     }
     entries.push({
       tag: tagUpper,
-      name: TAG_NAMES[formatted] || "Private / Standard Tag",
+      // Odd groups are private by DICOM rule; anything else is a standard tag missing from this short list.
+      name:
+        TAG_NAMES[formatted] ||
+        (parseInt(clean.slice(0, 4), 16) % 2
+          ? "Private Tag"
+          : "(표준 태그 · 이름 미등록)"),
       vr: el.vr || "-",
       value: value || "-",
     });
