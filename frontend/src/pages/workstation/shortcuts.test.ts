@@ -5,6 +5,7 @@ import {
   resolveShortcutKey,
   resolveVolumeShortcut,
   SHORTCUT_2D_TOOLS,
+  sliceShortcutTarget,
   VOLUME_PANE_LABELS,
 } from "./shortcuts";
 
@@ -26,6 +27,23 @@ describe("workstation shortcut helpers", () => {
     expect(SHORTCUT_2D_TOOLS.e).toBe("zoom");
     expect(SHORTCUT_2D_TOOLS.r).toBe("pan");
     expect(SHORTCUT_2D_TOOLS.o).toBe("rotate");
+  });
+
+  it.each([
+    ["PageDown", "PageDown", 11],
+    ["]", "BracketRight", 11],
+    ["PageUp", "PageUp", 9],
+    ["[", "BracketLeft", 9],
+    ["Home", "Home", 0],
+    ["End", "End", 39],
+  ])("resolves %s for an ordered slice stack", (key, code, target) => {
+    expect(sliceShortcutTarget({ key, code }, 10, 40)).toBe(target);
+  });
+
+  it("ignores slice keys without a navigable stack", () => {
+    const key = { key: "End", code: "End" };
+    expect(sliceShortcutTarget(key, -1, 40)).toBeNull();
+    expect(sliceShortcutTarget(key, 0, 1)).toBeNull();
   });
 
   it("resolves 3D Volume and MPR shortcuts cleanly by active pane", () => {
