@@ -4,6 +4,7 @@
 
 - **라이브 데모 (JCloud)**: `https://s.jedutools.io:23042/` (`202446129-pacs` 운영 웹서버, HTTP/2 및 TLS 1.3 적용, `http://` 자동 301 리다이렉트, [하드웨어 토폴로지 설계서](docs/architecture/hardware-topology.md))
 - **아키텍처**: React + TypeScript + Cornerstone3D + VTK.js (`frontend/`, 6계층 FSD) / FastAPI REST API (`api/`, 9개 도메인 라우터) / Python 백엔드 코어 (`src/pacs/`, 4계층 단방향 아키텍처) / Orthanc DICOMweb / Cloud Firestore + Firebase Auth
+- **JCloud 서버 간 TCP 운영 설정** — 두 서버 모두 Linux 수신 버퍼 자동 조절(`net.ipv4.tcp_moderate_rcvbuf=1`)을 사용합니다. `net.ipv4.tcp_rmem`의 상한은 두 서버 모두 6 MiB입니다. 실제 수신 버퍼 크기는 연결 상태에 따라 달라집니다.
 
 ---
 
@@ -153,7 +154,7 @@ lake build
 | **소프트웨어 아키텍처 경계 검증** | 백엔드 4계층(`src/pacs/`, `api/`) 회귀 및 경계 테스트 **PASS**, 프론트엔드 6계층 FSD(64개 모듈) 0 위반/0 순환 및 26개 파일 195개 테스트 **PASS** | [test_architecture_boundaries.py](tests/test_architecture_boundaries.py), [check-boundaries.mjs](frontend/scripts/check-boundaries.mjs) |
 | **HTTP/2 + AIMD Selective Repeat 전송 최적화** | JCloud HTTP/2 실측 벤치마크(`W = 2..16`)에서 최적점 `W = 12` 확인(24프레임 `4.44초`, `5.41 req/s`, 순차 대비 약 7.8배 단축), 50프레임 스트레스 `8.99초`(`5.56 req/s`, 오류 0건), 1시간 장기 안정성 및 RBAC/예외 DICOM 차단 **PASS** | [hardware-topology.md](docs/architecture/hardware-topology.md), [selectiveRepeat.ts](frontend/src/shared/api/selectiveRepeat.ts) |
 | **JCloud 2서버 하드웨어 토폴로지 및 포트 보안** | 운영 웹서버(`202446129-pacs`, 4 vCPU/4 GiB/20 GiB)와 고용량 처리 서버(`202446129`, 16 vCPU/32 GiB/20+10 GiB) 분리, 양 서버 `ufw` 기본 차단 적용 및 백엔드 89개 테스트 통과 | [hardware-topology.md](docs/architecture/hardware-topology.md) |
-| **JCloud 서버 간 WADO-RS 전송** | 치과 CBCT, 복부 CT, 흉부 CT와 JPEG 압축 컬러 초음파를 TCP/TLS 1.3으로 전송했습니다. 96개 응답의 DICOM 원본 SHA-256이 모두 일치했습니다. 고정 버퍼의 개선이 반복되지 않아 운영 기준은 TCP 자동 조절입니다. | [성능 실측 및 설계 근거](docs/architecture/hardware-topology.md#5-성능-실측-및-설계-근거) |
+| **JCloud 서버 간 WADO-RS 전송** | 치과 CBCT 510장, 복부 CT 950장, 흉부 CT 396장, JPEG 압축 컬러 초음파 120프레임을 TCP/TLS 1.3으로 전송했습니다. 측정한 응답 96건에서 DICOM 원본 SHA-256이 모두 일치했습니다. 복부 CT에서 2 MiB 고정은 자동 조절 대비 첫 시험에서 7.0% 느렸고 추가 시험에서 5.7% 빨랐습니다. 이처럼 고정값의 개선이 반복되지 않아 자동 조절을 운영 설정으로 확정했습니다. | [시험 조건과 전체 실측 결과](docs/architecture/hardware-topology.md#5-성능-실측-및-설계-근거) |
 | **라이브 실사 QA 및 국제표준 검증** | 2D/3D 전 기능, IEC 62366-1 uFMEA(U-01~U-07), WCAG 2.1 AA, 정전 및 서버 다운 복구(RTO `966 ms`), DoS `429` 차단, DICOM PS3.15 비식별화, IHE ATNA 감사 로그, PDF `pdfcraft` 검수, Orthanc QIDO/STOW/WADO 전 항목 **PASS** (실전 결함 13건 발견 및 수정) | [live-standards-dr-qa-report.md](docs/usability/live-standards-dr-qa-report.md) |
 | **뷰어 편집과 내보내기** | 로컬 합성 Enhanced CT에서 Alt 올가미 부분 삭제와 실행 취소, 3D 가위 절단 입력과 복원, CSV/SR JSON과 2D/3D PNG 파일을 확인했다. 실기기와 JCloud 로그인 후 재검증은 인수인계 체크리스트를 참조한다. | [뷰어 검증 기록 및 인수인계](docs/verification/viewer-object-editing-2026-11-29.md) |
 | **IEC 62366-1 사용적합성 및 uFMEA** | 의료기기 사용 오류 7대 시나리오 정의 및 UI 위험 통제 적용 | [PACS_IEC62366_1_Usability_and_uFMEA.md](docs/usability/PACS_IEC62366_1_Usability_and_uFMEA.md) |
