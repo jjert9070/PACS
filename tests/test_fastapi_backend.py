@@ -515,7 +515,7 @@ class FastApiBackendTests(unittest.TestCase):
         })
         self.assertEqual(r_res_hold.status_code, 200)
         r_holds_after = self.client.get("/api/v1/holds", headers=self.auth)
-        self.assertEqual(len(r_holds_after.json()["pending_holds"]), 0)
+        self.assertEqual([row["sop_uid"] for row in r_holds_after.json()["pending_holds"]], [pending_sop])
         self.assertEqual(len(r_holds_after.json()["resolutions"]), 1)
 
     def test_vtk_bundle_and_mpr_fallback_endpoints(self):

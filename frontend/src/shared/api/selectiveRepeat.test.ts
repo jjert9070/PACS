@@ -48,6 +48,7 @@ describe("Application-layer Selective Repeat ARQ", () => {
 
   it("stops dispatching new frames when a non-retryable fatal error occurs", async () => {
     const dispatched: number[] = [];
+    const confirmed: number[] = [];
     await expect(
       runSelectiveRepeat(
         [0, 1, 2, 3, 4, 5],
@@ -60,12 +61,14 @@ describe("Application-layer Selective Repeat ARQ", () => {
         {
           windowSize: 2,
           getRetryDelayMs: () => null,
+          onAck: (seq) => { confirmed.push(seq); },
         },
       ),
     ).rejects.toThrow("fatal-400");
 
     // Window size 2 means seq 0 and 1 were launched; seq 2..5 must never be dispatched after fatal error.
     expect(dispatched).toEqual([0, 1]);
+    expect(confirmed).toEqual([0]);
   });
 
   it("SelectiveRepeatWindowQueue downloads concurrently within windowSize, retries transient errors, and never retries AbortError", async () => {

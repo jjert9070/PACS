@@ -22,14 +22,9 @@ def build_router(cfg: ApiSettings, require_session: Callable[..., Session]) -> A
 
     def _serialize_pending_holds(session: Session, sop_uid: str | None = None, limit: int = 100) -> list[dict]:
         pending_items = list_pending(cfg.firebase_project_id, session, cfg.local_storage_dir)
-        resolved_uids = {
-            item.sop_uid for item in list_hold_resolutions(cfg.local_storage_dir, session, sop_uid=sop_uid, limit=500)
-        }
         rows = []
         for p in pending_items:
             if sop_uid is not None and p.sop_uid != sop_uid:
-                continue
-            if p.sop_uid in resolved_uids:
                 continue
             rows.append({
                 "sop_uid": p.sop_uid,

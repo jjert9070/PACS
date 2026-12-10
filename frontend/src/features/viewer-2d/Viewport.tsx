@@ -794,10 +794,13 @@ export function Viewport({
           if (vp.getCurrentImageIdIndex() !== pane.frame)
             await vp.setImageIdIndex(pane.frame);
           if (cancelled || serial !== renderSerial.current) return;
-          vp.setViewPresentation({
-            rotation: rotationDeg,
+          // setCamera handles both edges of a flip in Cornerstone.
+          vp.setCamera({
             flipHorizontal: view.flipH,
             flipVertical: view.flipV,
+          });
+          vp.setViewPresentation({
+            rotation: rotationDeg,
             zoom: view.zoom,
           });
           vp.setPan(view.pan);

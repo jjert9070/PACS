@@ -196,7 +196,8 @@ export async function runSelectiveRepeat<T, R>(
           ackedCount++;
           advanceWindow();
           recordAckSuccess();
-          if (!stopped && options.onAck?.(seq, result, item, ackedCount) === false) {
+          // An in-flight transfer can still succeed after a sibling stops dispatch.
+          if (!options.signal?.aborted && options.onAck?.(seq, result, item, ackedCount) === false) {
             stopped = true;
           }
           dispatch();

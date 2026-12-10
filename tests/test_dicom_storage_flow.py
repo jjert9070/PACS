@@ -185,6 +185,24 @@ class RegistrationFlowTests(unittest.TestCase):
         self.assertEqual(retried.original_key, result.original_key)        # same original, same SOP UID
         self.assertFalse(list_pending("p", session(), self.root))
 
+    def test_retry_preserves_multiframe_original(self):
+        from tests.test_dicom_multiframe import multiframe
+
+        data, _ = multiframe(frames=4)
+        self.store.deny_instances = True
+        pending = register_dicom_file(
+            "p", session(), self.root, self.selected, self.imported.series_uid,
+            "enhanced.dcm", data, allow_multiframe=True,
+        )
+        self.assertTrue(pending.retry_recorded)
+        self.store.deny_instances = False
+        retried = retry_pending("p", session(), self.root, pending.sop_uid)
+        self.assertEqual(retried.status, REGISTERED)
+        self.assertEqual(retried.instance.metadata.frame_count, 4)
+        self.assertEqual(self.dcm_files(), [sha256(data).hexdigest() + ".dcm"])
+        self.assertEqual(next(self.root.rglob("*.dcm")).read_bytes(), data)
+        self.assertFalse(list_pending("p", session(), self.root))
+
     def test_saved_original_without_retry_record_has_a_different_message(self):
         self.store.deny_instances = True
         with patch("dicom_registration._remember", side_effect=LocalStorageError("record failed")):

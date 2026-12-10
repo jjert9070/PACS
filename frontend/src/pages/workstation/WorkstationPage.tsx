@@ -103,7 +103,7 @@ import {
   samePatient,
   splitNote,
 } from "../../entities/report";
-import { ReportPanel, ReportTemplatePreview } from "../../features/reports/ReportPanel";
+import { ReportPanel, ReportTemplatePreview, type ReportVersionRef } from "../../features/reports/ReportPanel";
 import { PaneSourcePicker, SourceThumbnail } from "../../features/viewer-2d/SourcePicker";
 import { Administration } from "../../features/admin/Administration";
 import { Archive } from "../../features/archive/Archive";
@@ -1401,7 +1401,7 @@ export default function WorkstationPage() {
       };
     });
   }
-  async function loadReport(snapshot: ReportSnapshot) {
+  async function loadReport(snapshot: ReportVersionRef) {
     if (!frame) return;
     const key = refKey(frame.ref);
     if (refKey(snapshot.source_ref) !== key) {
@@ -1448,7 +1448,7 @@ export default function WorkstationPage() {
       active,
     );
   }
-  async function pdf(snapshot: ReportSnapshot, preview = false) {
+  async function pdf(snapshot: ReportVersionRef, preview = false) {
     const filename = `report-${snapshot.report_id.slice(0, 8)}-rev${snapshot.revision}.pdf`;
     try {
       const result = await api.binary(

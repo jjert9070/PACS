@@ -672,6 +672,8 @@ export function VolumeView({
           cleanups.push(() => {
             observer.disconnect();
             rw.setContainer(null);
+            // Cancel animation frames while the interactor's WebGL view is still alive.
+            rw.getInteractor().delete();
             rw.delete();
           });
         }

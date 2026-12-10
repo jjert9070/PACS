@@ -178,7 +178,7 @@ def retry_pending(project_id: str, session, root: Path, sop_uid: str) -> DicomFi
     from src.pacs.infra.local_storage import LocalStorageError
 
     try:
-        instance = retry_dicom_registration(root, project_id, session, sop_uid, storage_metadata)
+        instance = retry_dicom_registration(root, project_id, session, sop_uid, storage_metadata_multiframe)
     except FirebaseRequestError as error:
         return DicomFileResult("", FAILED, AFTER_SAVE, "재시도 요청이 실패했습니다. 원본은 보관돼 있습니다.",
                                _request_code(error), sop_uid)
