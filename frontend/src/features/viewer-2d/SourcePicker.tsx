@@ -113,6 +113,9 @@ export function PaneSourcePicker({
       controller.abort();
     };
   }, [identity, selected, page, api]);
+  const activeOriginal = source?.series.series_id === selected ? source?.instance : undefined;
+  const activeOriginalOutsidePage = activeOriginal &&
+    !instances.some((row) => row.sop_uid === activeOriginal.sop_uid);
   return (
     <div
       className="pane-source-picker"
@@ -139,11 +142,7 @@ export function PaneSourcePicker({
       <select
         aria-label={`영상 ${index + 1} 원본`}
         disabled={busy || !selected}
-        value={
-          instances.some((row) => row.sop_uid === source?.instance.sop_uid)
-            ? source!.instance.sop_uid
-            : ""
-        }
+        value={activeOriginal?.sop_uid ?? ""}
         onChange={(e) => {
           const row = instances.find((row) => row.sop_uid === e.target.value),
             s = series.find((row) => row.series_id === selected);
@@ -151,6 +150,11 @@ export function PaneSourcePicker({
         }}
       >
         <option value="">{busy ? "조회 중…" : "원본 선택"}</option>
+        {activeOriginalOutsidePage && (
+          <option value={activeOriginal.sop_uid}>
+            현재 원본 · …{activeOriginal.sop_uid.slice(-8)} · {activeOriginal.frame_count}프레임
+          </option>
+        )}
         {instances.map((row, i) => (
           <option key={row.sop_uid} value={row.sop_uid}>
             {page * 50 + i + 1} · …{row.sop_uid.slice(-8)} · {row.frame_count}

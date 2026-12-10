@@ -117,3 +117,35 @@ it("ignores the old series response after switching to another series", async ()
     screen.getByRole("option", { name: "1 · …b1 · 4프레임" }),
   ).toBeVisible();
 });
+
+it("shows the displayed original outside the loaded page and keeps the picker on that page", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const path = String(input);
+    if (path.includes("/a/instances")) {
+      const second = path.includes("page_token");
+      return json({
+        instances: [instance(second ? "a2" : "a1")],
+        next_page_token: second ? "" : "a-next",
+      });
+    }
+    if (path.includes("/b/instances")) return json({ instances: [instance("b1")] });
+    return json({ series: [series("a"), series("b")] });
+  });
+  const { onOpen, showSource, user } = mount();
+  showSource({ series: series("a"), instance: instance("a2") } as DicomSource);
+  await screen.findByRole("option", { name: "1 · …a1 · 4프레임" });
+  const picker = screen.getByLabelText("영상 2 원본");
+  expect(picker).toHaveValue("a2");
+  expect(screen.getByRole("option", { name: "현재 원본 · …a2 · 4프레임" })).toBeVisible();
+  expect(onOpen).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "영상 2 다음 원본 페이지" }));
+  await screen.findByRole("option", { name: "51 · …a2 · 4프레임" });
+  expect(picker).toHaveValue("a2");
+  expect(screen.queryByRole("option", { name: /현재 원본/ })).not.toBeInTheDocument();
+
+  await user.selectOptions(screen.getByLabelText("영상 2 시리즈"), "b");
+  await screen.findByRole("option", { name: "1 · …b1 · 4프레임" });
+  expect(picker).toHaveValue("");
+  expect(onOpen).not.toHaveBeenCalled();
+});
