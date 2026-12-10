@@ -33,8 +33,9 @@ if (typeof window !== "undefined") {
 export function getVolumeCacheKey(
   source: DicomSource,
   threshold?: number,
+  originalResolution = false,
 ): string {
-  return `${source.study.issuer}|${source.study.patient_id}|${source.study.study_id}|${source.series.series_id}|${threshold ?? "auto"}`;
+  return `${source.study.issuer}|${source.study.patient_id}|${source.study.study_id}|${source.series.series_id}|${threshold ?? "auto"}|${originalResolution ? "original" : "default"}`;
 }
 
 export function getCachedVolume(

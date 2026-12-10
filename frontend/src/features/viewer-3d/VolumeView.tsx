@@ -257,6 +257,7 @@ export function VolumeView({
     [orbitPoint, setOrbitPoint] = useState<Vec3 | null>(null),
     [threshold, setThreshold] = useState(""),
     [requestThreshold, setRequestThreshold] = useState<number | undefined>(),
+    [originalResolution, setOriginalResolution] = useState(false),
     [renderMode, setRenderMode] = useState("volume"),
     [volumePreset, setVolumePreset] = useState<VolumePreset>("ct_bone"),
     [showCrosshairs, setShowCrosshairs] = useState(true),
@@ -292,7 +293,7 @@ export function VolumeView({
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const volumeCacheKey = getVolumeCacheKey(source, requestThreshold);
+    const volumeCacheKey = getVolumeCacheKey(source, requestThreshold, originalResolution);
     originalScalarsRef.current = null;
     cutScalarsRef.current = null;
     setScissorsCutCount(0);
@@ -333,6 +334,13 @@ export function VolumeView({
     setLoadInfo({ listed: 0, total: 0, loaded: 0 });
     setLoading(true);
     (async () => {
+      let maxTextureSize: number | undefined;
+      if (originalResolution) {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        if (!gl) throw new Error("원본 해상도 3D에는 WebGL 2가 필요합니다.");
+        maxTextureSize = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
+        gl.getExtension("WEBGL_lose_context")?.loseContext();
+      }
       const inFlight = getInFlightVolume(api, volumeCacheKey);
       if (inFlight) {
         const hit = await inFlight;
@@ -378,7 +386,8 @@ export function VolumeView({
             ...identity,
             stream: true,
             gzip_stream: true,
-            allow_reduced: true,
+            allow_reduced: !originalResolution,
+            ...(originalResolution ? { original_resolution: true } : {}),
             threshold: requestThreshold,
             preview: entry ? { sop_uid: source.instance.sop_uid, frame: entry.frame, pixel: entry.pixel } : undefined,
           }),
@@ -389,6 +398,7 @@ export function VolumeView({
       ).then((response) => readVolumeResponse(response, source.series.series_id,
         (parts) => { if (!cancelled) setPreview(parts); },
         (percent) => { if (!cancelled) setTransferPercent(percent); },
+        maxTextureSize,
       ));
       const [originals, result] = await Promise.all([reportedOriginals, loadVolume]);
       return { originals, ...result };
@@ -423,7 +433,7 @@ export function VolumeView({
       cancelled = true;
       controller.abort();
     };
-  }, [source.hash, retry, requestThreshold]);
+  }, [source.hash, retry, requestThreshold, originalResolution]);
   useEffect(() => {
     if (!bundle || fallback) return;
     let disposed = false;
@@ -1350,7 +1360,7 @@ export function VolumeView({
           <option value="ct_bone">3D 표현: CT-Bone</option>
           <option value="ct_soft">3D 표현: CT-Soft</option>
           <option value="default">3D 표현: Full Range</option>
-          <option value="points">3D 표현: Surface</option>
+          <option value="points" disabled={originalResolution}>3D 표현: Surface</option>
         </select>
         {renderMode === "points" && (
           <form
@@ -1631,6 +1641,20 @@ export function VolumeView({
           <span className="badge warning" role="status" title="2D에서 전체 해상도 원본을 확인할 수 있습니다. 이 크기의 원본에는 치과 AI 분석이 지원되지 않습니다.">
             대용량 영상 표시용 축소 해상도
           </span>
+        )}
+        {originalResolution && bundle && !fallback && !loading && (
+          <span className="badge" role="status">
+            원본 해상도 3D · {bundle.vtk_image_data.dimensions.join("×")}
+          </span>
+        )}
+        {(originalResolution || (showVtkTools && activeDeriv?.source_dimensions)) && (
+          <button type="button" className="preset-pill" onClick={() => {
+            setRenderMode("volume");
+            setRequestThreshold(undefined);
+            setOriginalResolution((enabled) => !enabled);
+          }}>
+            {originalResolution ? "기본 해상도로 돌아가기" : "원본 해상도 3D 열기"}
+          </button>
         )}
         <span className="badge" role="status">
           로드됨 {loadInfo.loaded}/{loadInfo.total || "확인 중"}

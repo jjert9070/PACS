@@ -20,6 +20,7 @@ export const ERROR_TEXT: Record<number, string> = {
   504: "응답 대기 시간을 초과했습니다. 저장 요청은 보존했으니 같은 요청으로 다시 시도하세요.",
 };
 export const CODE_TEXT: Record<string, string> = {
+  original_volume_busy: "서버에서 다른 원본 해상도 볼륨을 처리 중입니다. 잠시 후 다시 시도하세요.",
   firestore_quota_exceeded:
     "저장소(Firestore) 사용 한도를 초과했습니다. 잠시 후 다시 시도하세요.",
   firestore_unavailable:

@@ -104,6 +104,7 @@ class VtkBundleRequest(BaseModel):
     stream: bool = False
     allow_reduced: bool = False
     gzip_stream: bool = False
+    original_resolution: bool = False
     preview: VolumePreviewRequest | None = None
 
 

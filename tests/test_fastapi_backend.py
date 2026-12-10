@@ -619,6 +619,29 @@ class FastApiBackendTests(unittest.TestCase):
             self.assertIn("복셀", oversized.json()["detail"])
             read_slice.assert_called_once()
 
+            path = f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/vtk-bundle"
+            original_request = {"issuer": first.patient_issuer, "patient_id": first.patient_id,
+                                "stream": True, "original_resolution": True}
+            with patch("src.pacs.domains.imaging.mpr_volume.MAX_VOLUME_VOXELS", 100):
+                reduced = self.client.post(path, headers=self.auth, json={
+                    "issuer": first.patient_issuer, "patient_id": first.patient_id, "allow_reduced": True,
+                })
+                self.assertEqual(reduced.json()["vtk_image_data"]["dimensions"], [4, 3, 3])
+                with patch("src.pacs.domains.imaging.mpr_volume.MAX_ORIGINAL_VOLUME_VOXELS", 120):
+                    over_limit = self.client.post(path, headers=self.auth, json=original_request)
+                self.assertEqual(over_limit.status_code, 422)
+                original = self.client.post(path, headers=self.auth, json=original_request)
+                self.assertEqual(original.status_code, 200)
+                header_size, = unpack_from("<I", original.content)
+                meta = json.loads(original.content[4:4 + header_size])["bundle"]
+                self.assertEqual(meta["vtk_image_data"]["dimensions"], [8, 6, 3])
+                self.assertNotIn("source_pixel_step", meta)
+                self.assertEqual(original.content[4 + header_size:], b64decode(body["vtk_image_data"]["scalars_b64"]))
+                self.assertEqual(self.client.post(path, headers=self.auth, json=original_request).status_code, 200)
+            for incompatible in ({"stream": False}, {"allow_reduced": True}, {"threshold": 100}):
+                response = self.client.post(path, headers=self.auth, json=original_request | incompatible)
+                self.assertEqual(response.status_code, 422)
+
             r_fb = self.client.post(
                 f"/api/v1/studies/{first.study_uid}/series/{first.series_uid}/mpr-fallback",
                 headers=self.auth,
