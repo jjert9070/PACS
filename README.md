@@ -30,6 +30,15 @@
 - **Orthanc DICOMweb 연동 및 HTTP/2 AIMD Selective Repeat 전송**: QIDO-RS(검사, 시리즈, 인스턴스 검색), STOW-RS(DICOM 업로드), WADO-RS(원본 가져오기 및 타 발행처 충돌 보호). 다중 DICOM 업로드(`Register.tsx`, `W = 4..12`)와 시리즈 썸네일 다운로드(`SourcePicker.tsx`, `W = 4..10`)에 애플리케이션 계층 Selective Repeat ARQ + AIMD 가변 윈도우를 적용하여, `ACK` 성공 시 윈도우를 점진적으로 확장하고 `429`/`502`/`503`/`504` 실패 시 즉시 절반 축소 후 실패 프레임만 선택 재전송합니다.
 - **가용성 및 보안 방어**: 최상위 및 3D 독립 React `ErrorBoundary`, Nginx TLS 1.3 + HTTP/2 및 보안 헤더 4종(`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), 숨김 파일(`/.env`) 404 차단, FastAPI IP/메서드별 슬라이딩 윈도우 Rate Limiter(DoS 방어), 메모리 전용 인증 토큰, Firestore 소유자 격리 및 스키마 규칙([firestore.rules](firestore.rules))
 
+### DICOM 일괄 등록 및 중단 후 재개
+
+1. **DICOM 등록**에서 같은 환자, 검사, 시리즈에 속한 비식별 DICOM 원본 전체를 선택한 뒤 **검사 및 선택한 원본 등록**을 누릅니다. 첫 등록에서 전체 파일을 선택해야 서버가 예정 장수를 알 수 있습니다.
+2. 등록 화면에서 저장된 원본 수와 남은 파일 수를 확인합니다. 예를 들어 `27/510개 원본 저장`은 510장 중 27장이 검사에 연결됐다는 뜻입니다.
+3. 연결이 끊기거나 브라우저를 닫았다면 같은 계정으로 다시 접속해 동일한 원본을 선택하고 등록을 실행합니다. 서버가 SOP Instance UID와 SHA-256으로 이미 저장된 원본을 확인해 빠진 파일만 전송합니다. 일시적인 요청 제한 응답을 받으면 서버가 지정한 시간 뒤 해당 파일을 한 번 자동 재시도합니다.
+4. 검사 화면에서 부분 등록된 원본은 2D로 확인할 수 있습니다. MPR/3D는 예정된 원본의 등록이 모두 끝난 뒤 열립니다. 예정 장수 기록이 없는 이전 검사에서 이 기능을 사용하려면 전체 원본을 한 번 선택해야 합니다.
+
+로컬 Chrome과 격리 API에서 510장 중 27장을 저장한 뒤 연결을 끊어 시험했습니다. 새 세션에서 부분 등록 표시와 MPR/3D 차단을 확인했고, 남은 483장만 전송해 전체 등록과 축소 해상도 MPR/3D 표시를 확인했습니다. 운영망 전송 시간과 파노라마 연동 검증은 [이슈 #126](https://github.com/jjert9070/PACS/issues/126)에서 추적합니다.
+
 ---
 
 ## 2. 소프트웨어 아키텍처 (Software Architecture)
