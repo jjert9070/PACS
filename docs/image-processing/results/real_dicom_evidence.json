@@ -1,0 +1,74 @@
+{
+  "note": "Real de-identified DICOM shipped with pydicom. IssuerOfPatientID was added in memory only ('PYDICOM-TESTDATA'). The horizontal line runs across the middle row from the first to the last column centre, so the tag-based expectation is (columns - 1) x column spacing.",
+  "files": [
+    {
+      "file": "CT_small.dcm",
+      "available": true,
+      "source": "pydicom 3.0.2 test data (pydicom.data.get_testdata_file)",
+      "original_sha256": "3dd31e5cc835b3f2cdd46c9da1982f59251e78518fefa8163d914631c66437d6",
+      "modality": "CT",
+      "transfer_syntax": "1.2.840.10008.1.2.1",
+      "rows": 128,
+      "columns": 128,
+      "pixel_spacing_mm": [
+        0.661468,
+        0.661468
+      ],
+      "reconstruction_diameter_mm": 338.6716,
+      "field_of_view_mm": 84.667904,
+      "diameter_ratio": 3.999999811026384,
+      "calibration_status": "unverified",
+      "calibration_reason": "pixel_spacing_inconsistent_with_reconstruction_diameter",
+      "line_pixels": 127.0,
+      "line_mm": null,
+      "expected_line_mm_from_tags": 84.006436,
+      "line_matches_tags": false
+    },
+    {
+      "file": "MR_small.dcm",
+      "available": true,
+      "source": "pydicom 3.0.2 test data (pydicom.data.get_testdata_file)",
+      "original_sha256": "3f27d1c22f1a66e80d7bb7c911e8610fd0bb70325a76746a7adb1c0ddefcf2bb",
+      "modality": "MR",
+      "transfer_syntax": "1.2.840.10008.1.2.1",
+      "rows": 64,
+      "columns": 64,
+      "pixel_spacing_mm": [
+        0.3125,
+        0.3125
+      ],
+      "reconstruction_diameter_mm": null,
+      "field_of_view_mm": 20.0,
+      "diameter_ratio": null,
+      "calibration_status": "verified",
+      "calibration_reason": "dicom_image_plane_pixel_spacing",
+      "line_pixels": 63.0,
+      "line_mm": 19.6875,
+      "expected_line_mm_from_tags": 19.6875,
+      "line_matches_tags": true
+    },
+    {
+      "file": "MR2_J2KR.dcm",
+      "available": true,
+      "source": "pydicom 3.0.2 test data (pydicom.data.get_testdata_file)",
+      "original_sha256": "707f0a1b648b79f17b61e241af31fb9edea7fe596681a4bcab6cce890300a9a5",
+      "modality": "MR",
+      "transfer_syntax": "1.2.840.10008.1.2.4.90",
+      "rows": 1024,
+      "columns": 1024,
+      "pixel_spacing_mm": [
+        0.195313,
+        0.195313
+      ],
+      "reconstruction_diameter_mm": null,
+      "field_of_view_mm": 200.000512,
+      "diameter_ratio": null,
+      "calibration_status": "verified",
+      "calibration_reason": "dicom_image_plane_pixel_spacing",
+      "line_pixels": 1023.0,
+      "line_mm": 199.805199,
+      "expected_line_mm_from_tags": 199.805199,
+      "line_matches_tags": true
+    }
+  ]
+}

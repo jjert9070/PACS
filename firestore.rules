@@ -2,8 +2,479 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /users/{uid}/review_records/{reviewId} {
+      function ownsReview() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validReview(d) {
+        let fields = ['owner_uid', 'review_id', 'operation_id', 'revision',
+                      'request_hash', 'snapshot_json', 'source_ref_json', 'saved_at'];
+        return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.review_id == reviewId
+          && reviewId.matches('^[0-9a-f]{32}$')
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.revision is int && d.revision > 0
+          && d.snapshot_json is string && d.snapshot_json.size() <= 60000
+          && d.source_ref_json is string && d.source_ref_json.size() <= 4096
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/review_records/$(reviewId)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get: if ownsReview();
+      allow create: if ownsReview() && validReview(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsReview() && validReview(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && pairedVersion(request.resource.data);
+      match /versions/{operationId} {
+        allow get, list: if ownsReview();
+        allow create: if ownsReview() && validReview(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/review_records/$(reviewId)).data
+            == request.resource.data;
+      }
+    }
+    function validDicomUid(value) {
+      return value is string && value.size() <= 64
+        && value.matches('^(0|[1-9][0-9]*)([.](0|[1-9][0-9]*))+$');
+    }
+    match /users/{uid}/dicom_uid_claims/{claimKey} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && claimKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'dicom_uid', 'role'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'dicom_uid', 'role'])
+        && request.resource.data.owner_uid == uid
+        && validDicomUid(request.resource.data.dicom_uid)
+        && request.resource.data.role in ['study', 'series', 'instance'];
+      // A UID cannot be reassigned to another object role.
+    }
+    match /users/{uid}/dicom_instances/{instanceKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function matchesParents(d) {
+        let study = get(/databases/$(database)/documents/users/$(uid)/studies/$(d.study_key)).data;
+        let series = get(/databases/$(database)/documents/users/$(uid)/series/$(d.series_key)).data;
+        return study.owner_uid == uid && study.study_id == d.study_id
+          && study.patient_id == d.patient_id && study.issuer == d.issuer
+          && series.owner_uid == uid && series.study_id == d.study_id
+          && series.series_id == d.series_id && series.study_key == d.study_key
+          && series.modality == d.modality && series.body_region == d.body_region;
+      }
+      function matchingClaims(d) {
+        let study = get(/databases/$(database)/documents/users/$(uid)/dicom_uid_claims/$(d.study_key)).data;
+        let series = get(/databases/$(database)/documents/users/$(uid)/dicom_uid_claims/$(d.series_key)).data;
+        let instance = get(/databases/$(database)/documents/users/$(uid)/dicom_uid_claims/$(instanceKey)).data;
+        return study.owner_uid == uid && study.dicom_uid == d.study_id && study.role == 'study'
+          && series.owner_uid == uid && series.dicom_uid == d.series_id && series.role == 'series'
+          && instance.owner_uid == uid && instance.dicom_uid == d.sop_uid && instance.role == 'instance';
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && instanceKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'issuer', 'patient_id', 'study_id', 'study_key', 'series_id', 'series_key', 'sop_uid', 'sop_class_uid', 'frame_count', 'modality', 'body_region', 'original_key', 'content_hash'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'issuer', 'patient_id', 'study_id', 'study_key', 'series_id', 'series_key', 'sop_uid', 'sop_class_uid', 'frame_count', 'modality', 'body_region', 'original_key', 'content_hash'])
+        && request.resource.data.owner_uid == uid
+        && validDicomUid(request.resource.data.study_id)
+        && validDicomUid(request.resource.data.series_id)
+        && validDicomUid(request.resource.data.sop_uid)
+        && validDicomUid(request.resource.data.sop_class_uid)
+        && request.resource.data.study_id != request.resource.data.series_id
+        && request.resource.data.study_id != request.resource.data.sop_uid
+        && request.resource.data.series_id != request.resource.data.sop_uid
+        && request.resource.data.sop_class_uid != request.resource.data.study_id
+        && request.resource.data.sop_class_uid != request.resource.data.series_id
+        && request.resource.data.sop_class_uid != request.resource.data.sop_uid
+        && request.resource.data.study_key is string && request.resource.data.study_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.series_key is string && request.resource.data.series_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.content_hash is string && request.resource.data.content_hash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.original_key == request.resource.data.content_hash + '.dcm'
+        && request.resource.data.frame_count is int && request.resource.data.frame_count >= 0
+        && request.resource.data.frame_count <= 2147483647
+        && matchesParents(request.resource.data) && matchingClaims(request.resource.data);
+      // No update or delete: same SOP UID and different bytes must be held for review.
+    }
+    match /users/{uid}/patients/{patientKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && patientKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'issuer', 'patient_id'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'issuer', 'patient_id'])
+        && request.resource.data.owner_uid == uid
+        && request.resource.data.issuer is string
+        && request.resource.data.issuer.size() > 0 && request.resource.data.issuer.size() <= 128
+        && request.resource.data.patient_id is string
+        && request.resource.data.patient_id.size() > 0 && request.resource.data.patient_id.size() <= 128;
+      // Identities are immutable: no update or delete permission.
+    }
+    match /users/{uid}/studies/{studyKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function matchesPatient(d) {
+        let patient = get(/databases/$(database)/documents/users/$(uid)/patients/$(d.patient_key)).data;
+        return patient.owner_uid == uid && patient.issuer == d.issuer
+          && patient.patient_id == d.patient_id;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && studyKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'study_id', 'patient_key', 'issuer', 'patient_id'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'study_id', 'patient_key', 'issuer', 'patient_id'])
+        && request.resource.data.owner_uid == uid
+        && request.resource.data.study_id is string
+        && request.resource.data.study_id.size() > 0 && request.resource.data.study_id.size() <= 128
+        && request.resource.data.patient_key is string
+        && request.resource.data.patient_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.issuer is string && request.resource.data.patient_id is string
+        && matchesPatient(request.resource.data);
+      // Study-patient associations are immutable: no update or delete permission.
+    }
+    match /users/{uid}/study_details/{studyKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validDetails(d) {
+        let study = get(/databases/$(database)/documents/users/$(uid)/studies/$(studyKey)).data;
+        return studyKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(['owner_uid', 'study_id', 'study_key', 'acquired_on', 'linkage_status', 'receipt_status'])
+          && d.keys().hasOnly(['owner_uid', 'study_id', 'study_key', 'acquired_on', 'linkage_status', 'receipt_status'])
+          && d.owner_uid == uid && d.study_key == studyKey
+          && d.study_id is string && d.study_id.size() > 0 && d.study_id.size() <= 128
+          && study.owner_uid == uid && study.study_id == d.study_id
+          && d.acquired_on is string
+          && (d.acquired_on == '' || d.acquired_on.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+          && d.linkage_status in ['unconfirmed', 'confirmed', 'conflict', 'on_hold']
+          && d.receipt_status in ['unknown', 'receiving', 'partial', 'failed'];
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validDetails(request.resource.data);
+      allow update: if isOwner() && validDetails(request.resource.data)
+        && request.resource.data.owner_uid == resource.data.owner_uid
+        && request.resource.data.study_id == resource.data.study_id
+        && request.resource.data.study_key == resource.data.study_key;
+      // No delete permission; clients use an update-time precondition for edits.
+    }
+    match /users/{uid}/series/{seriesKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function matchesStudy(d) {
+        let study = get(/databases/$(database)/documents/users/$(uid)/studies/$(d.study_key)).data;
+        return study.owner_uid == uid && study.study_id == d.study_id;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && seriesKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'study_id', 'study_key', 'series_id', 'modality', 'body_region'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'study_id', 'study_key', 'series_id', 'modality', 'body_region'])
+        && request.resource.data.owner_uid == uid
+        && request.resource.data.study_id is string && request.resource.data.study_id.size() > 0
+        && request.resource.data.study_id.size() <= 128
+        && request.resource.data.series_id is string && request.resource.data.series_id.size() > 0
+        && request.resource.data.series_id.size() <= 128
+        && request.resource.data.study_key is string
+        && request.resource.data.study_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.modality is string && request.resource.data.modality.size() <= 128
+        && request.resource.data.body_region is string && request.resource.data.body_region.size() <= 128
+        && matchesStudy(request.resource.data);
+      // Series associations are immutable: no update or delete permission.
+    }
+    match /users/{uid}/study_images/{imageKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function matchesStudy(d) {
+        let study = get(/databases/$(database)/documents/users/$(uid)/studies/$(d.study_key)).data;
+        return study.owner_uid == uid && study.study_id == d.study_id;
+      }
+      function matchesSeries(d) {
+        let series = get(/databases/$(database)/documents/users/$(uid)/series/$(d.series_key)).data;
+        return series.owner_uid == uid && series.series_id == d.series_id
+          && series.study_id == d.study_id && series.study_key == d.study_key;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && imageKey.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasAll(['owner_uid', 'study_id', 'study_key', 'series_id', 'series_key', 'image_id', 'original_key'])
+        && request.resource.data.keys().hasOnly(['owner_uid', 'study_id', 'study_key', 'series_id', 'series_key', 'image_id', 'original_key'])
+        && request.resource.data.owner_uid == uid
+        && request.resource.data.study_id is string && request.resource.data.study_id.size() > 0
+        && request.resource.data.study_id.size() <= 128
+        && request.resource.data.image_id is string && request.resource.data.image_id.size() > 0
+        && request.resource.data.image_id.size() <= 128
+        && request.resource.data.study_key is string
+        && request.resource.data.study_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.series_id is string && request.resource.data.series_id.size() > 0
+        && request.resource.data.series_id.size() <= 128
+        && request.resource.data.series_key is string
+        && request.resource.data.series_key.matches('^[0-9a-f]{64}$')
+        && request.resource.data.original_key is string
+        && request.resource.data.original_key.matches('^[0-9a-f]{64}\\.(png|jpg)$')
+        && matchesStudy(request.resource.data) && matchesSeries(request.resource.data);
+      // Image associations are immutable: no update or delete permission.
+    }
     match /starter_checks/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    match /users/{uid}/cases/{caseId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validCase(d) {
+        return caseId.matches('^[0-9a-f]{32}$')
+          && d.keys().hasAll(['owner_uid', 'title', 'note', 'provenance',
+            'source_id', 'original_key', 'original_name', 'file_format',
+            'width', 'height', 'byte_count', 'state', 'version',
+            'operation_id', 'record_json', 'saved_at'])
+          && d.keys().hasOnly(['owner_uid', 'title', 'note', 'provenance',
+            'source_id', 'original_key', 'original_name', 'file_format',
+            'width', 'height', 'byte_count', 'state', 'version',
+            'operation_id', 'record_json', 'saved_at'])
+          && d.owner_uid == uid && d.state == 'draft'
+          && d.title is string && d.title.size() > 0 && d.title.size() <= 120
+          && d.title.matches('.*[^\\s].*')
+          && d.note is string && d.note.size() <= 4000
+          && d.provenance is string && d.provenance.size() > 0 && d.provenance.size() <= 2000
+          && d.original_name is string && d.original_name.size() > 0 && d.original_name.size() <= 512
+          && d.source_id is string && d.source_id.matches('^[0-9a-f]{64}$')
+          && d.file_format in ['PNG', 'JPEG']
+          && d.original_key == d.source_id + (d.file_format == 'PNG' ? '.png' : '.jpg')
+          && d.width is int && d.width > 0 && d.height is int && d.height > 0
+          && d.width * d.height <= 20000000
+          && d.byte_count is int && d.byte_count > 0 && d.byte_count <= 20971520
+          && d.version is int && d.version > 0
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.record_json is string && d.record_json.size() <= 60000
+          && d.saved_at == request.time;
+      }
+      function matchingVersion(d) {
+        return getAfter(/databases/$(database)/documents/users/$(uid)/cases/$(caseId)/versions/$(d.operation_id)).data == d;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validCase(request.resource.data)
+        && request.resource.data.version == 1 && matchingVersion(request.resource.data);
+      allow update: if isOwner() && validCase(request.resource.data)
+        && request.resource.data.version == resource.data.version + 1
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'owner_uid', 'source_id', 'original_key', 'original_name',
+          'file_format', 'width', 'height', 'byte_count'])
+        && request.resource.data.operation_id != resource.data.operation_id
+        && matchingVersion(request.resource.data);
+      match /versions/{operationId} {
+        allow get, list: if isOwner();
+        allow create: if isOwner() && validCase(request.resource.data)
+          && operationId == request.resource.data.operation_id
+          && getAfter(/databases/$(database)/documents/users/$(uid)/cases/$(caseId)).data == request.resource.data;
+        // No update or delete: previous versions remain immutable.
+      }
+    }
+    match /users/{uid}/case_drafts/{draftId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner()
+        && draftId.matches('^[0-9a-f]{32}$')
+        && request.resource.data.keys().hasAll([
+          'owner_uid', 'title', 'note', 'stage', 'version', 'created_at'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'owner_uid', 'title', 'note', 'stage', 'version', 'created_at'
+        ])
+        && request.resource.data.owner_uid == uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.title.matches('.*[^\\s].*')
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 4000
+        && request.resource.data.stage == 'metadata_only'
+        && request.resource.data.version is int
+        && request.resource.data.version == 1
+        && request.resource.data.created_at == request.time;
+      // Drafts are immutable in the first milestone; no update or delete permission.
+    }
+    match /users/{uid}/reports/{reportId} {
+      function ownsReport() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validReport(d) {
+        let fields = ['owner_uid', 'report_id', 'operation_id', 'study_id',
+                      'study_key', 'revision', 'request_hash', 'snapshot_json',
+                      'source_ref_json', 'saved_at'];
+        return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.report_id == reportId
+          && reportId.matches('^[0-9a-f]{32}$')
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.study_id is string && d.study_id.size() > 0 && d.study_id.size() <= 128
+          && d.study_key is string && d.study_key.matches('^[0-9a-f]{64}$')
+          && d.revision is int && d.revision > 0
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.snapshot_json is string && d.snapshot_json.size() > 0 && d.snapshot_json.size() <= 60000
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/reports/$(reportId)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get, list: if ownsReport();
+      allow create: if ownsReport() && validReport(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsReport() && validReport(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.study_id == resource.data.study_id
+        && request.resource.data.study_key == resource.data.study_key
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && request.resource.data.operation_id != resource.data.operation_id
+        && pairedVersion(request.resource.data);
+      // Reports are never deleted; revisions preserve immutable snapshots.
+      match /versions/{operationId} {
+        allow get, list: if ownsReport();
+        allow create: if ownsReport() && validReport(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/reports/$(reportId)).data
+            == request.resource.data;
+        // No update or delete: report version snapshots remain immutable.
+      }
+    }
+    match /users/{uid}/audit_logs/{eventId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validAuditLog(d) {
+        let fields = ['owner_uid', 'event_id', 'actor_uid', 'action',
+                      'target_type', 'target_id', 'outcome', 'reason',
+                      'occurred_at', 'details_json', 'saved_at'];
+        return eventId.matches('^[0-9a-f]{32}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.event_id == eventId && d.actor_uid == uid
+          && d.action in ['view', 'register', 'conflict', 'edit', 'report_save',
+                          'report_export', 'anonymize_export', 'hold_resolve',
+                          'access_denied', 'role_change']
+          && d.target_type is string && d.target_type.size() > 0 && d.target_type.size() <= 64
+          && d.target_id is string && d.target_id.size() > 0 && d.target_id.size() <= 128
+          && d.outcome in ['success', 'denied', 'conflict', 'failed']
+          && d.reason is string && d.reason.size() <= 256
+          && d.occurred_at is string && d.occurred_at.size() > 0 && d.occurred_at.size() <= 64
+          && d.details_json is string && d.details_json.size() <= 8192
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validAuditLog(request.resource.data);
+      // Append-only immutable audit trail: no update or delete permission.
+    }
+    match /users/{uid}/hold_resolutions/{resolutionId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validHoldResolution(d) {
+        let fields = ['owner_uid', 'resolution_id', 'hold_key', 'sop_uid',
+                      'action', 'reason', 'before_json', 'after_json',
+                      'actor_uid', 'saved_at'];
+        return resolutionId.matches('^[0-9a-f]{32}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.resolution_id == resolutionId && d.actor_uid == uid
+          && d.hold_key is string && d.hold_key.matches('^[0-9a-f]{64}$')
+          && validDicomUid(d.sop_uid)
+          && d.action in ['approve', 'reassign']
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+          && d.reason.matches('.*[^\\s].*')
+          && d.before_json is string && d.before_json.size() > 0 && d.before_json.size() <= 16384
+          && d.after_json is string && d.after_json.size() > 0 && d.after_json.size() <= 16384
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validHoldResolution(request.resource.data);
+      // Immutable correction history: no update or delete permission.
+    }
+    match /users/{uid}/role_assignments/{targetUid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function isAdminOwner() {
+        return request.auth != null && request.auth.uid == uid
+          && 'role' in request.auth.token && request.auth.token.role == 'admin';
+      }
+      function validRoleAssignment(d) {
+        let fields = ['owner_uid', 'target_uid', 'role', 'updated_by', 'reason', 'saved_at'];
+        return targetUid.size() > 0 && targetUid.size() <= 128
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.target_uid == targetUid && d.updated_by == request.auth.uid
+          && d.role in ['viewer', 'reviewer', 'admin']
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 256
+          && d.reason.matches('.*[^\\s].*')
+          && d.saved_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create, update: if isAdminOwner() && targetUid != request.auth.uid
+        && validRoleAssignment(request.resource.data);
+      // Role assignments are admin-managed without self-escalation; no delete permission.
+    }
+    match /users/{uid}/viewer_overlays/{overlayKey} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validOverlay(d) {
+        let fields = ['owner_uid', 'overlay_key', 'source_ref_json',
+                      'drawings_json', 'key_image', 'updated_at'];
+        return overlayKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid && d.overlay_key == overlayKey
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.drawings_json is string && d.drawings_json.size() >= 2 && d.drawings_json.size() <= 60000
+          && d.key_image is bool
+          && d.updated_at == request.time;
+      }
+      allow get, list: if isOwner();
+      allow create: if isOwner() && validOverlay(request.resource.data);
+      allow update: if isOwner() && validOverlay(request.resource.data)
+        && request.resource.data.source_ref_json == resource.data.source_ref_json;
+      // No delete permission; updates can clear drawings_json to '[]' and key_image to false.
+    }
+    match /users/{uid}/dental_findings/{findingKey} {
+      function ownsFinding() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      function validFinding(d) {
+        let fields = ['owner_uid', 'source_ref_json', 'content_json', 'reason',
+                      'revision', 'operation_id', 'request_hash', 'saved_at'];
+        return findingKey.matches('^[0-9a-f]{64}$')
+          && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+          && d.owner_uid == uid
+          && d.source_ref_json is string && d.source_ref_json.size() > 0 && d.source_ref_json.size() <= 4096
+          && d.content_json is string && d.content_json.size() > 0 && d.content_json.size() <= 60000
+          && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 500
+          && d.revision is int && d.revision > 0
+          && d.operation_id is string && d.operation_id.matches('^[0-9a-f]{32}$')
+          && d.request_hash is string && d.request_hash.matches('^[0-9a-f]{64}$')
+          && d.saved_at == request.time;
+      }
+      function pairedVersion(d) {
+        let op = d.operation_id;
+        let path = /databases/$(database)/documents/users/$(uid)/dental_findings/$(findingKey)/versions/$(op);
+        return !exists(path) && getAfter(path).data == d;
+      }
+      allow get: if ownsFinding();
+      allow create: if ownsFinding() && validFinding(request.resource.data)
+        && request.resource.data.revision == 1 && pairedVersion(request.resource.data);
+      allow update: if ownsFinding() && validFinding(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.source_ref_json == resource.data.source_ref_json
+        && pairedVersion(request.resource.data);
+      match /versions/{operationId} {
+        allow get, list: if ownsFinding();
+        allow create: if ownsFinding() && validFinding(request.resource.data)
+          && request.resource.data.operation_id == operationId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/dental_findings/$(findingKey)).data
+            == request.resource.data;
+      }
     }
   }
 }

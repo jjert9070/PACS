@@ -1,0 +1,548 @@
+{
+  "note": "Synthetic data, mocked Firestore. Tokens and times are opaque placeholders. Pass snapshot.version_token as expected_version on the next save.",
+  "save_review": {
+    "saved": {
+      "status": "saved",
+      "code": "ok",
+      "stage": "complete",
+      "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "snapshot": {
+        "annotations": [],
+        "display_mapping": {
+          "display_mapping": {
+            "center": 40.0,
+            "inverted": false,
+            "method": "dicom_window",
+            "version": "1.1.1",
+            "width": 400.0
+          },
+          "format": "DICOM",
+          "frame_count": 1,
+          "pixel": {
+            "bits_allocated": 16,
+            "bits_stored": 12,
+            "columns": 256,
+            "photometric": "MONOCHROME2",
+            "pixel_representation": 0,
+            "rescale_intercept": -1024.0,
+            "rescale_slope": 1.0,
+            "rows": 256
+          },
+          "reader": {
+            "pydicom": "3.0.2"
+          },
+          "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "transfer_syntax_uid": "1.2.840.10008.1.2.1"
+        },
+        "processing": {
+          "algorithm_id": "gaussian_blur",
+          "algorithm_version": "2.0.0",
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "environment": {
+            "libraries": {
+              "pillow": "old"
+            }
+          },
+          "parameters": {
+            "radius": 2
+          },
+          "result_key": "<sha256 of encoded result png>.png",
+          "roi": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "statistics": {
+            "bounds": [
+              20,
+              20,
+              100,
+              100
+            ],
+            "brightness_method": "pillow_L_v1",
+            "calculation": {
+              "brightness_method": "pillow_L_v1",
+              "calculation_dtype": "float64",
+              "ddof": 0,
+              "numpy": "2.2.6",
+              "pillow": "13.0.0",
+              "variance_definition": "population"
+            },
+            "coordinate_system": "exif_transposed_original_pixels_v1",
+            "height": 80,
+            "original": {
+              "mean": 46.5975,
+              "pixel_count": 6400,
+              "population_variance": 2506.3779937500008
+            },
+            "result": {
+              "mean": 46.6459375,
+              "pixel_count": 6400,
+              "population_variance": 2305.082452246094
+            },
+            "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+            "width": 80
+          }
+        },
+        "review_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roi": [
+          20,
+          20,
+          100,
+          100
+        ],
+        "roi_statistics": {
+          "bounds": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "brightness_method": "pillow_L_v1",
+          "calculation": {
+            "brightness_method": "pillow_L_v1",
+            "calculation_dtype": "float64",
+            "ddof": 0,
+            "numpy": "2.2.6",
+            "pillow": "13.0.0",
+            "variance_definition": "population"
+          },
+          "coordinate_system": "exif_transposed_original_pixels_v1",
+          "height": 80,
+          "original": {
+            "mean": 46.5975,
+            "pixel_count": 6400,
+            "population_variance": 2506.3779937500008
+          },
+          "result": {
+            "mean": 46.6459375,
+            "pixel_count": 6400,
+            "population_variance": 2305.082452246094
+          },
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "width": 80
+        },
+        "schema": "pacs_review_v1",
+        "source_ref": {
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "file_format": "DICOM",
+          "frame_index": 0,
+          "height": 256,
+          "object_id": "2.25.63530155394486599675048569953311563220",
+          "owner_uid": "owner",
+          "patient_id": "SYN-0001",
+          "patient_issuer": "PACS-EDU-SYNTH",
+          "project_id": "p",
+          "schema": "pacs_source_ref_v1",
+          "series_id": "2.25.28058702855470118505491159380278295257",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "study_id": "2.25.149507806656562660610365608692914628253",
+          "width": 256
+        },
+        "version_token": "<opaque version token>",
+        "revision": 1,
+        "saved_at": "<server time>",
+        "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "current_version": "<opaque version token>",
+      "file_saved": true,
+      "retryable": false
+    },
+    "reused (same operation_id and same draft resent)": {
+      "status": "reused",
+      "code": "ok",
+      "stage": "complete",
+      "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "snapshot": {
+        "annotations": [],
+        "display_mapping": {
+          "display_mapping": {
+            "center": 40.0,
+            "inverted": false,
+            "method": "dicom_window",
+            "version": "1.1.1",
+            "width": 400.0
+          },
+          "format": "DICOM",
+          "frame_count": 1,
+          "pixel": {
+            "bits_allocated": 16,
+            "bits_stored": 12,
+            "columns": 256,
+            "photometric": "MONOCHROME2",
+            "pixel_representation": 0,
+            "rescale_intercept": -1024.0,
+            "rescale_slope": 1.0,
+            "rows": 256
+          },
+          "reader": {
+            "pydicom": "3.0.2"
+          },
+          "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "transfer_syntax_uid": "1.2.840.10008.1.2.1"
+        },
+        "processing": {
+          "algorithm_id": "gaussian_blur",
+          "algorithm_version": "2.0.0",
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "environment": {
+            "libraries": {
+              "pillow": "old"
+            }
+          },
+          "parameters": {
+            "radius": 2
+          },
+          "result_key": "<sha256 of encoded result png>.png",
+          "roi": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "statistics": {
+            "bounds": [
+              20,
+              20,
+              100,
+              100
+            ],
+            "brightness_method": "pillow_L_v1",
+            "calculation": {
+              "brightness_method": "pillow_L_v1",
+              "calculation_dtype": "float64",
+              "ddof": 0,
+              "numpy": "2.2.6",
+              "pillow": "13.0.0",
+              "variance_definition": "population"
+            },
+            "coordinate_system": "exif_transposed_original_pixels_v1",
+            "height": 80,
+            "original": {
+              "mean": 46.5975,
+              "pixel_count": 6400,
+              "population_variance": 2506.3779937500008
+            },
+            "result": {
+              "mean": 46.6459375,
+              "pixel_count": 6400,
+              "population_variance": 2305.082452246094
+            },
+            "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+            "width": 80
+          }
+        },
+        "review_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roi": [
+          20,
+          20,
+          100,
+          100
+        ],
+        "roi_statistics": {
+          "bounds": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "brightness_method": "pillow_L_v1",
+          "calculation": {
+            "brightness_method": "pillow_L_v1",
+            "calculation_dtype": "float64",
+            "ddof": 0,
+            "numpy": "2.2.6",
+            "pillow": "13.0.0",
+            "variance_definition": "population"
+          },
+          "coordinate_system": "exif_transposed_original_pixels_v1",
+          "height": 80,
+          "original": {
+            "mean": 46.5975,
+            "pixel_count": 6400,
+            "population_variance": 2506.3779937500008
+          },
+          "result": {
+            "mean": 46.6459375,
+            "pixel_count": 6400,
+            "population_variance": 2305.082452246094
+          },
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "width": 80
+        },
+        "schema": "pacs_review_v1",
+        "source_ref": {
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "file_format": "DICOM",
+          "frame_index": 0,
+          "height": 256,
+          "object_id": "2.25.63530155394486599675048569953311563220",
+          "owner_uid": "owner",
+          "patient_id": "SYN-0001",
+          "patient_issuer": "PACS-EDU-SYNTH",
+          "project_id": "p",
+          "schema": "pacs_source_ref_v1",
+          "series_id": "2.25.28058702855470118505491159380278295257",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "study_id": "2.25.149507806656562660610365608692914628253",
+          "width": 256
+        },
+        "version_token": "<opaque version token>",
+        "revision": 1,
+        "saved_at": "<server time>",
+        "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "current_version": "<opaque version token>",
+      "file_saved": true,
+      "retryable": false
+    },
+    "conflict: stale_version (saved from an older version_token)": {
+      "status": "conflict",
+      "code": "stale_version",
+      "stage": "validation",
+      "operation_id": "cccccccccccccccccccccccccccccccc",
+      "snapshot": null,
+      "current_version": "<opaque version token>",
+      "file_saved": false,
+      "retryable": false
+    },
+    "conflict: operation_payload_mismatch (same operation_id, different draft)": {
+      "status": "conflict",
+      "code": "operation_payload_mismatch",
+      "stage": "metadata",
+      "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "snapshot": null,
+      "current_version": null,
+      "file_saved": false,
+      "retryable": false
+    },
+    "rejected: source_mismatch (other owner)": {
+      "status": "rejected",
+      "code": "source_mismatch",
+      "stage": "validation",
+      "operation_id": "dddddddddddddddddddddddddddddddd",
+      "snapshot": null,
+      "current_version": null,
+      "file_saved": false,
+      "retryable": false
+    },
+    "failed: result file not written": {
+      "status": "failed",
+      "code": "local_storage_failure",
+      "stage": "result_file",
+      "operation_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "snapshot": null,
+      "current_version": null,
+      "file_saved": false,
+      "retryable": false
+    },
+    "failed: metadata after the result file (retry with retry_review)": {
+      "status": "failed",
+      "code": "remote_failure",
+      "stage": "metadata",
+      "operation_id": "ffffffffffffffffffffffffffffffff",
+      "snapshot": null,
+      "current_version": null,
+      "file_saved": true,
+      "retryable": true
+    }
+  },
+  "load_review": {
+    "ok": {
+      "status": "ok",
+      "code": "ok",
+      "snapshot": {
+        "annotations": [],
+        "display_mapping": {
+          "display_mapping": {
+            "center": 40.0,
+            "inverted": false,
+            "method": "dicom_window",
+            "version": "1.1.1",
+            "width": 400.0
+          },
+          "format": "DICOM",
+          "frame_count": 1,
+          "pixel": {
+            "bits_allocated": 16,
+            "bits_stored": 12,
+            "columns": 256,
+            "photometric": "MONOCHROME2",
+            "pixel_representation": 0,
+            "rescale_intercept": -1024.0,
+            "rescale_slope": 1.0,
+            "rows": 256
+          },
+          "reader": {
+            "pydicom": "3.0.2"
+          },
+          "sop_class_uid": "1.2.840.10008.5.1.4.1.1.2",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "transfer_syntax_uid": "1.2.840.10008.1.2.1"
+        },
+        "processing": {
+          "algorithm_id": "gaussian_blur",
+          "algorithm_version": "2.0.0",
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "environment": {
+            "libraries": {
+              "pillow": "old"
+            }
+          },
+          "parameters": {
+            "radius": 2
+          },
+          "result_key": "<sha256 of encoded result png>.png",
+          "roi": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "statistics": {
+            "bounds": [
+              20,
+              20,
+              100,
+              100
+            ],
+            "brightness_method": "pillow_L_v1",
+            "calculation": {
+              "brightness_method": "pillow_L_v1",
+              "calculation_dtype": "float64",
+              "ddof": 0,
+              "numpy": "2.2.6",
+              "pillow": "13.0.0",
+              "variance_definition": "population"
+            },
+            "coordinate_system": "exif_transposed_original_pixels_v1",
+            "height": 80,
+            "original": {
+              "mean": 46.5975,
+              "pixel_count": 6400,
+              "population_variance": 2506.3779937500008
+            },
+            "result": {
+              "mean": 46.6459375,
+              "pixel_count": 6400,
+              "population_variance": 2305.082452246094
+            },
+            "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+            "width": 80
+          }
+        },
+        "review_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "roi": [
+          20,
+          20,
+          100,
+          100
+        ],
+        "roi_statistics": {
+          "bounds": [
+            20,
+            20,
+            100,
+            100
+          ],
+          "brightness_method": "pillow_L_v1",
+          "calculation": {
+            "brightness_method": "pillow_L_v1",
+            "calculation_dtype": "float64",
+            "ddof": 0,
+            "numpy": "2.2.6",
+            "pillow": "13.0.0",
+            "variance_definition": "population"
+          },
+          "coordinate_system": "exif_transposed_original_pixels_v1",
+          "height": 80,
+          "original": {
+            "mean": 46.5975,
+            "pixel_count": 6400,
+            "population_variance": 2506.3779937500008
+          },
+          "result": {
+            "mean": 46.6459375,
+            "pixel_count": 6400,
+            "population_variance": 2305.082452246094
+          },
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "width": 80
+        },
+        "schema": "pacs_review_v1",
+        "source_ref": {
+          "coordinate_space": "exif_transposed_original_pixels_v1",
+          "file_format": "DICOM",
+          "frame_index": 0,
+          "height": 256,
+          "object_id": "2.25.63530155394486599675048569953311563220",
+          "owner_uid": "owner",
+          "patient_id": "SYN-0001",
+          "patient_issuer": "PACS-EDU-SYNTH",
+          "project_id": "p",
+          "schema": "pacs_source_ref_v1",
+          "series_id": "2.25.28058702855470118505491159380278295257",
+          "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+          "study_id": "2.25.149507806656562660610365608692914628253",
+          "width": 256
+        },
+        "revision": 1,
+        "version_token": "<opaque version token>",
+        "operation_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "saved_at": "<server time>"
+      },
+      "source": {
+        "type": "ViewerSource",
+        "source_id": "ede6e8726f541c3035054c9d4651789569635868e8fc3a4aea00affc890a3cce",
+        "file_format": "DICOM",
+        "size": [
+          256,
+          256
+        ]
+      },
+      "processing_record": {
+        "type": "ProcessingRecord",
+        "algorithm_id": "gaussian_blur",
+        "algorithm_version": "2.0.0",
+        "parameters": {
+          "radius": 2
+        },
+        "roi": [
+          20,
+          20,
+          100,
+          100
+        ],
+        "environment": {
+          "libraries": {
+            "pillow": "old"
+          }
+        },
+        "result_size": [
+          256,
+          256
+        ]
+      }
+    },
+    "not_found": {
+      "status": "not_found",
+      "code": "not_found",
+      "snapshot": null,
+      "source": null,
+      "processing_record": null
+    },
+    "failed: original_unavailable": {
+      "status": "failed",
+      "code": "original_unavailable",
+      "snapshot": null,
+      "source": null,
+      "processing_record": null
+    }
+  }
+}

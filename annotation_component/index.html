@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:transparent;color:#dce6f3;font:13px system-ui,sans-serif}
+#stage{position:relative;display:flex;align-items:center;justify-content:center;min-height:260px;height:420px;background:#090e16;border:2px solid #35445b;border-radius:8px;touch-action:none;overflow:hidden;box-sizing:border-box}
+#image{display:block;max-width:100%;max-height:100%;width:auto;height:auto;user-select:none;pointer-events:none}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#status{padding:6px 2px;min-height:18px} .active{border-color:#38bdf8!important}
+</style><div id="stage" aria-label="원본 좌표 주석 영상"><img id="image" alt="선택한 검사 영상"><canvas id="overlay"></canvas></div><div id="status" role="status"></div>
+<script>
+const stage=document.getElementById('stage'), image=document.getElementById('image'), overlay=document.getElementById('overlay'), status=document.getElementById('status');
+let args=null, gesture=null;
+function send(type,fields={}){parent.postMessage({isStreamlitMessage:true,type,...fields},'*')}
+function resize(){gesture=null;overlay.width=stage.clientWidth;overlay.height=stage.clientHeight;send('streamlit:setFrameHeight',{height:stage.offsetHeight+32})}
+function inside(p,r){return p[0]>=r.left&&p[0]<r.right&&p[1]>=r.top&&p[1]<r.bottom}
+function clear(){overlay.getContext('2d').clearRect(0,0,overlay.width,overlay.height)}
+window.addEventListener('message',event=>{
+ if(event.data.type!=='streamlit:render')return;
+ const next=event.data.args;
+ if(!args||args.source_id!==next.source_id||args.view_revision!==next.view_revision||args.tool!==next.tool||args.enabled!==next.enabled){gesture=null;clear()}
+ args=next;image.src=args.image;stage.classList.toggle('active',args.enabled);
+ status.textContent=args.enabled?'활성 창 · '+({select:'주석 선택',line:'선 드래그',rectangle:'사각형 드래그',roi:'ROI 드래그'}[args.tool]||''):'활성 창을 선택하면 조작할 수 있습니다.';
+});
+image.onload=resize;new ResizeObserver(resize).observe(stage);
+stage.addEventListener('pointerdown',event=>{
+ if(!args||!args.enabled||event.button!==0)return;
+ const rect=image.getBoundingClientRect(), point=[event.clientX,event.clientY];
+ if(!inside(point,rect)){status.textContent='영상 여백입니다. 영상 안에서 조작하세요.';return}
+ gesture={start:point,rect,token:args.source_id+':'+args.view_revision,tool:args.tool};stage.setPointerCapture(event.pointerId);event.preventDefault();
+});
+stage.addEventListener('pointermove',event=>{
+ if(!gesture)return;clear();const box=stage.getBoundingClientRect(),c=overlay.getContext('2d');
+ c.strokeStyle='#38bdf8';c.lineWidth=2;c.beginPath();
+ const x=gesture.start[0]-box.left,y=gesture.start[1]-box.top,ex=event.clientX-box.left,ey=event.clientY-box.top;
+ if(gesture.tool==='line'){c.moveTo(x,y);c.lineTo(ex,ey)}else c.rect(x,y,ex-x,ey-y);c.stroke();
+});
+stage.addEventListener('pointerup',event=>{
+ if(!gesture)return;const g=gesture;gesture=null;clear();const end=[event.clientX,event.clientY],r=image.getBoundingClientRect();
+ if(!args||!args.enabled||g.token!==args.source_id+':'+args.view_revision||g.tool!==args.tool||!inside(end,r)||Math.abs(r.left-g.rect.left)>0.5||Math.abs(r.top-g.rect.top)>0.5||Math.abs(r.width-g.rect.width)>0.5||Math.abs(r.height-g.rect.height)>0.5){status.textContent='영상 밖으로 이동했거나 보기가 바뀌어 조작을 취소했습니다.';return}
+ send('streamlit:setComponentValue',{dataType:'json',value:{event_id:crypto.randomUUID(),pane_id:args.pane_id,source_id:args.source_id,view_revision:args.view_revision,tool:args.tool,start:g.start,end,image_rect:[r.left,r.top,r.width,r.height]}});
+});
+stage.addEventListener('pointercancel',()=>{gesture=null;clear()});
+send('streamlit:componentReady',{apiVersion:1});send('streamlit:setFrameHeight',{height:456});
+</script></html>

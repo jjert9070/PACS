@@ -7,3 +7,15 @@ __pycache__/
 /service-account*.json
 /firebase-adminsdk*.json
 .idea
+/.local-data/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/*.tsbuildinfo
+/frontend/.env*
+/frontend/coverage/
+/verification/frontend/*/live-dicom/
+/verification/frontend-build-qa.log
+/verification/frontend-format.log
+/dataset
+/manuals_local/
+/firebase-debug.log
