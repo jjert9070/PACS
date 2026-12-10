@@ -163,11 +163,11 @@ class EnsembleTests(unittest.TestCase):
                     mapping[f"{split}/{name}"] = {"case": split, "slice": 0}
             (root / "mapping.json").write_text(json.dumps(mapping))
             audit(root, root)
-            report = json.loads((root / "audit.json").read_text())
+            report = json.loads((root / "audit.json").read_text(encoding="utf-8"))
             self.assertEqual(report["train"]["short_side_below_16px"], 1)
             self.assertEqual(report["train"]["unlabelled_images"], 1)
             self.assertFalse(report["clinical_label_review_completed"])
-            rows = (root / "train-positive-only.txt").read_text().splitlines()
+            rows = (root / "train-positive-only.txt").read_text(encoding="utf-8").splitlines()
             self.assertEqual(
                 rows, [(root / "images/train/positive.png").resolve().as_posix()]
             )
