@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ScanLine } from "lucide-react";
 import { ApiClient } from "../../shared/api";
 import type { Session } from "../../entities";
-import { LoginParticles } from "./LoginParticles";
 
 export function Login({
   api,
@@ -26,8 +25,7 @@ export function Login({
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [remember, setRemember] = useState(() => !!remembered()),
-    [paused, setPaused] = useState(false);
+  const [remember, setRemember] = useState(() => !!remembered());
   return (
     <div className="login-shell">
       <main className="login-page">
@@ -40,7 +38,6 @@ export function Login({
           alt="MRI 검사 장비"
         />
         <div className="login-shade" />
-        <LoginParticles paused={paused} />
         <a className="login-brand brand" href="#login">
           <ScanLine /> PACS <span>CLINICAL WORKSTATION</span>
         </a>
@@ -146,14 +143,6 @@ export function Login({
             {busy ? "로그인 확인 중…" : "로그인 →"}
           </button>
         </form>
-        <button
-          type="button"
-          className="motion-toggle"
-          onClick={() => setPaused((n) => !n)}
-          aria-pressed={paused}
-        >
-          {paused ? "배경 움직임 켜기" : "배경 움직임 끄기"}
-        </button>
         <p className="hint">
           프로젝트 {__PACS_PROJECT_ID__}{" "}
           <br />
