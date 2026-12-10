@@ -304,6 +304,7 @@ def exercise_viewer_tools(page):
     original = volume_luminance()
     overlay = page.get_by_label("3D 볼륨 가위 자유곡선 영역")
     rect = overlay.bounding_box()
+    pane_before_cut = volume.bounding_box()
     x, y, width, height = (rect[key] for key in ("x", "y", "width", "height"))
     page.mouse.move(x + 5, y + 5)
     page.mouse.down()
@@ -312,6 +313,12 @@ def exercise_viewer_tools(page):
     page.mouse.up()
     restore = page.get_by_role("button", name="지운 영역 복원")
     expect(restore).to_be_visible()
+    pane_after_cut = volume.bounding_box()
+    for edge in ("y", "height"):
+        assert abs(pane_before_cut[edge] - pane_after_cut[edge]) <= 1, (
+            f"Showing the scissors restore button moved the volume pane: {edge} "
+            f"{pane_before_cut[edge]} to {pane_after_cut[edge]}"
+        )
     assert canvas.screenshot() == axial_before_cut, "3D cut changed the Axial Slab image"
 
     cut = volume_luminance()

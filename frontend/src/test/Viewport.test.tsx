@@ -10,6 +10,7 @@ const gpu = vi.hoisted(() => ({
   setStack: vi.fn(async () => {}),
   getCurrentImageIdIndex: () => 0,
   setViewPresentation: () => {},
+  setCamera: () => {},
   setPan: () => {},
   setProperties: () => {},
   resetProperties: () => {},

@@ -34,6 +34,29 @@ export function ReportTemplatePreview() {
   );
 }
 
+export type ReportVersionRef = Pick<ReportSnapshot, "source_ref" | "report_id" | "revision">;
+
+function VersionActions({ snapshot, onLoad, onPdf }: {
+  snapshot: ReportSnapshot;
+  onLoad: (version: ReportVersionRef) => void;
+  onPdf: (version: ReportVersionRef) => void;
+}) {
+  const [revision, setRevision] = useState(String(snapshot.revision));
+  const value = Number(revision);
+  const valid = Number.isInteger(value) && value >= 1 && value <= snapshot.revision;
+  const version = { report_id: snapshot.report_id, source_ref: snapshot.source_ref, revision: value };
+  return (
+    <div className="actions">
+      {snapshot.revision > 1 && <label>열람할 버전 (1~{snapshot.revision})
+        <input type="number" min={1} max={snapshot.revision} value={revision}
+          onChange={(event) => setRevision(event.target.value)} />
+      </label>}
+      <button disabled={!valid} onClick={() => onLoad(version)}>해당 버전 열기</button>
+      <button disabled={!valid} onClick={() => onPdf(version)}>PDF</button>
+    </div>
+  );
+}
+
 export function ReportPanel({
   frame,
   busy,
@@ -52,8 +75,8 @@ export function ReportPanel({
   onSave: () => void;
   onResetPending: () => void;
   onHistory: () => Promise<ReportSnapshot[]>;
-  onLoad: (snapshot: ReportSnapshot) => void;
-  onPdf: (snapshot: ReportSnapshot, preview?: boolean) => void;
+  onLoad: (snapshot: ReportVersionRef) => void;
+  onPdf: (snapshot: ReportVersionRef, preview?: boolean) => void;
   onRebase: () => void;
   onError: (error: Error) => void;
 }) {
@@ -253,10 +276,7 @@ export function ReportPanel({
                 시리즈 …{snapshot.source_ref.series_id.slice(-8)} · 원본 …
                 {snapshot.source_ref.object_id.slice(-8)}
               </small>
-              <div className="actions">
-                <button onClick={() => onLoad(snapshot)}>해당 버전 열기</button>
-                <button onClick={() => onPdf(snapshot)}>PDF</button>
-              </div>
+              <VersionActions snapshot={snapshot} onLoad={onLoad} onPdf={onPdf} />
             </article>
           ))}
         </section>

@@ -153,12 +153,13 @@ export function Register({
             setUploadedCount(received.size);
             setExpectedCount(status.total);
             const pending = files.filter(({ uid }) => !received.has(uid));
+            const alreadyReceived = received.size;
             let partialFailureMessage = "";
             await runSelectiveRepeat(
               pending,
               async ({ file }, seq, attempt) => {
                 if (attempt > 1) setMessage("");
-                const index = received.size + Math.min(seq, pending.length - 1);
+                const index = alreadyReceived + seq;
                 const displayIndex = Math.min(index, Math.max(0, status.total - 1));
                 setTransfer({ index: displayIndex, percent: 0 });
                 const data = new FormData();
