@@ -24,7 +24,7 @@
 
 | 실행 경로 | 실행 명령 / 접속 주소 | 상태 |
 |---|---|---|
-| **메인 웹 워크스테이션 (React + FastAPI)** | `http://s.jedutools.io:20203/` (로컬: `uvicorn api.main:app` + `npm run dev`) | 배포 및 라이브 검증 완료 |
+| **메인 웹 워크스테이션 (React + FastAPI)** | <https://s.jedutools.io:23042/> (로컬: `uvicorn api.main:app` + `npm run dev`) | 배포 및 라이브 검증 완료 |
 | **레거시 Streamlit 호환 경로** | `uv run --locked --env-file .env streamlit run app.py` | `src/pacs/legacy_streamlit/` 격리 및 루트 호환 심 유지, CI 통과 |
 
 - **교수 확인 필요 항목**: 최종 제출 시 메인 React + FastAPI 웹 워크스테이션 제출 허용 여부와 레거시 `streamlit run app.py` 동시 제출 요건을 최종 확인합니다.
