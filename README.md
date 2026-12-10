@@ -1,8 +1,8 @@
 # PACS Clinical Workstation (교육 및 연구용 웹 PACS)
 
-팀원 세 명(A, B, C)이 설계서(`병원영상검사시스템_팀공유_설계서`)와 공통 개발 계약, 그리고 국제 의료기기 소프트웨어 표준(IEC 62366-1, ISO 14971, IEC 81001-5-1, DICOM PS3.15, IHE BIR/KIN/ATNA, WCAG 2.1 AA)을 기준으로 개발하고 실서버에서 검증한 웹 PACS 워크스테이션 저장소입니다.
+세 명의 팀원이 대학 과제와 연구를 위해 개발한 웹 PACS 워크스테이션입니다. DICOM 영상 등록과 조회, 2D 영상처리와 계측, MPR과 3D 볼륨 표시, 치과 CBCT의 결손 공간 검출 결과 검토를 지원합니다. 설계와 시험에 참고한 표준 및 검증 범위는 [주요 문서](#6-주요-문서-인덱스)에서 확인할 수 있습니다.
 
-- **라이브 데모 (JCloud)**: `https://s.jedutools.io:23042/` (`202446129-pacs` 운영 웹서버, HTTP/2 및 TLS 1.3 적용, `http://` 자동 301 리다이렉트, [하드웨어 토폴로지 설계서](docs/architecture/hardware-topology.md))
+- **접속 및 시연** — 팀 계정으로 로그인한 뒤 검사 목록에서 공개 시험 CBCT를 선택합니다. [JCloud 시연 사이트](https://s.jedutools.io:23042/), [하드웨어 토폴로지](docs/architecture/hardware-topology.md)
 - **아키텍처**: React + TypeScript + Cornerstone3D + VTK.js (`frontend/`, 6계층 FSD) / FastAPI REST API (`api/`, 9개 도메인 라우터) / Python 백엔드 코어 (`src/pacs/`, 4계층 단방향 아키텍처) / Orthanc DICOMweb / Cloud Firestore + Firebase Auth
 - **JCloud 서버 간 TCP 운영 설정** — 두 서버 모두 Linux 수신 버퍼 자동 조절(`net.ipv4.tcp_moderate_rcvbuf=1`)을 사용합니다. `net.ipv4.tcp_rmem`의 상한은 두 서버 모두 6 MiB입니다. 실제 수신 버퍼 크기는 연결 상태에 따라 달라집니다.
 
@@ -21,6 +21,8 @@
 ### 치과 CBCT 플러그인 (Phase 5: 자동 파노라마 및 결손 치아 계측)
 - **자동 치열 파노라마(CPR)**: 축상 단면에서 9점 치열 곡선 자동 추출 및 수동 편집, 곡면 파노라마 재구성, 파노라마 클릭 시 3D MPR 교차선 즉시 이동, 치아 번호(`36` 등) 위치 메모 기록
 - **결손 치아 3D 계측 및 검토 흐름**: 치열 곡선 기준 근원심, 협설, 높이(`mm`) 자동 표기, 보정 상태(`미산출` 또는 `모의 보정`) 명시, 원본 AI 제안 카드를 보존하면서 수동 수정본 카드를 별도로 추가 및 사유 기반 버전 저장 (`PACS_PLUGINS` 기본 비활성, 교육 및 연구용)
+
+치과 AI의 과제는 CBCT에서 결손 치아 공간을 검출하는 것입니다. 대조 실험에 사용한 YOLO-World는 축상 단면에서 후보 영역을 검출하고, 단면별 결과를 환자 LPS 좌표계의 3D 후보 상자로 병합합니다. JCloud 시연은 사전에 생성한 예측을 불러오는 `precomputed` 모드를 사용합니다. 로컬에서 가중치로 추론하려면 별도 `runtime` 환경이 필요합니다. [모델 비교와 평가 범위](docs/dental/phase6-model-license-decision.md), [제출 및 시연 명세](docs/dental/phase6-submission-spec.md)
 
 ![치과 CBCT 3D/MPR, 자동 치열 파노라마(CPR), 결손 치아 계측 카드 실서버 시연 화면 (합성 팬텀 DENTAL-30F-001)](docs/images/dental-cbct-live-demo.png)
 
@@ -177,9 +179,10 @@ lake build
 
 ## 7. 교육 및 연구용 고지
 
-본 프로젝트는 대학 팀프로젝트 과제 제출과 대학 연구를 위해 개발한 웹 PACS 워크스테이션이며, 임상 진단용 의료기기로 인허가되지 않았습니다. 실제 임상 환경 적용 시 DICOM PS3.14 GSDF 모니터 캘리브레이션, 병원 물리 보안/UPS 인프라, 대표 사용자 대상 IEC 62366-1 총괄평가 및 규제 인허가 절차가 별도로 필요합니다.
+본 프로젝트의 사용 범위는 대학 과제와 연구입니다. 치과 AI 결과는 공개 CBCT의 고정 시험 분할 12명에서 탐색적으로 평가했습니다. 검출 점수의 보정과 별도 기관 데이터에 대한 임상 검증은 후속 과제입니다. [평가 표본과 보정 상태](docs/dental/phase6-submission-spec.md)
 
 ## 8. 오픈소스 라이선스 및 저작권 고지
 
-- [제3자 소프트웨어, 모델 및 데이터 고지](THIRD_PARTY_NOTICES.md)
-- [웹 배포에 포함되는 프런트엔드 라이선스 원문](frontend/public/third-party-notices.txt)
+- [팀 소스코드의 라이선스 상태](LICENSE.md)
+- [제3자 소프트웨어, 모델, 데이터 및 이미지의 출처와 라이선스](THIRD_PARTY_NOTICES.md)
+- [브라우저에 배포되는 구성요소의 라이선스 원문](frontend/public/third-party-notices.txt), [JCloud에서 제공하는 고지](https://s.jedutools.io:23042/third-party-notices.txt)
