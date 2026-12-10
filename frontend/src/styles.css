@@ -2989,9 +2989,16 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* Compact 1-row MPR/3D toolbar, solo pane maximize, non-overlapping edge markers, and 3D controls */
 .volume-toolbar {
   position: relative;
-  flex-wrap: wrap;
+  /* 관심점 안내나 경고가 붙어도 줄 수가 늘지 않게 한 줄로 두고 넘치면 가로 스크롤한다. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   padding: 5px 8px;
   gap: 5px;
+}
+.volume-toolbar > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .viewer-mouse-hint {
@@ -3264,14 +3271,26 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 /* MPR/3D 상단 리본: 선택한 뷰에서 쓰는 도구만 표시 */
+/* MPR/3D 도구는 리본에서 항상 한 줄을 통째로 쓴다. 버튼이 생기거나 사라져도 리본 줄 수가 그대로라
+   영상 영역 크기가 움직이지 않는다. 넘치면 이 줄만 가로로 스크롤한다. */
 .volume-ribbon-slot {
-  display: contents;
+  flex: 1 0 100%;
+  order: 1;
+  min-width: 0;
+  display: flex;
 }
 .volume-ribbon-tools {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.volume-ribbon-tools > * {
+  flex: 0 0 auto;
 }
 /* 전역 label은 세로 배치라, 리본에서는 이름 오른쪽에 슬라이더를 한 줄로 둔다. */
 .volume-ribbon-tools label {

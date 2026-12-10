@@ -128,6 +128,9 @@ def box_pixels(page):
 def saved_picture(page):
     """PNG export of the MPR/3D screen: box centre in 3D pane pixels, and how many label text pixels were drawn."""
     page.wait_for_timeout(800)
+    # Measure the screen in the same layout the PNG is taken from. Notices sit in the page flow, so closing one
+    # afterwards resizes the 3D pane and moves the box.
+    on_screen = screen_centre(page)
     stage, pane, label = (item.bounding_box() for item in (
         page.locator(".viewer-stage"), page.locator(".mpr-cell").nth(3).locator("canvas"), page.locator(".mpr-box-label")))
     with page.expect_download() as got:
@@ -143,16 +146,11 @@ def saved_picture(page):
     assert len(rows) > 100, "The expert box is missing from the PNG"
     red, _, blue = np.array(part(label).convert("RGB"), int).transpose(2, 0, 1)
     # Label text is sky blue (#7dd3fc), or pale blue (#e0f2fe) while its pane is selected.
-    return (cols.mean() / scale, rows.mean() / scale), int(((blue > 180) & (blue - red >= 25)).sum())
+    return (cols.mean() / scale, rows.mean() / scale), int(((blue > 180) & (blue - red >= 25)).sum()), on_screen
 
 
 def screen_centre(page):
-    # The snapshot notice sits in the page flow and shrinks the viewer while shown; measure the
-    # settled layout that the PNG was taken from.
-    close = page.get_by_role("button", name="안내 닫기")
-    if close.count():
-        close.first.click()
-        page.wait_for_timeout(800)
+    """Centre of the expert box in the 3D pane as currently shown."""
     pane = Image.open(BytesIO(page.locator(".mpr-cell").nth(3).locator("canvas").screenshot()))
     rows, cols = np.nonzero(expert_colour(pane))
     return cols.mean(), rows.mean()
@@ -173,8 +171,8 @@ def use_plugins(page, volume, shots):
     page.get_by_role("button", name="모의 예측 불러오기").click()
     expect(page.get_by_label("계측 카드 모의값 (모델 결과 아님)")).to_be_visible(timeout=30000)
     expect(page.locator(".mpr-box-label")).to_have_text("상자: 전문가 ROI 1개 · 모의값 (모델 결과 아님) 1개")
-    centre, text = saved_picture(page)
-    assert math.dist(centre, screen_centre(page)) < 2, (centre, screen_centre(page))
+    centre, text, on_screen = saved_picture(page)
+    assert math.dist(centre, on_screen) < 2, (centre, on_screen)
     assert text > 300, f"The box source is not written in the PNG ({text})"
     page.get_by_label("계측 카드 모의값 (모델 결과 아님)").get_by_role("button", name="목록에서 빼기").click()
     expect(page.locator(".mpr-box-label")).to_have_text("상자: 전문가 ROI 1개")
